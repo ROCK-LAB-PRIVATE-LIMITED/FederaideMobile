@@ -3,8 +3,10 @@ package main
 import (
 	"archive/zip"
 	"encoding/base64"
+	"errors"
 	"io"
 	"io/fs"
+	"mime"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,9 +21,11 @@ func (b *bridge) workspace(req request) event {
 			return failure("workspace_failed", nil)
 		}
 		files, _ := filepath.Glob(filepath.Join(cache, "fedlite-share-*.zip"))
+		exports, _ := filepath.Glob(filepath.Join(cache, "fedlite-export-*"))
+		files = append(files, exports...)
 		count := 0
 		for _, file := range files {
-			if err := os.Remove(file); err == nil {
+			if err := os.RemoveAll(file); err == nil {
 				count++
 			}
 		}
@@ -86,15 +90,7 @@ func (b *bridge) workspace(req request) event {
 		if !info.Mode().IsRegular() {
 			return failure("share_file_failed", nil)
 		}
-		actualPath, err := filepath.EvalSymlinks(filepath.Join(workspace, path))
-		if err != nil {
-			return failure("share_file_failed", err)
-		}
-		relative, err := filepath.Rel(workspace, actualPath)
-		if err != nil || !filepath.IsLocal(relative) {
-			return failure("share_file_failed", err)
-		}
-		return event{"ok": true, "path": actualPath, "filename": filepath.Base(path)}
+		return stageWorkspaceFile(root, path, os.Getenv("CACHE_DIR"))
 	case "save_attachment", "import_shared_file":
 		name := req.Filename
 		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.ContainsAny(name, "\\\r\n") {
@@ -143,6 +139,38 @@ func (b *bridge) workspace(req request) event {
 		return event{"ok": true, "filename": name}
 	}
 	return event{"ok": true}
+}
+
+func stageWorkspaceFile(root *os.Root, path, cache string) event {
+	if cache == "" {
+		return failure("share_file_failed", nil)
+	}
+	input, err := root.Open(path)
+	if err != nil {
+		return failure("share_file_failed", err)
+	}
+	defer input.Close()
+	if info, err := input.Stat(); err != nil || !info.Mode().IsRegular() {
+		return failure("share_file_failed", err)
+	}
+	dir, err := os.MkdirTemp(cache, "fedlite-export-")
+	if err != nil {
+		return failure("share_file_failed", err)
+	}
+	name := filepath.Base(path)
+	destination := filepath.Join(dir, name)
+	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return failure("share_file_failed", err)
+	}
+	_, copyErr := io.Copy(output, input)
+	closeErr := output.Close()
+	if copyErr != nil || closeErr != nil {
+		_ = os.RemoveAll(dir)
+		return failure("share_file_failed", errors.Join(copyErr, closeErr))
+	}
+	return event{"ok": true, "path": destination, "filename": name, "mime_type": mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))}
 }
 
 func zipWorkspaceFolder(root *os.Root, path string) event {

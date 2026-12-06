@@ -4,10 +4,10 @@ import { ideCSVCode } from './ideCsv';
 export const ideMarkup = () => `
 <section id="mobile-ide" hidden aria-label="${htmlText('mobile_ide_title')}">
     <header class="ide-toolbar">
-        <button type="button" id="ide-back">${htmlText('mobile_ide_back')}</button>
+        <button type="button" id="ide-back" class="ide-icon" aria-label="${htmlText('mobile_ide_back')}">←</button>
         <strong>${htmlText('mobile_ide_title')}</strong>
         <button type="button" id="ide-files">${htmlText('mobile_ide_files')}</button>
-        <button type="button" id="ide-settings">${htmlText('mobile_ide_settings')}</button>
+        <button type="button" id="ide-settings" class="ide-icon" aria-label="${htmlText('mobile_ide_settings')}">⚙</button>
     </header>
     <div id="ide-tabs" role="tablist" aria-label="${htmlText('mobile_ide_tabs')}"></div>
     <div id="ide-message" role="status" hidden></div>
@@ -27,7 +27,6 @@ export const ideMarkup = () => `
         <div class="ide-toolbar" id="ide-selection" hidden>
             <button type="button" id="ide-attach">${htmlText('mobile_ide_attach')}</button>
             <button type="button" id="ide-copy">${htmlText('mobile_ide_copy')}</button>
-            <button type="button" id="ide-copy-ready" hidden>${htmlText('mobile_ide_copy_ready_button')}</button>
             <button type="button" id="ide-unmark">${htmlText('mobile_ide_unmark')}</button>
         </div>
     </div>
@@ -48,6 +47,12 @@ export const ideMarkup = () => `
         </div>
     </form>
     <div id="ide-runs" class="ide-panel" hidden></div>
+    <div id="ide-actions" hidden>
+        <div role="dialog" aria-modal="true" aria-labelledby="ide-actions-title">
+            <h2 id="ide-actions-title"></h2>
+            <div id="ide-actions-list"></div>
+        </div>
+    </div>
     <div id="ide-confirm" hidden>
         <div role="alertdialog" aria-modal="true" aria-labelledby="ide-confirm-text">
             <p id="ide-confirm-text"></p>
@@ -60,26 +65,45 @@ export const ideMarkup = () => `
 export const ideStyles = `
     #mobile-ide {
         position: fixed; inset: 0; z-index: 600; background: var(--bg-base); color: var(--text-main);
-        display: flex; flex-direction: column; min-height: 0; min-width: 0;
+        display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
+        overscroll-behavior: contain; --ide-row: 36px; --ide-gutter: 3.1rem;
     }
-    #mobile-ide [hidden], #mobile-ide[hidden] { display: none !important; }
+    #mobile-ide [hidden], #mobile-ide[hidden], #ide-tabs:empty { display: none !important; }
     #mobile-ide button {
-        color: var(--text-main); background: var(--bg-surface); border: 1px solid var(--border-subtle);
-        border-radius: 6px; padding: .45rem .58rem; font: inherit; cursor: pointer;
+        color: var(--text-main); background: transparent; border: 0; border-radius: .38rem;
+        padding: 0 .66rem; min-height: 2.3rem; font: inherit; white-space: nowrap; cursor: pointer;
+        transition: background-color 150ms, color 150ms;
     }
-    #mobile-ide button[disabled] { opacity: .55; }
-    #mobile-ide button[aria-selected="true"], #mobile-ide button[aria-pressed="true"] { border-color: var(--brand-teal); }
+    #mobile-ide button:active, #mobile-ide button[aria-pressed="true"] { background: var(--bg-surface); color: var(--brand-teal); }
+    #mobile-ide button[disabled] { opacity: .4; }
+    #mobile-ide .ide-icon { flex: 0 0 2.65rem; padding: 0; min-height: 2.65rem; font-size: 1.18rem; }
     #mobile-ide .ide-toolbar {
-        display: flex; gap: .35rem; align-items: center; padding: .38rem .55rem; flex-wrap: wrap;
-        font-size: .78rem; border-bottom: 1px solid var(--border-subtle);
+        display: flex; gap: .18rem; align-items: center; padding: .22rem .55rem; flex-shrink: 0;
+        overflow-x: auto; scrollbar-width: none; font-size: .82rem; border-bottom: 1px solid var(--border-subtle);
     }
-    #mobile-ide > header { position: static; height: auto; mask-image: none; -webkit-mask-image: none; background: var(--bg-base); }
-    #mobile-ide > header strong { margin-inline-end: auto; }
-    #mobile-ide .form-control { min-width: 0; max-width: 100%; font-size: .82rem; }
-    .ide-toolbar .form-control { width: auto; flex: 1 1 7rem; }
-    #ide-tabs, #ide-breadcrumb { display: flex; overflow-x: auto; white-space: nowrap; gap: .35rem; padding: .38rem .55rem; }
-    #ide-tabs > div { display: flex; flex: 0 0 auto; gap: 2px; }
-    #ide-tabs [role="tab"] { max-width: 62vw; overflow: hidden; text-overflow: ellipsis; }
+    #mobile-ide .ide-toolbar > button, #mobile-ide select { flex-shrink: 0; }
+    #mobile-ide > header {
+        position: static; height: auto; mask-image: none; -webkit-mask-image: none; touch-action: auto;
+        background: var(--bg-base); padding-block: .18rem; gap: .35rem;
+    }
+    #mobile-ide > header strong { margin-inline-end: auto; font-size: .94rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #mobile-ide .form-control { min-width: 0; max-width: 100%; font-size: .82rem; margin: 0; }
+    .ide-toolbar .form-control { width: auto; flex: 1 0 7.8rem; }
+    #ide-tabs, #ide-breadcrumb {
+        display: flex; flex: 0 0 auto; overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+        border-bottom: 1px solid var(--border-subtle); overscroll-behavior-x: contain;
+    }
+    #ide-breadcrumb { padding: .14rem .36rem; font-size: .82rem; }
+    #ide-breadcrumb > button { color: var(--text-muted); }
+    #ide-breadcrumb > button + button::before { content: '/'; margin-inline-end: .45rem; opacity: .55; }
+    #ide-tabs > div {
+        display: flex; flex: 0 0 auto; align-items: center; border-inline-end: 1px solid var(--border-subtle);
+        border-bottom: 2px solid transparent; gap: .1rem; font-size: .8rem; transition: border-color 160ms, background-color 160ms;
+    }
+    #ide-tabs > .ide-active-tab { border-bottom-color: var(--brand-teal); background: var(--bg-surface); }
+    #ide-tabs [role="tab"] { max-width: 60vw; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+    #ide-tabs [aria-selected="true"] { color: var(--brand-teal); }
+    #ide-tabs [role="tab"] + button { color: var(--text-muted); }
     #ide-message {
         padding: .35rem .65rem; font-size: .78rem; color: var(--brand-teal);
         background: var(--bg-surface); overflow-wrap: anywhere;
@@ -90,41 +114,83 @@ export const ideStyles = `
     #ide-run-settings { overflow: auto; padding: .9rem; }
     #ide-run-settings label, #ide-run-settings p { display: block; margin: .6rem 0 .2rem; font-size: .82rem; }
     #ide-run-settings textarea { font-family: var(--font-mono); }
-    #ide-file-list { flex: 1; min-height: 0; overflow: auto; padding: .25rem .55rem; }
-    .ide-file-row { display: flex; align-items: center; gap: .4rem; }
+    #ide-file-list { flex: 1; min-height: 0; overflow: auto; padding: .2rem .7rem; overscroll-behavior: contain; }
+    .ide-file-row { display: flex; align-items: center; gap: .4rem; border-bottom: 1px solid var(--border-subtle); }
+    .ide-file-row input { accent-color: var(--brand-teal); flex: 0 0 1rem; width: 1rem; height: 1rem; }
     #mobile-ide .ide-file-link {
-        flex: 1; min-width: 0; background: transparent; border: none; text-align: start;
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        flex: 1; min-width: 0; background: transparent; text-align: start; min-height: 2.9rem;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; font-size: .88rem;
     }
-    .ide-buffer, .ide-run { flex: 1; min-height: 0; }
+    .ide-file-link[data-kind]::before { display: inline-block; width: 1.2rem; color: var(--text-muted); content: '◇'; }
+    .ide-file-link[data-kind="folder"]::before { color: var(--brand-teal); content: '▸'; }
+    #mobile-ide .ide-parent-folder { width: 100%; color: var(--brand-teal); }
+    #mobile-ide .ide-ribbon-tabs { padding-block: 0; }
+    #mobile-ide .ide-ribbon-tabs button { border-radius: 0; border-bottom: 2px solid transparent; }
+    #mobile-ide .ide-ribbon-tabs button[aria-pressed="true"] { border-bottom-color: var(--brand-teal); background: transparent; }
+    #mobile-ide .ide-ribbon-actions { background: var(--bg-surface); min-height: 2.7rem; animation: ide-enter 150ms ease-out; }
+    #mobile-ide .ide-ribbon-actions button:active { background: var(--bg-base); }
+    .ide-buffer, .ide-run { flex: 1; min-width: 0; min-height: 0; }
     .ide-stack { flex: 1; position: relative; min-height: 0; overflow: hidden; background: var(--code-block-bg); }
-    .ide-stack > pre, .ide-stack > textarea {
-        position: absolute; inset: 0; width: 100%; height: 100%;
-        padding: .6rem; margin: 0; border: 0; background: transparent; overflow: auto;
-        font: .84rem/1.52 var(--font-mono); letter-spacing: normal; tab-size: 4;
-        white-space: pre; overflow-wrap: normal; word-break: normal; resize: none;
+    .ide-stack > pre, .ide-stack > textarea, .ide-line-gutter {
+        font: .84rem/1.52 var(--font-mono); letter-spacing: normal; tab-size: 4; text-align: start;
+        white-space: pre; overflow-wrap: normal; word-break: normal;
     }
-    .ide-stack > pre { pointer-events: none; scrollbar-width: none; }
+    .ide-stack > pre, .ide-stack > textarea {
+        position: absolute; inset: 0 0 0 var(--ide-gutter); width: calc(100% - var(--ide-gutter)); height: 100%;
+        box-sizing: border-box; padding: .6rem; margin: 0; border: 0; background: transparent; overflow: auto;
+        resize: none; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-x pan-y;
+    }
+    .ide-stack > pre { pointer-events: none; }
+    .ide-line-gutter {
+        position: absolute; inset: 0 auto 0 0; width: var(--ide-gutter); padding: .6rem .5rem; pointer-events: none;
+        color: var(--text-muted); text-align: end; border-inline-end: 1px solid var(--border-subtle);
+    }
     .ide-stack pre code { display: inline; padding: 0; font: inherit; background: transparent; color: var(--text-main); }
     .ide-stack > textarea { color: transparent; caret-color: var(--text-main); outline: none; }
+    #mobile-ide textarea, #mobile-ide input:not([type="checkbox"]) { user-select: text; -webkit-user-select: text; }
     .ide-stack > textarea::selection { background: color-mix(in srgb, var(--brand-teal) 34%, transparent); }
+    .ide-stack[data-wrap="true"] .ide-line-gutter { display: none; }
     .ide-stack[data-wrap="true"] > textarea, .ide-stack[data-wrap="true"] > pre {
-        white-space: pre-wrap; overflow-wrap: anywhere;
+        left: 0; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere;
     }
-    .ide-csv, .ide-diff { flex: 1; min-height: 0; overflow: auto; }
-    .ide-csv table { border-collapse: separate; border-spacing: 0; font: .8rem var(--font-mono); }
-    .ide-csv th, .ide-csv td { border: 1px solid var(--border-subtle); vertical-align: top; }
-    .ide-csv thead th { position: sticky; top: 0; background: var(--bg-surface); z-index: 1; }
-    .ide-csv tbody th { padding: .28rem .42rem; color: var(--text-muted); }
-    .ide-csv textarea {
-        color: var(--text-main); background: transparent; border: 0; padding: .25rem;
-        resize: vertical; display: block; width: 8rem; font: inherit;
+    .ide-status { flex-shrink: 0; padding: .35rem .65rem; text-align: end; color: var(--text-muted); font-size: .75rem; border-top: 1px solid var(--border-subtle); }
+    .ide-csv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .ide-formula { display: flex; gap: .4rem; align-items: center; padding: .4rem .6rem; border-bottom: 1px solid var(--border-subtle); }
+    .ide-formula span { min-width: 3.4rem; text-align: center; white-space: nowrap; color: var(--brand-teal); font: .8rem var(--font-mono); }
+    .ide-formula textarea {
+        width: 100%; min-width: 0; resize: none; padding: .35rem .55rem; color: var(--text-main); background: var(--code-block-bg);
+        border: 1px solid var(--border-subtle); border-radius: .3rem; font: .86rem/1.4 var(--font-mono);
     }
-    .ide-csv-actions { position: sticky; left: 0; width: max-content; max-width: 100vw; }
+    .ide-formula textarea:focus { min-height: 3.4rem; }
+    .ide-grid-viewport { flex: 1; min-height: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; background: var(--code-block-bg); }
+    .ide-grid-surface { position: relative; isolation: isolate; min-width: 100%; min-height: 100%; }
+    .ide-grid-tile {
+        position: absolute; height: var(--ide-row); box-sizing: border-box; border-inline-end: 1px solid var(--border-subtle);
+        border-block-end: 1px solid var(--border-subtle); padding: 0 .5rem; line-height: calc(var(--ide-row) - 1px);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .82rem; user-select: none;
+    }
+    .ide-grid-index { z-index: 2; background: var(--bg-surface); color: var(--text-muted); text-align: center; font-family: var(--font-mono); }
+    .ide-grid-origin { z-index: 3; }
+    .ide-grid-cell.is-range { background: color-mix(in srgb, var(--brand-teal) 12%, var(--code-block-bg)); }
+    .ide-grid-cell.is-active { box-shadow: inset 0 0 0 1px var(--brand-teal); }
+    .ide-range-handle { position: absolute; inset: auto 0 0 auto; width: 22px; height: 22px; touch-action: none; cursor: crosshair; }
+    .ide-range-handle::after { content: ''; position: absolute; inset: auto 2px 2px auto; width: 10px; height: 10px; border-radius: 2px; background: var(--brand-teal); }
+    .ide-diff, .ide-media { flex: 1; min-height: 0; overflow: auto; padding: .6rem; overscroll-behavior: contain; }
+    .ide-media > img { display: block; max-width: 100%; margin-inline: auto; }
+    .ide-media > img:not([src]) { display: none; }
+    .ide-media .chat-pdf { max-width: 100%; margin: 0 auto; }
     .ide-run-terminal { flex: 1; min-height: 0; padding: .35rem; background: #10151c; }
-    #ide-confirm { position: absolute; inset: 0; display: grid; place-items: center; background: #0009; }
-    #ide-confirm > div { max-width: 85%; padding: 1rem; background: var(--bg-surface); border-radius: 8px; }
-    #ide-confirm p { margin-bottom: .6rem; }
+    #ide-confirm, #ide-actions { position: absolute; inset: 0; display: grid; place-items: center; background: #0009; z-index: 8; }
+    #ide-confirm > div, #ide-actions > div { width: min(92%, 26rem); padding: .85rem 1rem; background: var(--bg-surface); border-radius: .8rem; overflow-wrap: anywhere; }
+    #ide-confirm p, #ide-actions h2 { margin-bottom: .6rem; }
+    #ide-actions { align-items: end; }
+    #ide-actions > div { margin-bottom: .45rem; animation: ide-enter 180ms ease-out; max-height: 95%; overflow-y: auto; }
+    #ide-actions h2 { font-size: 1rem; margin-top: .2rem; }
+    #ide-actions-list button { display: block; width: 100%; text-align: start; min-height: 2.65rem; }
+    @keyframes ide-enter { from { opacity: .55; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    @media (prefers-reduced-motion: reduce) {
+        #mobile-ide *, #mobile-ide *::before, #mobile-ide *::after { animation: none !important; transition: none !important; }
+    }
 `;
 
 export const ideView = () => String.raw`
@@ -173,10 +239,12 @@ export const ideView = () => String.raw`
             return button;
         }
 
-        function ideConfirmDiscard(text, action) {
+        function ideConfirmDiscard(text, action, label = ideLabels.discard) {
+            document.getElementById('ide-confirm-yes').textContent = label;
             ideConfirm = action;
             document.getElementById('ide-confirm-text').textContent = text;
             document.getElementById('ide-confirm').hidden = false;
+            document.getElementById('ide-confirm-no').focus();
         }
 
         function dismissIDEConfirm(confirm = false) {
@@ -192,6 +260,7 @@ export const ideView = () => String.raw`
         function closeMobileIDE() {
             if (!ideRoot.hidden) {
                 dismissIDEConfirm();
+                dismissIDEActions();
                 ideRoot.hidden = true;
                 window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_ide_visibility', visible: false }));
                 document.activeElement?.blur();
@@ -202,6 +271,7 @@ export const ideView = () => String.raw`
 
         function handleIDEBack() {
             if (ideConfirm) dismissIDEConfirm();
+            else if (!ideActions.hidden) dismissIDEActions();
             else closeMobileIDE();
         }
 
@@ -221,6 +291,7 @@ export const ideView = () => String.raw`
         function ideFileKey(workspace, path) { return JSON.stringify([workspace, path]); }
 
         function renderIDETabs() {
+            const position = ideTabs.scrollLeft;
             ideTabs.replaceChildren();
             for (const tab of [...ideFiles.values(), ...ideExecutions.values()]) {
                 if (tab.workspace !== ideWorkspace) continue;
@@ -231,9 +302,12 @@ export const ideView = () => String.raw`
                 label.setAttribute('role', 'tab');
                 label.setAttribute('aria-selected', String(tab === ideActive));
                 label.title = tab.path;
+                group.dataset.active = String(tab === ideActive);
+                if (tab === ideActive) group.className = 'ide-active-tab';
                 const close = ideButton(group, '×', () => closeIDETab(tab));
                 close.setAttribute('aria-label', formatMobileText(ideLabels.close_tab, { file: name }));
             }
+            ideTabs.scrollLeft = position;
         }
 
         function activateIDETab(tab) {
@@ -244,8 +318,34 @@ export const ideView = () => String.raw`
             for (const item of collection.values()) item.node.hidden = item !== tab;
             showIDEPanel(tab.kind === 'run' ? ideRuns : ideBuffers);
             renderIDETabs();
+            const selected = ideTabs.querySelector('.ide-active-tab');
+            if (selected?.scrollIntoView) selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            if (tab.mode === 'source') requestAnimationFrame(() => syncIDEEditorScroll(tab));
+            if (tab.sheet && tab.mode === 'csv') requestAnimationFrame(() => tab.sheet.paint());
             if (tab.kind === 'run') requestAnimationFrame(() => { if (ideActive === tab && !ideRoot.hidden) tab.fit.fit(); });
         }
+
+        let ideTabSwipe;
+        ideTabs.addEventListener('touchstart', event => {
+            if (event.touches.length !== 1 || !event.target.closest('.ide-active-tab [role="tab"]')) {
+                ideTabSwipe = null;
+                return;
+            }
+            const { clientX, clientY } = event.touches[0];
+            ideTabSwipe = { clientX, clientY };
+        }, { passive: true });
+        ideTabs.addEventListener('touchend', event => {
+            const start = ideTabSwipe;
+            ideTabSwipe = null;
+            if (!start || !ideActive) return;
+            const { clientX, clientY } = event.changedTouches[0];
+            const delta = clientX - start.clientX;
+            if (Math.abs(delta) < 48 || Math.abs(delta) < Math.abs(clientY - start.clientY) * 1.5) return;
+            const tabs = [...ideFiles.values(), ...ideExecutions.values()].filter(tab => tab.workspace === ideWorkspace);
+            const next = tabs[tabs.indexOf(ideActive) - Math.sign(delta)];
+            if (next) activateIDETab(next);
+        }, { passive: true });
+        ideTabs.addEventListener('touchcancel', () => { ideTabSwipe = null; }, { passive: true });
 
         function closeIDETab(tab) {
             if (tab.pending) return;
@@ -262,7 +362,10 @@ export const ideView = () => String.raw`
                 tab.observer?.disconnect();
                 tab.term.dispose();
                 ideExecutions.delete(tab.key);
-            } else ideFiles.delete(tab.key);
+            } else {
+                tab.resizeObserver?.disconnect();
+                ideFiles.delete(tab.key);
+            }
             tab.node.remove();
             if (ideActive === tab) {
                 const next = [...ideFiles.values(), ...ideExecutions.values()].reverse().find(item => item.workspace === ideWorkspace);
@@ -295,25 +398,150 @@ export const ideView = () => String.raw`
                 ideNotice();
                 if (msg.directory) {
                     const previous = ideDirectory.get(msg.workspace);
-                    const state = { path: msg.path, items: msg.items, marked: previous?.marked || new Set() };
+                    const names = new Set(msg.items.map(item => msg.path === '.' ? item.name : msg.path + '/' + item.name));
+                    const marked = previous?.path === msg.path ? new Set([...previous.marked].filter(path => names.has(path))) : new Set();
+                    const state = { path: msg.path, items: msg.items, marked };
                     ideDirectory.set(msg.workspace, state);
-                    document.getElementById('ide-filter').value = '';
+                    const list = document.getElementById('ide-file-list');
+                    const position = previous?.path === msg.path ? list.scrollTop : 0;
+                    if (previous?.path !== msg.path) document.getElementById('ide-filter').value = '';
                     showIDEPanel(ideBrowser);
                     renderIDEBrowser();
+                    list.scrollTop = position;
                 } else {
                     const key = ideFileKey(msg.workspace, msg.path);
                     let file = ideFiles.get(key);
-                    if (!file) file = createIDEFile(msg);
+                    if (!file) file = msg.media_kind ? createIDEMedia(msg) : createIDEFile(msg);
                     else if (replaceFile) resetIDEFile(file, msg);
                     activateIDETab(file);
                 }
             });
         }
 
+        function refreshIDEFolder() {
+            const state = ideDirectory.get(ideWorkspace);
+            if (!ideRoot.hidden && !ideBrowser.hidden && state) loadIDEPath(state.path);
+        }
+
+        const ideActions = document.getElementById('ide-actions');
+        function dismissIDEActions() { ideActions.hidden = true; }
+        ideActions.onclick = event => { if (event.target === ideActions) dismissIDEActions(); };
+
+        function showIDEActions(title, actions) {
+            document.getElementById('ide-actions-title').textContent = title;
+            const list = document.getElementById('ide-actions-list');
+            list.replaceChildren();
+            for (const [label, action] of actions) {
+                ideButton(list, label, () => { dismissIDEActions(); action(); });
+            }
+            ideButton(list, ideLabels.close, dismissIDEActions);
+            ideActions.hidden = false;
+        }
+
+        function shareIDEPath(path) {
+            ideNotice();
+            ideRequest('ide_share', { path, workspace: ideWorkspace }, msg => {
+                if (!msg.ok) ideNotice(msg.error, true);
+            });
+        }
+
+        function deleteIDEPath(path) {
+            const workspace = ideWorkspace;
+            const affected = () => [...ideFiles.values()].filter(tab => tab.workspace === workspace &&
+                (tab.path === path || tab.path.startsWith(path + '/')));
+            const dirty = affected().some(tab => tab.dirty);
+            ideConfirmDiscard(formatMobileText(dirty ? ideLabels.delete_dirty : ideLabels.delete_confirm, { file: path }), () => {
+                ideRequest('ide_delete', { path, workspace }, msg => {
+                    if (workspace !== ideWorkspace) return;
+                    if (!msg.ok) { ideNotice(msg.error, true); return; }
+                    for (const tab of affected()) {
+                        if (tab.dirty) continue;
+                        if (ideActive === tab) ideActive = null;
+                        tab.resizeObserver?.disconnect();
+                        ideFiles.delete(tab.key);
+                        tab.node.remove();
+                    }
+                    openMobileIDE(ideDirectory.get(workspace)?.path || '');
+                });
+            }, ideLabels.delete);
+        }
+
+        function attachIDEPaths(paths) {
+            closeMobileIDE();
+            for (const path of paths) {
+                const tag = '&' + path.replace(/ /g, '\ ');
+                if (!chatInput.value.includes(tag)) chatInput.value = chatInput.value.trimEnd() + ' ' + tag + ' ';
+            }
+            adjustTextareaHeight();
+            chatInput.focus();
+        }
+
+        function copyIDEText(text, limited = false) {
+            const value = String(++ideRequestSequence);
+            ideRequests.set(value, msg => {
+                ideNotice(msg.ok ? (limited ? ideLabels.copied_limited : ideLabels.copied) : msg.error, !msg.ok);
+            });
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_ide_clipboard', value, text }));
+        }
+
+        function readIDEClipboard(respond) {
+            const value = String(++ideRequestSequence);
+            ideRequests.set(value, msg => {
+                if (msg.ok) respond(msg.text);
+                else ideNotice(msg.error, true);
+            });
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_ide_clipboard', value }));
+        }
+
+        function copyIDEPaths(paths) {
+            const workspace = ideWorkspace;
+            ideRequest('ide_copy', { workspace, args: paths }, msg => {
+                if (ideRoot.hidden || workspace !== ideWorkspace) return;
+                if (!msg.ok) { ideNotice(msg.error, true); return; }
+                copyIDEText(msg.text, msg.limited);
+            });
+        }
+
+        function openIDEFileActions(path, directory, inEditor = false) {
+            const actions = [[directory ? ideLabels.share_folder : ideLabels.share, () => shareIDEPath(path)]];
+            if (!inEditor) actions.unshift([ideLabels.open, () => loadIDEPath(path)]);
+            if (!directory) actions.push([ideLabels.attach, () => attachIDEPaths([path])]);
+            if (!inEditor) actions.push([ideLabels.copy_ready_button, () => copyIDEPaths([path])]);
+            actions.push([ideLabels.copy_path, () => copyIDEText(path)]);
+            actions.push([ideLabels.delete, () => deleteIDEPath(path)]);
+            showIDEActions(path.split('/').pop(), actions);
+        }
+
+        function createIDEMedia(msg) {
+            const node = activityText(ideBuffers, '');
+            node.className = 'ide-buffer';
+            const tab = { kind: 'media', node, key: ideFileKey(msg.workspace, msg.path), path: msg.path, workspace: msg.workspace };
+            ideFiles.set(tab.key, tab);
+            const toolbar = activityText(node, '');
+            toolbar.className = 'ide-toolbar ide-ribbon-actions';
+            ideButton(toolbar, ideLabels.share, () => shareIDEPath(tab.path));
+            ideButton(toolbar, ideLabels.delete, () => deleteIDEPath(tab.path));
+            const viewer = activityText(node, '');
+            viewer.className = 'ide-media';
+            if (msg.media_kind === 'pdf') attachChatPDF(viewer, tab.path, true);
+            else {
+                const image = document.createElement('img');
+                image.alt = tab.path.split('/').pop();
+                viewer.appendChild(image);
+                const notice = activityText(viewer, ideLabels.loading);
+                requestChatMedia(tab.path, 'image').then(message => message?.data).then(data => {
+                    if (!data) { notice.textContent = ideLabels.preview_failed; return; }
+                    image.onerror = () => { notice.hidden = false; notice.textContent = ideLabels.preview_failed; };
+                    image.src = data;
+                    notice.hidden = true;
+                });
+            }
+            return tab;
+        }
+
         function renderIDEBrowser() {
             const state = ideDirectory.get(ideWorkspace);
             if (!state) return;
-            document.getElementById('ide-copy-ready').hidden = true;
             ideActive = null;
             renderIDETabs();
             const crumbs = document.getElementById('ide-breadcrumb');
@@ -325,6 +553,12 @@ export const ideView = () => String.raw`
             }
             const list = document.getElementById('ide-file-list');
             list.replaceChildren();
+            if (state.path !== '.') {
+                const parent = state.path.split('/').slice(0, -1).join('/') || '.';
+                const up = ideButton(list, '↑  ..', () => loadIDEPath(parent));
+                up.className = 'ide-file-link ide-parent-folder';
+                up.setAttribute('aria-label', ideLabels.parent_folder);
+            }
             const filter = document.getElementById('ide-filter').value.toLowerCase();
             const items = state.items.filter(item => item.name.toLowerCase().includes(filter));
             if (!items.length) activityText(list, ideLabels.empty);
@@ -339,11 +573,14 @@ export const ideView = () => String.raw`
                 mark.onchange = () => {
                     if (mark.checked) state.marked.add(path); else state.marked.delete(path);
                     document.getElementById('ide-selection').hidden = state.marked.size === 0;
-                    document.getElementById('ide-copy-ready').hidden = true;
                 };
                 row.appendChild(mark);
-                const button = ideButton(row, (item.is_dir ? '▸ ' : '') + item.name, () => loadIDEPath(path));
+                const button = ideButton(row, item.name, () => loadIDEPath(path));
                 button.className = 'ide-file-link';
+                button.dataset.kind = item.is_dir ? 'folder' : 'file';
+                const menu = ideButton(row, '⋯', () => openIDEFileActions(path, item.is_dir));
+                menu.className = 'ide-icon';
+                menu.setAttribute('aria-label', formatMobileText(ideLabels.file_actions, { file: item.name }));
             }
             document.getElementById('ide-selection').hidden = state.marked.size === 0;
         }
@@ -352,9 +589,12 @@ export const ideView = () => String.raw`
         document.getElementById('ide-files').onclick = () => openMobileIDE(ideDirectory.get(ideWorkspace)?.path || '');
         document.getElementById('ide-filter').oninput = renderIDEBrowser;
         document.getElementById('ide-workspace-actions').onclick = () => {
-            const directory = ideDirectory.get(ideWorkspace)?.path;
-            closeMobileIDE();
-            openWorkspaceModal(directory && directory !== '.' ? directory : '');
+            showIDEActions(ideLabels.workspace_actions, [
+                [ideLabels.refresh, refreshIDEFolder],
+                [ideLabels.clear_exports, () => ideRequest('ide_clear_exports', { workspace: ideWorkspace }, msg => {
+                    ideNotice(msg.ok ? formatMobileText(ideLabels.exports_cleared, { count: msg.count }) : msg.error, !msg.ok);
+                })],
+            ]);
         };
         document.getElementById('ide-new').onclick = () => {
             document.getElementById('ide-new-form').hidden = false;
@@ -386,49 +626,11 @@ export const ideView = () => String.raw`
         };
         document.getElementById('ide-attach').onclick = () => {
             const selected = ideDirectory.get(ideWorkspace)?.marked;
-            if (!selected?.size) return;
-            closeMobileIDE();
-            for (const path of selected) {
-                const tag = '&' + path.replace(/ /g, '\\ ');
-                if (!chatInput.value.includes(tag)) chatInput.value = chatInput.value.trimEnd() + ' ' + tag + ' ';
-            }
-            adjustTextareaHeight();
-            chatInput.focus();
+            if (selected?.size) attachIDEPaths(selected);
         };
         document.getElementById('ide-copy').onclick = () => {
-            const state = ideDirectory.get(ideWorkspace);
-            if (!state?.marked.size) return;
-            const marks = [...state.marked].sort();
-            ideRequest('ide_copy', { workspace: ideWorkspace, args: marks }, msg => {
-                if (ideBrowser.hidden || ideRoot.hidden || state !== ideDirectory.get(ideWorkspace) ||
-                    marks.join('\n') !== [...state.marked].sort().join('\n')) return;
-                if (!msg.ok) { ideNotice(msg.error, true); return; }
-                const button = document.getElementById('ide-copy-ready');
-                button.hidden = false;
-                button.onclick = async () => {
-                    button.hidden = true;
-                    try { await navigator.clipboard.writeText(msg.text); }
-                    catch (_) {
-                        const textarea = document.createElement('textarea');
-                        textarea.value = msg.text;
-                        textarea.readOnly = true;
-                        textarea.setAttribute('aria-label', ideLabels.copy);
-                        ideBrowser.appendChild(textarea);
-                        textarea.focus();
-                        textarea.select();
-                        let copied = false;
-                        try { copied = document.execCommand('copy'); } catch (_) {}
-                        if (!copied) {
-                            textarea.onblur = () => textarea.remove();
-                            ideNotice(ideLabels.copy_manual);
-                            return;
-                        }
-                        textarea.remove();
-                    }
-                    ideNotice(msg.limited ? ideLabels.copied_limited : ideLabels.copied);
-                };
-                ideNotice(ideLabels.copy_ready);
-            });
+            const selected = ideDirectory.get(ideWorkspace)?.marked;
+            if (selected?.size) copyIDEPaths([...selected].sort());
         };
 
         const ideLanguageAliases = {
@@ -466,10 +668,24 @@ export const ideView = () => String.raw`
         function syncIDEEditorScroll(buffer) {
             buffer.preview.scrollTop = buffer.editor.scrollTop;
             buffer.preview.scrollLeft = buffer.editor.scrollLeft;
+            const lineHeight = parseFloat(getComputedStyle(buffer.editor).lineHeight) || 21;
+            const first = Math.floor(buffer.editor.scrollTop / lineHeight);
+            const count = Math.ceil(buffer.editor.clientHeight / lineHeight) + 1;
+            buffer.gutter.textContent = Array.from({ length: count }, (_, index) =>
+                first + index < buffer.lineCount ? first + index + 1 : '').join('\n');
+            buffer.gutter.style.transform = 'translateY(' + -(buffer.editor.scrollTop % lineHeight) + 'px)';
+        }
+
+        function syncIDEEditorStatus(file) {
+            const before = file.editor.value.slice(0, file.editor.selectionStart || 0);
+            const row = before.split('\n').length;
+            const col = before.length - before.lastIndexOf('\n');
+            file.status.textContent = formatMobileText(ideLabels.caret_position, { row, column: col });
         }
 
         function setIDEDraft(file, text, editorHasValue = false) {
             file.draft = text;
+            file.lineCount = text.split('\n').length;
             if (!editorHasValue) file.editor.value = text;
             const dirty = file.draft !== file.saved;
             if (dirty !== file.dirty) {
@@ -489,31 +705,69 @@ export const ideView = () => String.raw`
             file.csv = null;
             file.csvUndo = [];
             file.csvRedo = [];
-            file.csvPage = file.csvColumnPage = 0;
+            file.sheetSelection = null;
             setIDEDraft(file, file.saved);
             if (file.mode === 'csv') showIDEFileMode(file, 'csv');
             else showIDEFileMode(file, 'source');
+        }
+
+        function createIDERibbon(node) {
+            const ribbon = activityText(node, '');
+            ribbon.className = 'ide-ribbon';
+            const tabs = activityText(ribbon, '');
+            tabs.className = 'ide-toolbar ide-ribbon-tabs';
+            const panels = [];
+            function addSection(label) {
+                const panel = activityText(ribbon, '');
+                panel.className = 'ide-toolbar ide-ribbon-actions';
+                panel.hidden = panels.length > 0;
+                const tab = ideButton(tabs, label, () => {
+                    for (const entry of panels) {
+                        entry.panel.hidden = entry.panel !== panel;
+                        entry.tab.setAttribute('aria-pressed', String(entry.panel === panel));
+                    }
+                });
+                tab.setAttribute('aria-pressed', String(!panel.hidden));
+                panels.push({ panel, tab });
+                return panel;
+            }
+            return { ribbon, addSection };
         }
 
         function createIDEFile(msg) {
             const node = activityText(ideBuffers, '');
             node.className = 'ide-buffer';
             const file = { kind: 'file', node, key: ideFileKey(msg.workspace, msg.path), path: msg.path, workspace: msg.workspace,
-                mode: 'source', dirty: false, pending: false, csvPage: 0, csvColumnPage: 0 };
+                mode: 'source', dirty: false, pending: false };
             ideFiles.set(file.key, file);
-            const toolbar = activityText(node, '');
-            toolbar.className = 'ide-toolbar';
-            const save = ideButton(toolbar, ideLabels.save, () => saveIDEFileDraft(file));
-            const run = ideButton(toolbar, ideLabels.run, () => saveIDEFileDraft(file, true));
+            const { ribbon, addSection } = createIDERibbon(node);
+            file.editorRibbon = ribbon;
+            const home = addSection(ideLabels.home);
+            const edit = addSection(ideLabels.edit);
+            const view = addSection(ideLabels.view);
+            const execute = addSection(ideLabels.run);
+            const save = ideButton(home, ideLabels.save, () => saveIDEFileDraft(file));
+            const run = ideButton(execute, ideLabels.run, () => saveIDEFileDraft(file, true));
             file.actions = [save, run];
-            ideButton(toolbar, ideLabels.reload, () => {
+            ideButton(execute, ideLabels.settings, () => openIDERunSettings(file.language));
+            ideButton(home, ideLabels.reload, () => {
                 const reload = () => loadIDEPath(file.path, file);
                 if (file.dirty) ideConfirmDiscard(ideLabels.unsaved, reload);
                 else reload();
             });
-            ideButton(toolbar, ideLabels.find, () => { file.search.hidden = !file.search.hidden; if (!file.search.hidden) file.needle.focus(); });
-            ideButton(toolbar, ideLabels.go_line, () => { file.jump.hidden = !file.jump.hidden; if (!file.jump.hidden) file.lineInput.focus(); });
-            const wrap = ideButton(toolbar, ideLabels.wrap, () => {
+            ideButton(home, ideLabels.workspace_actions, () => openIDEFileActions(file.path, false, true));
+            ideButton(edit, ideLabels.find, () => {
+                file.search.hidden = !file.search.hidden;
+                if (!file.search.hidden) file.needle.focus();
+            });
+            ideButton(edit, ideLabels.go_line, () => { file.jump.hidden = !file.jump.hidden; if (!file.jump.hidden) file.lineInput.focus(); });
+            ideButton(edit, ideLabels.select_all, () => { showIDEFileMode(file, 'source'); file.editor.focus(); file.editor.select(); });
+            ideButton(edit, ideLabels.copy_ready_button, () => {
+                const text = file.draft.slice(file.editor.selectionStart, file.editor.selectionEnd);
+                if (text) copyIDEText(text);
+            });
+            const wrap = ideButton(view, ideLabels.wrap, () => {
+                showIDEFileMode(file, 'source');
                 const active = file.stack.dataset.wrap !== 'true';
                 file.stack.dataset.wrap = String(active);
                 file.editor.setAttribute('wrap', active ? 'soft' : 'off');
@@ -521,13 +775,13 @@ export const ideView = () => String.raw`
                 syncIDEEditorScroll(file);
             });
             wrap.setAttribute('aria-pressed', 'false');
-            const diff = ideButton(toolbar, ideLabels.changes, () => showIDEFileMode(file, file.mode === 'diff' ? 'source' : 'diff'));
+            const diff = ideButton(view, ideLabels.changes, () => showIDEFileMode(file, file.mode === 'diff' ? 'source' : 'diff'));
             diff.setAttribute('aria-pressed', 'false');
             file.diffButton = diff;
             if (/\.csv$/i.test(file.path)) {
-                file.csvButton = ideButton(toolbar, ideLabels.csv, () => showIDEFileMode(file, file.mode === 'csv' ? 'source' : 'csv'));
+                file.csvButton = ideButton(home, ideLabels.csv, () => showIDEFileMode(file, file.mode === 'csv' ? 'source' : 'csv'));
             }
-            const syntax = activityText(toolbar, '', 'select');
+            const syntax = activityText(view, '', 'select');
             syntax.className = 'form-control';
             syntax.setAttribute('aria-label', ideLabels.highlight);
             syntax.add(new Option(ideLabels.plain, ''));
@@ -540,6 +794,9 @@ export const ideView = () => String.raw`
             createIDESearch(file);
             const stack = activityText(node, '');
             stack.className = 'ide-stack';
+            const gutter = activityText(stack, '');
+            gutter.className = 'ide-line-gutter';
+            gutter.setAttribute('aria-hidden', 'true');
             const preview = activityText(stack, '', 'pre');
             preview.setAttribute('aria-hidden', 'true');
             const highlight = activityText(preview, '', 'code');
@@ -549,15 +806,29 @@ export const ideView = () => String.raw`
             for (const [key, value] of Object.entries({ wrap: 'off', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off' })) {
                 editor.setAttribute(key, value);
             }
-            Object.assign(file, { stack, preview, highlight, editor });
+            const status = activityText(node, '');
+            status.className = 'ide-status';
+            Object.assign(file, { stack, preview, highlight, editor, gutter, status });
             file.diff = activityText(node, '');
             file.diff.className = 'ide-diff';
             file.grid = activityText(node, '');
             file.grid.className = 'ide-csv';
+            if (typeof ResizeObserver === 'function') {
+                file.resizeObserver = new ResizeObserver(() => {
+                    if (file.mode === 'source') syncIDEEditorScroll(file);
+                    if (file.mode === 'csv') file.sheet?.paint();
+                });
+                file.resizeObserver.observe(stack);
+                file.resizeObserver.observe(file.grid);
+            }
             editor.onscroll = () => syncIDEEditorScroll(file);
+            editor.onselect = editor.onkeyup = editor.onclick = () => syncIDEEditorStatus(file);
             editor.oninput = () => {
                 file.csv = null;
+                file.sheetSelection = null;
                 setIDEDraft(file, editor.value, true);
+                syncIDEEditorScroll(file);
+                syncIDEEditorStatus(file);
                 clearTimeout(file.highlightTimer);
                 file.highlightTimer = setTimeout(() => syncIDEHighlight(file), 36);
             };
@@ -575,6 +846,7 @@ export const ideView = () => String.raw`
                 }
             };
             resetIDEFile(file, msg);
+            if (file.csvButton && parseCSV(file.draft)) showIDEFileMode(file, 'csv');
             return file;
         }
 
@@ -594,6 +866,14 @@ export const ideView = () => String.raw`
             ideButton(search, ideLabels.next, () => ideFind(file));
             ideButton(search, ideLabels.replace, () => {
                 if (!needle.value) return;
+                if (file.mode === 'csv') {
+                    const { row, col } = file.sheetSelection;
+                    const selected = file.csv.rows[row]?.[col];
+                    if (selected?.includes(needle.value)) {
+                        editIDECsvStructure(file, () => { file.csv.rows[row][col] = selected.replace(needle.value, () => replacement.value); });
+                    } else ideFind(file);
+                    return;
+                }
                 const { editor } = file;
                 if (editor.value.slice(editor.selectionStart, editor.selectionEnd) !== needle.value && !ideFind(file)) return;
                 editor.setRangeText(replacement.value, editor.selectionStart, editor.selectionEnd, 'end');
@@ -601,6 +881,14 @@ export const ideView = () => String.raw`
             });
             ideButton(search, ideLabels.replace_all, () => {
                 if (!needle.value) return;
+                if (file.mode === 'csv') {
+                    editIDECsvStructure(file, () => {
+                        for (const row of file.csv.rows) {
+                            for (let col = 0; col < row.length; col++) row[col] = row[col].split(needle.value).join(replacement.value);
+                        }
+                    });
+                    return;
+                }
                 showIDEFileMode(file, 'source');
                 setIDEDraft(file, file.draft.split(needle.value).join(replacement.value));
                 file.editor.oninput();
@@ -639,12 +927,35 @@ export const ideView = () => String.raw`
             const row = before.split('\n').length - 1;
             const lineHeight = parseFloat(getComputedStyle(file.editor).lineHeight);
             file.editor.scrollTop = Math.max(0, row * lineHeight - file.editor.clientHeight / 3);
+            if (file.stack.dataset.wrap !== 'true') {
+                const context = document.createElement('canvas').getContext('2d');
+                if (context) {
+                    context.font = getComputedStyle(file.editor).font;
+                    const segment = before.slice(before.lastIndexOf('\n') + 1).replaceAll('\t', '    ');
+                    file.editor.scrollLeft = Math.max(0, context.measureText(segment).width - file.editor.clientWidth / 3);
+                }
+            }
+            syncIDEEditorStatus(file);
             syncIDEEditorScroll(file);
         }
 
         function ideFind(file, backwards = false) {
             const query = file.needle.value;
             if (!query) return false;
+            if (file.mode === 'csv') {
+                const matches = [];
+                file.csv.rows.forEach((row, index) => row.forEach((cell, col) => {
+                    if (cell.includes(query)) matches.push({ row: index, col });
+                }));
+                const { row, col } = file.sheetSelection;
+                const match = backwards
+                    ? matches.findLast(item => item.row < row || (item.row === row && item.col < col)) || matches.at(-1)
+                    : matches.find(item => item.row > row || (item.row === row && item.col > col)) || matches[0];
+                if (!match) { ideNotice(ideLabels.no_match); return false; }
+                ideNotice();
+                file.sheet.select(match.row, match.col, false, true);
+                return true;
+            }
             showIDEFileMode(file, 'source');
             const { editor } = file;
             let match;
@@ -672,121 +983,25 @@ export const ideView = () => String.raw`
                 renderIDEGrid(file);
             }
             file.mode = mode;
+            file.editorRibbon.hidden = mode === 'csv';
             file.stack.hidden = mode !== 'source';
             file.grid.hidden = mode !== 'csv';
+            if (mode !== 'source') file.jump.hidden = true;
             file.diff.hidden = mode !== 'diff';
             file.syntax.hidden = mode !== 'source';
             file.csvButton?.setAttribute('aria-pressed', String(mode === 'csv'));
             file.diffButton.setAttribute('aria-pressed', String(mode === 'diff'));
-            if (mode === 'source') syncIDEHighlight(file);
+            file.status.hidden = mode !== 'source';
+            if (mode === 'source') {
+                syncIDEHighlight(file);
+                syncIDEEditorStatus(file);
+            }
+            if (mode === 'csv') requestAnimationFrame(() => file.sheet?.paint());
             if (mode === 'diff') {
                 file.diff.replaceChildren();
                 const before = file.externalText ?? file.opened;
                 if (file.draft.length + before.length > 160000) ideNotice(ideLabels.diff_large, true);
                 else if (!appendDiff(file.diff, {path: file.path, before, after: file.draft}, true)) activityText(file.diff, ideLabels.no_changes);
-            }
-        }
-
-        function ideCSVColumns(rows) {
-            return rows.reduce((maximum, row) => Math.max(maximum, row.length), 1);
-        }
-
-        function commitIDEGrid(file) {
-            setIDEDraft(file, encodeCSV(file.csv));
-        }
-
-        function editIDECsvStructure(file, action) {
-            file.csvUndo.push(file.draft);
-            if (file.csvUndo.length > 25) file.csvUndo.shift();
-            file.csvRedo.length = 0;
-            action();
-            commitIDEGrid(file);
-            renderIDEGrid(file);
-        }
-
-        function undoIDEGrid(file, redo = false) {
-            const from = redo ? file.csvRedo : file.csvUndo;
-            const to = redo ? file.csvUndo : file.csvRedo;
-            if (!from.length) return;
-            to.push(file.draft);
-            const text = from.pop();
-            file.csv = parseCSV(text);
-            setIDEDraft(file, text);
-            renderIDEGrid(file);
-        }
-
-        function renderIDEGrid(file) {
-            const { rows } = file.csv;
-            const grid = file.grid;
-            grid.replaceChildren();
-            const toolbar = activityText(grid, '');
-            toolbar.className = 'ide-toolbar ide-csv-actions';
-            const columns = ideCSVColumns(rows);
-            const rowPageSize = 32, colPageSize = 12;
-            file.csvPage = Math.max(0, Math.min(file.csvPage, Math.ceil(rows.length / rowPageSize) - 1));
-            file.csvColumnPage = Math.max(0, Math.min(file.csvColumnPage, Math.ceil(columns / colPageSize) - 1));
-            const rowStart = file.csvPage * rowPageSize, colStart = file.csvColumnPage * colPageSize;
-            const rowEnd = Math.min(rows.length, rowStart + rowPageSize), colEnd = Math.min(columns, colStart + colPageSize);
-            const pageControl = (text, disabled, action) => { ideButton(toolbar, text, action).disabled = disabled; };
-            pageControl(ideLabels.prev_rows, !rowStart, () => { file.csvPage--; renderIDEGrid(file); });
-            pageControl(ideLabels.next_rows, rowEnd === rows.length, () => { file.csvPage++; renderIDEGrid(file); });
-            pageControl(ideLabels.prev_columns, !colStart, () => { file.csvColumnPage--; renderIDEGrid(file); });
-            pageControl(ideLabels.next_columns, colEnd === columns, () => { file.csvColumnPage++; renderIDEGrid(file); });
-            pageControl(ideLabels.add_row, rows.length >= 10000, () => editIDECsvStructure(file, () => {
-                rows.push(Array(columns).fill(''));
-                file.csvPage = Math.floor((rows.length - 1) / rowPageSize);
-            }));
-            pageControl(ideLabels.add_column, columns >= 500, () => editIDECsvStructure(file, () => {
-                if (!rows.length) rows.push(['']);
-                for (const row of rows) while (row.length <= columns) row.push('');
-                file.csvColumnPage = Math.floor(columns / colPageSize);
-            }));
-            pageControl(ideLabels.undo, false, () => undoIDEGrid(file));
-            pageControl(ideLabels.redo, false, () => undoIDEGrid(file, true));
-            const table = activityText(grid, '', 'table');
-            const header = activityText(activityText(table, '', 'thead'), '', 'tr');
-            activityText(header, '#', 'th');
-            for (let col = colStart; col < colEnd; col++) {
-                const heading = activityText(header, '', 'th');
-                heading.scope = 'col';
-                const remove = ideButton(heading, String(col + 1) + ' ×', () => {
-                    ideConfirmDiscard(ideLabels.remove_column, () => editIDECsvStructure(file, () => {
-                        for (const row of rows) { row.splice(col, 1); if (!row.length) row.push(''); }
-                    }));
-                });
-                remove.setAttribute('aria-label', formatMobileText(ideLabels.remove_column_number, { column: col + 1 }));
-                remove.disabled = columns === 1 || rows.length === 0;
-            }
-            const body = activityText(table, '', 'tbody');
-            for (let rowIndex = rowStart; rowIndex < rowEnd; rowIndex++) {
-                const line = activityText(body, '', 'tr');
-                const number = activityText(line, '', 'th');
-                number.scope = 'row';
-                const remove = ideButton(number, String(rowIndex + 1) + ' ×', () => {
-                    ideConfirmDiscard(ideLabels.remove_row, () => editIDECsvStructure(file, () => rows.splice(rowIndex, 1)));
-                });
-                remove.setAttribute('aria-label', formatMobileText(ideLabels.remove_row_number, { row: rowIndex + 1 }));
-                for (let col = colStart; col < colEnd; col++) {
-                    const field = activityText(activityText(line, '', 'td'), '', 'textarea');
-                    const row = rows[rowIndex];
-                    field.rows = 2;
-                    field.value = row[col] || '';
-                    field.setAttribute('aria-label', formatMobileText(ideLabels.cell, { row: rowIndex + 1, column: col + 1 }));
-                    let previous = '';
-                    field.onfocus = () => { previous = file.draft; };
-                    field.oninput = () => {
-                        while (row.length < col) row.push('');
-                        row[col] = field.value;
-                        commitIDEGrid(file);
-                    };
-                    field.onchange = () => {
-                        if (file.draft !== previous) {
-                            file.csvUndo.push(previous);
-                            if (file.csvUndo.length > 25) file.csvUndo.shift();
-                            file.csvRedo.length = 0;
-                        }
-                    };
-                }
             }
         }
 

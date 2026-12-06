@@ -52,6 +52,7 @@ export function bridgeError(code) {
     case 'workspace_failed':
       return uiText('mobile_lite_workspace_failed');
     case 'share_file_failed':
+      return uiText('mobile_ide_share_failed');
     case 'attachment_failed':
       return uiText('mobile_lite_attachment_failed');
     case 'agent_rename_unsupported':
@@ -61,6 +62,8 @@ export function bridgeError(code) {
       return uiText('mobile_lite_check_agent_connection');
     case 'unknown_action':
       return uiText('mobile_lite_action_unavailable');
+    case 'reindex_not_ready':
+      return uiText('mobile_timer_reindex_not_ready');
     case 'ide_settings_failed':
       return uiText('mobile_ide_settings_failed');
     case 'ide_workspace_changed':
@@ -136,6 +139,7 @@ export function webEvents(message) {
     const { action, ok } = message;
     const error = ok ? '' : bridgeError(message.code);
     if (action?.startsWith('ide_')) return [{ ...message, type: 'ide_response', error }];
+    if (action === 'chat_media') return [{ type: 'chat_media_data', value: message.value, ok, data: message.data }];
     switch (action) {
       case 'save_agent_data':
         return [
@@ -167,7 +171,7 @@ export function webEvents(message) {
       case 'save_global_settings':
         return [{ type: 'global_settings_saved', ok, data: message.data, error }];
       case 'get_tool_output':
-        return [{ type: 'tool_output_data', value: message.value, content: message.content }];
+        return [{ type: 'tool_output_data', value: message.value, content: message.content, media: message.media }];
       case 'get_memory':
         return ok ? [{ type: 'command_output', title: uiText('mobile_lite_memory'), content: describeMemory(message) }]
           : [{ type: 'notice', content: error }];
@@ -188,14 +192,6 @@ export function webEvents(message) {
         return [{ type: 'terminal_action_result', action, ok, session_id: message.session_id, error }];
       case 'get_global_settings':
         return ok ? [{ type: 'global_settings_data', data: message.data }] : [{ type: 'log', content: error }];
-      case 'list_workspace':
-        return ok ? [{ ...message, type: 'workspace_list' }] : [{ type: 'log', content: error }];
-      case 'prepare_share':
-        return ok ? [] : [{ type: 'log', content: error }];
-      case 'delete_workspace_item':
-        return ok ? [{ type: 'workspace_changed' }] : [{ type: 'log', content: error }];
-      case 'clear_workspace_cache':
-        return ok ? [{ type: 'workspace_cache_cleared', count: message.count }] : [{ type: 'log', content: error }];
       case 'get_sessions':
         return ok ? [{ type: 'sessions_list_data', sessions: message.sessions }] : [{ type: 'log', content: error }];
       case 'get_teams':
@@ -208,6 +204,7 @@ export function webEvents(message) {
       case 'load_session':
         return ok ? [
           { type: 'clear_chat', is_nomem: message.status.is_nomem },
+          { type: 'media_workspace', workspace: message.status.workspace },
           ...(message.messages || []).map(entry => ({ type: 'message_block', ...entry, is_markdown: true, silent: true })),
           ...statusEvents(message.status, true),
         ] : [{ type: 'log', content: error }];

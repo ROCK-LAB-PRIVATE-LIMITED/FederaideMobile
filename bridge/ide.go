@@ -240,6 +240,20 @@ func (b *bridge) ide(req request) event {
 	if err != nil {
 		return failure("invalid_workspace", err)
 	}
+	switch req.Action {
+	case "ide_share":
+		req.Action, req.Path = "prepare_share", path
+		return b.workspace(req)
+	case "ide_delete":
+		if b.engine.IsBusy() {
+			return failure("engine_busy", nil)
+		}
+		req.Action, req.Path = "delete_workspace_item", path
+		return b.workspace(req)
+	case "ide_clear_exports":
+		req.Action = "clear_workspace_cache"
+		return b.workspace(req)
+	}
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return failure("workspace_failed", err)
@@ -254,6 +268,14 @@ func (b *bridge) ide(req request) event {
 			result := b.workspace(req)
 			result["workspace"], result["path"], result["directory"] = workspace, path, true
 			return result
+		}
+		if statErr == nil && info.Mode().IsRegular() {
+			switch filepath.Ext(strings.ToLower(path)) {
+			case ".pdf":
+				return event{"ok": true, "workspace": workspace, "path": path, "media_kind": "pdf"}
+			case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif":
+				return event{"ok": true, "workspace": workspace, "path": path, "media_kind": "image"}
+			}
 		}
 		data, _, err := readIDEFile(root, path)
 		if errors.Is(err, errIDEUnsupported) {

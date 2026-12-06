@@ -28,6 +28,7 @@ import { liteCommands } from './liteCommands';
 import { mobileSurfaces } from './mobileSurfaces';
 import { terminalView } from './terminalView';
 import { chatActivity } from './chatActivity';
+import { chatMediaView } from './chatMedia';
 import { innerLifeView } from './innerLifeView';
 import { ideMarkup, ideStyles, ideView } from './ideView';
 import rendererScripts from './rendererBundle.generated';
@@ -1170,6 +1171,7 @@ const createClientHTML = () => `
             border-radius: 7px;
         }
 
+        .modal-note { margin: .35rem 0 .65rem; color: var(--text-muted); font-size: .8rem; line-height: 1.45; }
         .abilities-table { width: 100%; border-collapse: collapse; margin-top: 0.4rem; font-size: 0.78rem; }
         .abilities-table th, .abilities-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
         .abilities-table th { color: var(--text-muted); font-weight: 600; }
@@ -1308,42 +1310,6 @@ const createClientHTML = () => `
         </div>
     </aside>
     
-    <!-- WORKSPACE EXPLORER MODAL -->
-    <div id="workspace-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 480px; max-height: 80vh;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 0.6rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.4rem;">
-                <h2 style="margin: 0; border: none; padding: 0;">${htmlText("mobile_workspace_files")}</h2>
-                <button class="modal-btn btn-secondary" style="padding: 4px 10px; font-size: 0.75rem;" id="btn-ws-up">${htmlText("mobile_up")}</button>
-            </div>
-            <div id="ws-breadcrumb" style="font-family: var(--font-mono); font-size: 0.78rem; color: var(--brand-teal); margin-bottom: 0.5rem; word-break: break-all;">/</div>
-            <div class="modal-body" style="min-height: 200px;">
-                <div id="ws-file-list" style="display:flex; flex-direction:column; gap: 4px;"></div>
-            </div>
-            <div class="modal-actions" style="justify-content: space-between;">
-                <button class="modal-btn btn-secondary" id="btn-ws-clear-cache" style="color: var(--brand-yellow); transition: all 0.25s ease;">
-                    <span class="sweep-icon">🧹</span> <span class="btn-text">${htmlText("mobile_clear_cache")}</span>
-                </button>
-                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- DELETE CONFIRMATION MODAL -->
-    <div id="delete-confirm-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 380px;">
-            <h2 style="color: var(--brand-red);">${htmlText("mobile_confirm_deletion")}</h2>
-            <div class="modal-body">
-                <p style="font-size: 0.85rem; color: var(--text-main); margin-bottom: 8px;">${htmlText("mobile_are_you_sure_you_want_to_permanently_delete")}</p>
-                <p id="del-item-name" style="font-family: var(--font-mono); font-size: 0.82rem; color: var(--brand-yellow); background: var(--bg-card); padding: 8px; border-radius: 6px; word-break: break-all;"></p>
-                <p style="font-size: 0.78rem; color: var(--text-dim); margin-top: 8px;">${htmlText("mobile_this_action_cannot_be_undone")}</p>
-            </div>
-            <div class="modal-actions">
-                <button class="modal-btn btn-danger" id="btn-confirm-delete">${htmlText("mobile_delete")}</button>
-                <button class="modal-btn btn-secondary" onclick="document.getElementById('delete-confirm-modal').style.display='none'">${htmlText("mobile_cancel")}</button>
-            </div>
-        </div>
-    </div>
-    
     <!-- MAIN INTERFACE -->
     <main id="app-main">
         <header>
@@ -1440,6 +1406,7 @@ const createClientHTML = () => `
                 <span id="working-text"></span>
             </div>
 
+            <div id="provider-timers" hidden></div>
             <div id="turn-queue" hidden>
                 <span id="turn-queue-label" aria-live="polite"></span>
                 <button id="turn-queue-resume" class="modal-btn btn-secondary" type="button" hidden>${htmlText('mobile_lite_resume_queue')}</button>
@@ -1744,6 +1711,7 @@ const createClientHTML = () => `
 
                 <!-- Tool Abilities Table -->
                 <div class="section-header">${htmlText("mobile_agent_tool_permissions")}</div>
+                <p class="modal-note">${htmlText('mobile_ide_agent_tool_help')}</p>
                 <table class="abilities-table">
                     <thead>
                         <tr>
@@ -2803,10 +2771,9 @@ const createClientHTML = () => `
             if (window.visualViewport) {
                 const vh = window.visualViewport.height;
                 const offsetTop = window.visualViewport.offsetTop || 0;
-                const appMain = document.getElementById('app-main');
-                if (appMain) {
-                    appMain.style.height = vh + 'px';
-                    appMain.style.top = offsetTop + 'px';
+                for (const surface of document.querySelectorAll('#app-main, #mobile-ide')) {
+                    surface.style.height = vh + 'px';
+                    surface.style.top = offsetTop + 'px';
                 }
             }
             if (window.scrollY !== 0 || window.scrollX !== 0) {
@@ -2834,7 +2801,7 @@ const createClientHTML = () => `
                 !e.target.closest('.sidebar-scroll') && 
                 !e.target.closest('.dropdown-agents-list') && 
                 !e.target.closest('#suggestions-popup') && 
-                !e.target.closest('#chat-input, #terminal-panel')) {
+                !e.target.closest('#chat-input, #terminal-panel, #mobile-ide')) {
                 e.preventDefault();
             }
         }, { passive: false });
@@ -3232,24 +3199,6 @@ const createClientHTML = () => `
                 openMcpModal();
             };
         }
-        let currentWorkspaceRelPath = "";
-        let pendingDeleteItem = null;
-
-
-        function openWorkspaceModal(relPath = "") {
-            currentWorkspaceRelPath = relPath;
-            document.getElementById('ws-breadcrumb').innerText = "FederateWorkspace" + (relPath ? "/" + relPath : "");
-            sendToBridge({ action: "list_workspace", path: relPath });
-            document.getElementById('workspace-modal').style.display = 'flex';
-        }
-
-        document.getElementById('btn-ws-up').onclick = () => {
-            if (!currentWorkspaceRelPath) return;
-            const parts = currentWorkspaceRelPath.split("/").filter(Boolean);
-            parts.pop();
-            openWorkspaceModal(parts.join("/"));
-        };
-
         document.getElementById('btn-tray-directory').onclick = () => {
             openMobileIDE('');
         };
@@ -3423,28 +3372,6 @@ const createClientHTML = () => `
                 if (pendingDeleteTeam) sendToBridge({ action: "delete_team", path: pendingDeleteTeam.path, purge: false });
             };
         }
-        document.getElementById('btn-ws-clear-cache').onclick = () => {
-            const btn = document.getElementById('btn-ws-clear-cache');
-            if (btn) {
-                btn.classList.add('btn-clearing');
-                const txt = btn.querySelector('.btn-text');
-                if (txt) txt.innerText = ${scriptText("mobile_sweeping")};
-            }
-            sendToBridge({ action: "clear_workspace_cache" });
-        };
-
-        document.getElementById('btn-confirm-delete').onclick = () => {
-            if (pendingDeleteItem) {
-                sendToBridge({
-                    action: "delete_workspace_item",
-                    path: pendingDeleteItem.path,
-                    is_folder: pendingDeleteItem.is_folder
-                });
-                document.getElementById('delete-confirm-modal').style.display = 'none';
-                pendingDeleteItem = null;
-            }
-        };
-
         function renderDrawerRecents() {
             drawerRecentsList.innerHTML = '';
             const namedSessions = cachedSessions.filter(s => s.is_nomem || (s.name && !s.name.startsWith("sess_")));
@@ -3665,6 +3592,22 @@ const createClientHTML = () => `
                         receiveToolOutput(msg);
                         break;
 
+                    case "chat_media_data":
+                        receiveChatMedia(msg);
+                        break;
+
+                    case "media_workspace":
+                        chatWorkspace = msg.workspace || '';
+                        break;
+
+                    case "tool_wait":
+                        setToolCountdown(msg);
+                        break;
+
+                    case "provider_retry":
+                        updateProviderCountdown(msg);
+                        break;
+
                     case "tool_workspace_diff":
                     case "shell_workspace_diff":
                         receiveWorkspaceDiff(msg);
@@ -3696,6 +3639,7 @@ const createClientHTML = () => `
                             updateNewChatButtonState();
                         }
                         updateStatusBar(msg);
+                        chatWorkspace = msg.workspace || msg.cwd || chatWorkspace;
                         updateIDEWorkspace(msg.workspace || msg.cwd);
                         renderTurnQueue(msg);
                         if (msg.team !== lastMcpTeam) invalidateMcpOptions(msg.team);
@@ -3800,85 +3744,6 @@ const createClientHTML = () => `
                         renderTeamDropdown("");
                         break;
 
-                    case "workspace_list": {
-                        const listEl = document.getElementById('ws-file-list');
-                        listEl.innerHTML = '';
-                        if (!msg.items || msg.items.length === 0) {
-                            listEl.innerHTML = '<div style="color:var(--text-dim);font-size:0.82rem;padding:0.5rem 0;">${htmlText("mobile_directory_is_empty")}</div>';
-                            break;
-                        }
-                        msg.items.forEach(item => {
-                            const row = document.createElement('div');
-                            row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-radius:8px; background:var(--bg-card);';
-                            
-                            const nameSpan = document.createElement('span');
-                            nameSpan.style.cssText = 'cursor:pointer; font-size:0.85rem; display:flex; align-items:center; gap:6px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
-                            nameSpan.textContent = (item.is_dir ? '📁 ' : '📄 ') + item.name;
-                            if (!item.is_dir) {
-                                const isMB = item.size > 1048576;
-                                const size = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 })
-                                    .format(item.size / (isMB ? 1048576 : 1024));
-                                const sizeLabel = formatMobileText(isMB ? ${scriptText('mobile_lite_file_size_mb')} :
-                                    ${scriptText('mobile_lite_file_size_kb')}, { size });
-                                activityText(nameSpan, ' (' + sizeLabel + ')', 'small');
-                            }
-                            
-                            const itemFullPath = msg.current_path ? msg.current_path + "/" + item.name : item.name;
-                            nameSpan.onclick = () => item.is_dir ? openWorkspaceModal(itemFullPath) : openMobileIDE(itemFullPath);
-
-                            const btnGroup = document.createElement('div');
-                            btnGroup.style.cssText = 'display:flex; gap:4px; align-items:center;';
-
-                            const shareBtn = document.createElement('button');
-                            shareBtn.className = 'modal-btn ' + (item.is_dir ? 'btn-secondary' : 'btn-primary');
-                            shareBtn.style.cssText = 'padding:3px 8px; font-size:0.72rem;';
-                            shareBtn.innerText = item.is_dir ? ${scriptText("mobile_zip")} : ${scriptText("mobile_share")};
-                            shareBtn.onclick = () => {
-                                sendToBridge({
-                                    action: "prepare_share", 
-                                    path: itemFullPath, 
-                                    is_folder: item.is_dir 
-                                });
-                            };
-
-                            const delBtn = document.createElement('button');
-                            delBtn.className = 'modal-btn btn-secondary';
-                            delBtn.style.cssText = 'padding:3px 6px; font-size:0.72rem; color:var(--brand-red);';
-                            delBtn.innerText = '🗑️';
-                            delBtn.title = ${scriptText("mobile_delete")};
-                            delBtn.onclick = () => {
-                                pendingDeleteItem = { path: itemFullPath, is_folder: item.is_dir };
-                                document.getElementById('del-item-name').innerText = (item.is_dir ? '📁 ' : '📄 ') + itemFullPath;
-                                document.getElementById('delete-confirm-modal').style.display = 'flex';
-                            };
-
-                            btnGroup.appendChild(shareBtn);
-                            btnGroup.appendChild(delBtn);
-
-                            row.appendChild(nameSpan);
-                            row.appendChild(btnGroup);
-                            listEl.appendChild(row);
-                        });
-                        break;
-                    }
-
-                    case "workspace_cache_cleared": {
-                        const btn = document.getElementById('btn-ws-clear-cache');
-                        if (btn) {
-                            btn.classList.remove('btn-clearing');
-                            btn.classList.add('btn-cleared');
-                            const count = msg.count || 0;
-                            btn.innerHTML = '<span class="sweep-icon">✨</span> <span class="btn-text"></span>';
-                            btn.querySelector('.btn-text').textContent = formatMobileText(${scriptText('mobile_lite_cache_cleared')}, { count });
-                            
-                            setTimeout(() => {
-                                btn.classList.remove('btn-cleared');
-                                btn.innerHTML = '<span class="sweep-icon">🧹</span> <span class="btn-text">${htmlText("mobile_clear_cache")}</span>';
-                            }, 2000);
-                        }
-                        showNotice(${scriptText("mobile_lite_workspace_cache_cleared")}, false);
-                        break;
-                    }
                 }
             } catch (err) {
                 console.error("IPC Message Handler Error:", err);
@@ -4015,22 +3880,16 @@ const createClientHTML = () => `
         }
 
         function renderBubbleContent(body, text, isMarkdown) {
-            const images = [];
-            const content = stripRichTags(text).replace(/\\\[ImageBase64:\\s*(data:image\\/[a-zA-Z0-9+.-]+;base64,[a-zA-Z0-9+/=]+)\\\]/g, (match, data) => {
-                images.push(data);
-                return '';
-            });
+            const { text: clean, images } = extractChatImages(text);
+            const content = stripRichTags(clean);
             if (isMarkdown) {
                 body.innerHTML = renderMarkdownText(content);
             } else {
                 body.replaceChildren();
                 activityText(body, content, 'pre');
             }
-            for (const data of images) {
-                const image = document.createElement('img');
-                image.src = data;
-                body.appendChild(image);
-            }
+            resolveMarkdownImages(body);
+            appendChatImages(body, images);
             applyLatexPass(body);
         }
 
@@ -4045,6 +3904,12 @@ const createClientHTML = () => `
             const follow = user || isChatFollowing();
             const body = createChatBubble(role, stripRichTags(header), color);
             renderBubbleContent(body, content, isMarkdown);
+            if (user) {
+                for (const path of chatAttachmentPaths(content)) {
+                    if (/\\.pdf$/i.test(path)) attachChatPDF(body, path);
+                    else appendChatImages(body, [path]);
+                }
+            }
             if (!silent && !user) soundFX.agentChime();
             if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
             return body;
@@ -4200,9 +4065,7 @@ const createClientHTML = () => `
                     inputEl.focus();
                 }
             }
-            if (document.getElementById('workspace-modal').style.display === 'flex') {
-                openWorkspaceModal(currentWorkspaceRelPath);
-            }
+            refreshIDEFolder();
         };
 
         function renderPendingAttachments() {
@@ -4259,11 +4122,11 @@ const createClientHTML = () => `
 
             const body = appendMessageBlock('user', cachedUserName, fullText, cachedUserColor, true);
             for (const attachment of pendingAttachments) {
-                if (attachment.data?.startsWith('data:image/')) {
-                    const preview = document.createElement('img');
-                    preview.src = attachment.data;
-                    body.appendChild(preview);
-                }
+                if (!attachment.data?.startsWith('data:image/')) continue;
+                const preview = Array.from(body.querySelectorAll('img[data-chat-image]'))
+                    .find(image => image.chatSource === attachment.name);
+                if (preview) preview.src = attachment.data;
+                else appendChatImages(body, [attachment.data]);
             }
             chatContainer.scrollTop = chatContainer.scrollHeight;
 
@@ -4627,7 +4490,16 @@ const createClientHTML = () => `
             tbody.innerHTML = '';
             lastAllTools.forEach(tool => {
                 const row = tbody.insertRow();
-                row.insertCell().textContent = toolDisplayName(tool);
+                const displayName = toolDisplayName(tool);
+                const nameCell = row.insertCell();
+                nameCell.textContent = displayName;
+                if (tool === 'read' || tool === 'renderpdf') {
+                    const identifier = document.createElement('code');
+                    identifier.style.display = 'block';
+                    identifier.style.color = 'var(--text-muted)';
+                    identifier.textContent = tool;
+                    nameCell.appendChild(identifier);
+                }
                 const permission = document.createElement('select');
                 permission.className = 'form-control tool-permission';
                 permission.dataset.tool = tool;
@@ -4936,6 +4808,7 @@ const createClientHTML = () => `
             document.getElementById('fr-status-msg').innerText = formatMobileText(${scriptText("mobile_replaced_count_occurrences")}, { count });
         };
         ${terminalView()}
+        ${chatMediaView()}
         ${chatActivity()}
         ${innerLifeView()}
         ${ideView()}
@@ -5076,6 +4949,13 @@ export default function App() {
           return;
         }
         if (message.type === 'response') {
+          if (message.action === 'chat_media' && message.ok && message.pdf_path) {
+            Promise.resolve()
+              .then(() => TermuxNative.renderChatPDFPage(message.pdf_path, message.page))
+              .then(page => relayToWeb({ type: 'chat_media_data', value: message.value, ok: true, ...page }))
+              .catch(() => relayToWeb({ type: 'chat_media_data', value: message.value, ok: false }));
+            return;
+          }
           const unlockAttempt = pendingUnlock.current;
           if (unlockAttempt?.id === message.id) {
             pendingUnlock.current = null;
@@ -5115,11 +4995,15 @@ export default function App() {
             setClientHTML(createClientHTML());
             configureAgentNotifications().catch(() => {});
           }
-          if (message.action === 'prepare_share' && message.ok) {
-            Sharing.shareAsync(`file://${message.path}`, {
+          if (message.action === 'ide_share' && message.ok) {
+            const uri = 'file://' + message.path.split('/').map(encodeURIComponent).join('/');
+            const response = { type: 'ide_response', value: message.value };
+            Sharing.shareAsync(uri, {
               dialogTitle: uiText('mobile_share_filename', { filename: message.filename }),
-              mimeType: message.mime_type,
-            }).catch(() => addTermuxLog(uiText('mobile_lite_action_failed'), 'error'));
+              mimeType: message.mime_type || 'application/octet-stream',
+            }).then(() => relayToWeb({ ...response, ok: true }))
+              .catch(() => relayToWeb({ ...response, ok: false, error: uiText('mobile_ide_share_failed') }));
+            return;
           }
           if (message.action === 'import_shared_file') {
             const uri = temporaryShares.current.get(message.id);
@@ -5251,6 +5135,22 @@ export default function App() {
         return;
       }
 
+      if (parsed.type === '_ide_clipboard') {
+        const response = { type: 'ide_response', value: parsed.value };
+        try {
+          if (typeof parsed.text === 'string') {
+            await TermuxNative.copyIDEText(parsed.text, uiText('mobile_ide_copy_ready_button'));
+            relayToWeb({ ...response, ok: true });
+          } else {
+            const text = await TermuxNative.readIDEClipboard();
+            relayToWeb({ ...response, ok: true, text });
+          }
+        } catch (_) {
+          relayToWeb({ ...response, ok: false, error: uiText(typeof parsed.text === 'string' ? 'mobile_ide_clipboard_failed' : 'mobile_ide_paste_failed') });
+        }
+        return;
+      }
+
       if (parsed.type === '_request_full_auto_auth') {
         try {
           const authResult = await LocalAuthentication.authenticateAsync({
@@ -5307,7 +5207,7 @@ export default function App() {
     } catch (_) {
       addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }
-  }, [addTermuxLog, sendRequest]);
+  }, [addTermuxLog, relayToWeb, sendRequest]);
 
   if (fatalError) {
     return (

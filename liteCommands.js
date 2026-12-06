@@ -65,6 +65,10 @@ export const liteCommands = () => `
             [['/skills'], ${scriptText('mobile_lite_skills')}, () => sendToBridge({ action: 'get_skills' })],
             [['/consolidate'], ${scriptText('mobile_lite_consolidate')}, () => sendToBridge({ action: 'consolidate' })],
             [['/compress'], ${scriptText('mobile_lite_compress')}, () => sendToBridge({ action: 'compress' })],
+            [['/reindex_memory'], ${scriptText('mobile_timer_reindex')}, arg => {
+                if (arg && arg !== 'fresh' && arg !== 'stop') return false;
+                sendToBridge({ action: 'reindex_memory', operation: arg });
+            }],
             [['/oauth'], ${scriptText('mobile_authenticate_with_chatgpt_oauth')}, arg => {
                 if (arg && arg !== 'device') return false;
                 sendToBridge({ action: 'start_chatgpt_oauth', operation: 'chat' });

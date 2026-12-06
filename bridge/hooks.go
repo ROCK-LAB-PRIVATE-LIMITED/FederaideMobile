@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/react"
@@ -29,6 +32,8 @@ type bridgeHooks struct {
 
 var _ react.Hooks = (*bridgeHooks)(nil)
 
+var searchThrottle = regexp.MustCompile("Throttling search to prevent abuse \\(sleeping ([0-9]+)s\\)")
+
 func (h *bridgeHooks) OnTurnStart(agent string) {
 	h.emit(event{"type": "turn_start", "agent": agent})
 }
@@ -40,7 +45,29 @@ func (h *bridgeHooks) OnTurnEnd(agent string) {
 }
 
 func (h *bridgeHooks) OnLog(agent, text string) {
+	if seconds, ok := strings.CutPrefix(text, "[TERM_WAIT] "); ok {
+		if delay, err := strconv.Atoi(strings.TrimSpace(seconds)); err == nil && delay > 0 {
+			h.emit(event{"type": "tool_wait", "agent": agent, "kind": "terminal", "deadline": time.Now().Add(time.Duration(delay) * time.Second).UnixMilli()})
+			return
+		}
+	}
+	if match := searchThrottle.FindStringSubmatch(text); match != nil {
+		if delay, err := strconv.Atoi(match[1]); err == nil && delay > 0 {
+			h.emit(event{"type": "tool_wait", "agent": agent, "tool_name": "search_web", "kind": "cooldown",
+				"deadline": time.Now().Add(time.Duration(delay) * time.Second).UnixMilli()})
+			return
+		}
+	}
+	if strings.HasPrefix(text, "Searching for: ") {
+		h.emit(event{"type": "tool_wait", "agent": agent, "tool_name": "search_web", "kind": "cooldown", "deadline": 0})
+	}
 	h.emit(event{"type": "log", "agent": agent, "content": text})
+}
+
+func (h *bridgeHooks) OnProviderRetry(retry *react.ProviderRetry, waiting bool) {
+	h.emit(event{"type": "provider_retry", "retry_id": strconv.FormatInt(retry.Deadline.UnixNano(), 10),
+		"agent": retry.Agent, "reason": retry.Reason, "attempt": retry.Attempt, "total": retry.Total,
+		"deadline": retry.Deadline.UnixMilli(), "waiting": waiting})
 }
 
 func (h *bridgeHooks) OnAIMessageStart(agent, color string) {
@@ -63,7 +90,7 @@ func (h *bridgeHooks) OnToolCall(agent, color, name string, args map[string]any)
 	if session.PrivateInternalTools[name] {
 		return
 	}
-	message := event{"type": "tool_call", "agent": agent, "color": color, "tool_name": name, "arguments": args}
+	message := event{"type": "tool_call", "agent": agent, "color": color, "tool_name": name, "arguments": args, "started_at": time.Now().UnixMilli()}
 	if paths := h.paths.Load(); paths != nil && name == "save_file" {
 		path, _ := args["filepath"].(string)
 		message["before"] = editableDiffText(paths.WorkspaceDir(), path)
@@ -79,7 +106,8 @@ func (h *bridgeHooks) OnToolResult(agent, color, name, summary string) {
 		return
 	}
 	h.finishTerminalWatch(agent, name)
-	h.emit(event{"type": "tool_result", "agent": agent, "color": color, "tool_name": name, "summary": summary})
+	h.emit(event{"type": "tool_result", "agent": agent, "color": color, "tool_name": name, "summary": summary,
+		"finished_at": time.Now().UnixMilli()})
 }
 
 func (h *bridgeHooks) OnToolError(agent, color, name, summary string) {
@@ -87,7 +115,8 @@ func (h *bridgeHooks) OnToolError(agent, color, name, summary string) {
 		return
 	}
 	h.finishTerminalWatch(agent, name)
-	h.emit(event{"type": "tool_error", "agent": agent, "color": color, "tool_name": name, "summary": summary})
+	h.emit(event{"type": "tool_error", "agent": agent, "color": color, "tool_name": name, "summary": summary,
+		"finished_at": time.Now().UnixMilli()})
 }
 
 func (h *bridgeHooks) OnTerminalFileChanges(agent, name, changes string) {

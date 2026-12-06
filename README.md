@@ -62,6 +62,9 @@ release separately when you need its APK.
   default. Compact terminal activity shows the latest output line as it arrives.
   Per-file diff summaries stay visible at every level. Terminal diffs cover bounded
   workspace snapshots, and built-in edit previews replay with saved chats.
+- Elapsed time and tool countdowns appear in compact rows. Provider retries show
+  above the composer. Images stay visible in chat and tool rows, and expanding a
+  workspace PDF loads all pages as you scroll.
 - The read-only Inner Life inspector uses Fedlite's effective values, groups dormant
   emotions, and shows drives, relationships, desires, and sentiments.
 - Android UI copy lives in `assets/ui_text_mobile.csv`. Mobile selects a catalog

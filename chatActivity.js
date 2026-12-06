@@ -6,15 +6,86 @@ export const chatActivity = () => `
         const isTerminalTool = name => name === 'run_terminal_command' || name === 'resume_terminal_command';
 
         const toolOutputRequests = new Map();
+        const pendingMediaRows = new Set();
         let toolOutputSequence = 0;
         let chatSessionID = '';
         let turnStatusTimer;
         const turnQueue = document.getElementById('turn-queue');
         const turnQueueLabel = document.getElementById('turn-queue-label');
         const turnQueueResume = document.getElementById('turn-queue-resume');
+        const providerTimers = document.getElementById('provider-timers');
+        const providerCountdowns = new Map();
+        const runningToolTimers = new Set();
+        let activityClock = null;
+
+        function clockText(seconds) {
+            return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+        }
+
+        function updateToolTimer(entry, now = Date.now()) {
+            if (!entry.startedAt) return;
+            const countdown = entry.deadline > now;
+            const elapsed = Math.max(0, (entry.finishedAt || now) - entry.startedAt);
+            entry.timer.textContent = countdown ? clockText(Math.ceil((entry.deadline - now) / 1000)) :
+                elapsed < 1000 ? formatMobileText(${scriptText('mobile_timer_ms')}, { time: elapsed }) :
+                elapsed < 60000 ? formatMobileText(${scriptText('mobile_timer_seconds')}, { time: (elapsed / 1000).toFixed(1) }) :
+                clockText(Math.floor(elapsed / 1000));
+            entry.timer.dataset.countdown = String(countdown);
+            entry.timer.title = countdown ? entry.waitLabel : ${scriptText('mobile_timer_elapsed')};
+        }
+
+        function refreshActivityClock() {
+            const now = Date.now();
+            for (const entry of runningToolTimers) updateToolTimer(entry, now);
+            for (const retry of providerCountdowns.values()) {
+                retry.clock.textContent = clockText(Math.max(0, Math.ceil((retry.deadline - now) / 1000)));
+            }
+            if (!providerCountdowns.size && !runningToolTimers.size && activityClock !== null) {
+                clearInterval(activityClock);
+                activityClock = null;
+            }
+        }
+
+        function startActivityClock() {
+            refreshActivityClock();
+            if (activityClock === null && (providerCountdowns.size || runningToolTimers.size)) {
+                activityClock = setInterval(refreshActivityClock, 250);
+            }
+        }
+
+        function updateProviderCountdown(msg) {
+            if (!msg.waiting) {
+                providerCountdowns.get(msg.retry_id)?.row.remove();
+                providerCountdowns.delete(msg.retry_id);
+            } else if (!providerCountdowns.has(msg.retry_id)) {
+                const row = activityText(providerTimers, '');
+                const clock = activityText(row, '', 'span');
+                clock.className = 'provider-timer-badge';
+                activityText(row, formatMobileText(${scriptText('mobile_timer_provider_retry')}, {
+                    agent: msg.agent, reason: msg.reason, attempt: msg.attempt, total: msg.total,
+                }), 'span');
+                providerCountdowns.set(msg.retry_id, { row, clock, deadline: msg.deadline });
+            }
+            providerTimers.hidden = !providerCountdowns.size;
+            startActivityClock();
+        }
+
+        function setToolCountdown(msg) {
+            const names = msg.kind === 'terminal' ? ['run_terminal_command', 'resume_terminal_command'] : [msg.tool_name];
+            const entry = names.map(name => pendingToolRows.get(JSON.stringify([msg.agent, name]))?.[0]).find(Boolean);
+            if (!entry) return;
+            if (msg.started_at) entry.startedAt = msg.started_at;
+            entry.deadline = msg.deadline;
+            entry.waitLabel = msg.kind === 'terminal' ? ${scriptText('timeout_in')} : ${scriptText('rate_limit_cooldown')};
+            if (msg.progress) entry.activity.textContent = formatMobileText(${scriptText('mobile_timer_reindex_progress')}, msg.progress);
+            updateToolTimer(entry);
+        }
 
         function renderTurnQueue(msg) {
             chatSessionID = msg.session_id || chatSessionID;
+            if (chatSessionID) {
+                for (const entry of pendingMediaRows) requestFullToolOutput(entry);
+            }
             const queued = msg.queued || [];
             const notes = [];
             if (queued.length) notes.push(formatMobileText(${scriptText('mobile_lite_queued_agents')}, { agents: queued.join(', ') }));
@@ -191,6 +262,7 @@ export const chatActivity = () => `
             search_episodic_memory: ${scriptText('search_memory')}, retrieve_episodic_memory: ${scriptText('recall_session')},
             get_toolresult: ${scriptText('read_tool_result')}, set_toolresult: ${scriptText('toggle_visibility')},
             get_user_clarification: ${scriptText('clarify')}, resume_terminal_command: ${scriptText('mobile_lite_tool_label_resume_terminal_command')},
+            reindex_memory: ${scriptText('mobile_timer_reindex')},
         };
 
         const toolRowEntries = new WeakMap();
@@ -268,7 +340,10 @@ export const chatActivity = () => `
             entry.heading.setAttribute('aria-expanded', String(level !== 'compact'));
             entry.heading.title = toolLevelActions[level];
             updateToolParamScroll(entry);
-            if (level === 'full') requestFullToolOutput(entry);
+            if (level === 'full') {
+                requestFullToolOutput(entry);
+                if (entry.pdfPath) attachChatPDF(entry.pdf, entry.pdfPath, true);
+            }
         }
 
         function toolParams(args) {
@@ -323,7 +398,8 @@ export const chatActivity = () => `
             const icon = activityText(heading, '', 'span');
             icon.className = 'tool-icon';
             icon.setAttribute('aria-hidden', 'true');
-            activityText(heading, msg.agent || '', 'span').className = 'tool-agent';
+            const author = msg.tool_name === 'reindex_memory' ? ${scriptText('mobile_timer_memory')} : msg.agent || '';
+            activityText(heading, author, 'span').className = 'tool-agent';
             const arrow = activityText(heading, '→', 'span');
             arrow.className = 'tool-arrow';
             arrow.setAttribute('aria-hidden', 'true');
@@ -333,6 +409,8 @@ export const chatActivity = () => `
             const paramsViewport = activityText(heading, '', 'span');
             paramsViewport.className = 'tool-params';
             const paramsTrack = params ? activityText(paramsViewport, params, 'span') : null;
+            const timer = activityText(heading, '', 'span');
+            timer.className = 'tool-timer';
             const status = activityText(heading, '', 'span');
             status.className = 'tool-status-caption';
             const body = activityText(row, '');
@@ -345,9 +423,14 @@ export const chatActivity = () => `
             const diff = activityText(body, '');
             const output = activityText(body, '');
             output.className = 'tool-detail';
+            const media = activityText(body, '');
+            media.className = 'tool-media';
+            const pdf = activityText(body, '');
+            pdf.className = 'tool-full-only';
             const changes = activityText(body, '');
             const changeLog = activityText(body, '');
-            const entry = { row, heading, icon, tail, status, activity, output, diff, changes, changeLog,
+            const entry = { row, heading, icon, tail, status, activity, output, diff, changes, changeLog, timer, media, pdf, args,
+                startedAt: msg.silent ? 0 : msg.started_at || Date.now(),
                 params: paramsViewport, track: paramsTrack, scrollDistance: 0 };
             toolRowEntries.set(row, entry);
             setToolLevel(entry, defaultToolDisplay);
@@ -356,8 +439,8 @@ export const chatActivity = () => `
                 const next = (toolLevels.indexOf(row.dataset.level) + 1) % toolLevels.length;
                 setToolLevel(entry, toolLevels[next]);
             };
-            body.onclick = () => {
-                if (!window.getSelection()?.toString()) heading.click();
+            body.onclick = event => {
+                if (!event.target.closest('.chat-pdf, .chat-media-image') && !window.getSelection()?.toString()) heading.click();
             };
             const follow = isChatFollowing();
             chatContainer.appendChild(row);
@@ -395,17 +478,30 @@ export const chatActivity = () => `
 
         function showTerminalOutput(entry, text, lastLine = '') {
             const follow = isChatFollowing();
+            const extracted = extractChatImages(text, true);
+            appendChatImages(entry.media, extracted.images);
             entry.output.replaceChildren();
-            showToolOutput(entry.output, text);
-            entry.tail.textContent = lastLine || text.trimEnd().split(/[\\r\\n]+/).pop() || '';
+            showToolOutput(entry.output, extracted.text);
+            entry.tail.textContent = lastLine || extracted.text.trimEnd().split(/[\\r\\n]+/).pop() || '';
             if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
         }
 
-        function setToolStatus(entry, state, text) {
+        function setToolStatus(entry, state, text, finishedAt) {
             entry.row.dataset.state = state;
             entry.icon.textContent = { success: '✓', error: '×', waiting: '●', paused: '●', interrupted: '○', running: '●' }[state];
             entry.status.textContent = text;
             entry.activity.textContent = state === 'success' ? '' : text;
+            if (!entry.startedAt) return;
+            if (state === 'running' || state === 'waiting') {
+                entry.finishedAt = null;
+                runningToolTimers.add(entry);
+            } else {
+                entry.deadline = 0;
+                entry.finishedAt = finishedAt || Date.now();
+                runningToolTimers.delete(entry);
+                updateToolTimer(entry);
+            }
+            startActivityClock();
         }
 
         function markToolRunning(entry) {
@@ -417,12 +513,8 @@ export const chatActivity = () => `
                 pendingToolRows.get(JSON.stringify([msg.agent, 'resume_terminal_command']))?.[0];
             if (!entry) return false;
             const text = msg.content || '';
-            if (text.startsWith('[TERM_WAIT]') || /^(?:Running command: |Resuming term_\\d+ |Waiting on term_\\d+ |Sending EOF \\(Ctrl\\+D\\) to term_\\d+)/.test(text)) {
+            if (/^(?:Running command: |Resuming term_\\d+ |Waiting on term_\\d+ |Sending EOF \\(Ctrl\\+D\\) to term_\\d+)/.test(text)) {
                 markToolRunning(entry);
-                const seconds = text.startsWith('[TERM_WAIT]') ? text.slice('[TERM_WAIT]'.length).trim() : '';
-                if (seconds && !entry.streamText) {
-                    showTerminalOutput(entry, '', formatMobileText(${scriptText('mobile_lite_terminal_wait_countdown')}, { seconds }));
-                }
                 return true;
             }
             if (entry.row.dataset.state !== 'running') return false;
@@ -511,7 +603,14 @@ export const chatActivity = () => `
 
         function requestFullToolOutput(entry) {
             const result = entry.result;
-            if (!result?.truncated || entry.outputRequest || !result.session) return;
+            if (!result || entry.outputRequest ||
+                !(result.needsMedia || (result.truncated && entry.row.dataset.level === 'full'))) return;
+            result.session ||= chatSessionID;
+            if (!result.session) {
+                pendingMediaRows.add(entry);
+                return;
+            }
+            pendingMediaRows.delete(entry);
             const id = String(++toolOutputSequence);
             entry.outputRequest = id;
             toolOutputRequests.set(id, { entry, attempts: 0 });
@@ -522,7 +621,7 @@ export const chatActivity = () => `
             const request = toolOutputRequests.get(id);
             if (!request) return;
             const { entry } = request;
-            if (entry.row.dataset.level !== 'full' || request.attempts >= 10) {
+            if ((!entry.result.needsMedia && entry.row.dataset.level !== 'full') || request.attempts >= 10) {
                 toolOutputRequests.delete(id);
                 entry.outputRequest = null;
                 return;
@@ -530,7 +629,7 @@ export const chatActivity = () => `
             request.attempts++;
             const result = entry.result;
             sendToBridge({ action: 'get_tool_output', value: id, session_id: result.session,
-                name: result.agent, operation: result.name, text: result.prefix });
+                name: result.agent, operation: result.name, text: result.prefix, with_media: true });
         }
 
         function receiveToolOutput(msg) {
@@ -544,11 +643,25 @@ export const chatActivity = () => `
             const { entry } = request;
             entry.outputRequest = null;
             entry.result.truncated = false;
+            entry.result.needsMedia = false;
             renderToolResult(entry, msg.content);
+            appendChatImages(entry.media, msg.media || []);
         }
 
         function renderToolResult(entry, output) {
             const { name, paused, truncated, failed } = entry.result;
+            const file = entry.args.filepath || entry.args.path || '';
+            const path = toolPDFPath(name, output) || (name === 'read' && !failed && /\\.pdf$/i.test(file) ? file : '');
+            if (path) {
+                entry.pdfPath = path;
+                if (entry.row.dataset.level === 'full') attachChatPDF(entry.pdf, path, true);
+            }
+            const extracted = extractChatImages(output, true);
+            appendChatImages(entry.media, extracted.images);
+            if (name === 'read' && !failed && !extracted.images.length && imagePath.test(entry.args.filepath || entry.args.path || '')) {
+                appendChatImages(entry.media, [entry.args.filepath || entry.args.path]);
+            }
+            output = extracted.text.replace(/<base64_data_omitted>/g, '');
             entry.output.replaceChildren();
             if (isTerminalTool(name)) {
                 const transcript = terminalResultText(output, paused);
@@ -578,24 +691,29 @@ export const chatActivity = () => `
             const queue = pendingToolRows.get(key);
             const entry = queue?.shift() || makeToolRow(msg);
             if (!queue?.length) pendingToolRows.delete(key);
-            const output = msg.summary || '';
+            const output = msg.reindex
+                ? formatMobileText(msg.type === 'tool_error' ? ${scriptText('mobile_timer_reindex_stopped')} :
+                    ${scriptText('mobile_timer_reindex_progress')}, msg.reindex)
+                : msg.summary || '';
             const failed = msg.type === 'tool_error' || /^(?:Error[: ]|MCP Error:|MCP Tool Execution Failed:)/.test(output) ||
                 (isTerminalTool(name) && /(?:^|\\n)EXIT_ERROR:[^\\n]*$/.test(output.trimEnd()));
             const rejected = output.includes('was rejected by the user');
             const paused = isTerminalTool(name) && output.startsWith('[TERMINAL PAUSED');
             setToolStatus(entry, failed || rejected ? 'error' : paused ? 'paused' : 'success',
                 rejected ? ${scriptText('mobile_lite_tool_rejected')} : failed ? ${scriptText('mobile_lite_tool_error')} :
-                paused ? ${scriptText('mobile_lite_tool_paused')} : ${scriptText('mobile_done')});
+                paused ? ${scriptText('mobile_lite_tool_paused')} : ${scriptText('mobile_done')}, msg.finished_at);
             const sessionID = isTerminalTool(name) && output.match(/^Session ID:\\s*(term_\\d+)\\s*$/m)?.[1];
             if (sessionID && !msg.silent) agentShellRows.set(sessionID, entry.row);
             if (failed || rejected) entry.diff.replaceChildren();
             const bytes = !msg.silent && output.endsWith('...') ? new TextEncoder().encode(output).length : 0;
             // A UTF-8 character split at Fedlite's cutoff may become a replacement character.
             const truncated = bytes >= 4003 && bytes <= 4005;
-            entry.result = { name, paused, failed: failed || rejected, agent: msg.agent, session: chatSessionID, truncated,
-                prefix: truncated ? output.slice(0, -3).replace(/\uFFFD$/, '') : '' };
+            const needsMedia = !msg.silent && (output.includes('<data_transmitted>') || output.includes('<base64_data_omitted>') ||
+                (truncated && (name === 'read' || name === 'fetch_url' || name.startsWith('mcp'))));
+            entry.result = { name, paused, failed: failed || rejected, agent: msg.agent, session: chatSessionID, truncated, needsMedia,
+                prefix: truncated ? output.slice(0, -3).replace(/\uFFFD$/, '') : output };
             renderToolResult(entry, output);
-            if (entry.row.dataset.level === 'full') requestFullToolOutput(entry);
+            requestFullToolOutput(entry);
         }
 
         function clearPendingToolRows(agent) {
@@ -668,6 +786,12 @@ export const chatActivity = () => `
             pendingToolRows.clear();
             agentShellRows.clear();
             toolOutputRequests.clear();
+            pendingMediaRows.clear();
+            runningToolTimers.clear();
+            providerCountdowns.clear();
+            providerTimers.replaceChildren();
+            providerTimers.hidden = true;
+            refreshActivityClock();
             chatSessionID = '';
         }
 

@@ -217,6 +217,7 @@ func (b *bridge) suggestions(value string) event {
 
 var toolOutputImages = regexp.MustCompile(`\[ImageBase64:\s*[^\]]+\]`)
 var toolOutputDataURLs = regexp.MustCompile(`data:image/[a-zA-Z]+;base64,[A-Za-z0-9+/=\s]{20,}`)
+var toolMediaReferences = regexp.MustCompile(`\[(?:Attached Image|ImageBase64):\s*([^\]]+)\]`)
 
 // Match the live hook's sanitized prefix once Fedlite has saved the result.
 func (b *bridge) toolOutput(req request) event {
@@ -227,6 +228,7 @@ func (b *bridge) toolOutput(req request) event {
 	}
 	history := b.engine.Sessions.GetHistory(req.Name)
 	var match string
+	var rawMatch string
 	for index := len(history) - 1; index >= 0; index-- {
 		message := history[index]
 		if message.Role != "ai" {
@@ -248,11 +250,22 @@ func (b *bridge) toolOutput(req request) event {
 			if match != "" && match != content {
 				return result
 			}
+			if match != "" && rawMatch != output.Content {
+				return result
+			}
 			match = content
+			rawMatch = output.Content
 		}
 	}
 	if match != "" {
 		result["content"] = match
+		if req.WithMedia {
+			var images []string
+			for _, tag := range toolMediaReferences.FindAllStringSubmatch(rawMatch, -1) {
+				images = append(images, strings.TrimSpace(tag[1]))
+			}
+			result["media"] = images
+		}
 	}
 	return result
 }

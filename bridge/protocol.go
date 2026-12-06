@@ -52,6 +52,8 @@ type request struct {
 	Revision   string              `json:"revision"`
 	Cols       int                 `json:"cols"`
 	Rows       int                 `json:"rows"`
+	Page       int                 `json:"page"`
+	WithMedia  bool                `json:"with_media"`
 	Purge      bool                `json:"purge"`
 }
 
@@ -76,6 +78,9 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 	backend := bridge{ctx: ctx, hooks: hooks}
 	defer func() {
 		cancel()
+		if backend.reindexDone != nil {
+			<-backend.reindexDone
+		}
 		stopTerminal(backend.terminal)
 		for _, run := range backend.ideRuns {
 			stopTerminal(run)
@@ -145,6 +150,9 @@ type bridge struct {
 	ideRuns          map[string]*mobileTerminal
 	compressPending  atomic.Bool
 	compressCancel   context.CancelFunc
+	reindexPending   atomic.Bool
+	reindexCancel    context.CancelFunc
+	reindexDone      chan struct{}
 }
 
 func (b *bridge) initializeMCP() {
@@ -187,15 +195,20 @@ func (b *bridge) handle(req request) event {
 	switch req.Action {
 	case "get_status", "get_turn_status", "ui_ready", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
+	case "chat_media":
+		return b.chatMedia(req)
 	case "terminal_open", "terminal_write", "terminal_resize", "terminal_close":
 		return b.handleTerminal(req)
-	case "ide_open", "ide_save", "ide_copy", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
+	case "ide_open", "ide_save", "ide_copy", "ide_share", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
 		result := b.ide(req)
 		result["value"] = req.Value
 		return result
 	case "abort":
 		if b.compressCancel != nil {
 			b.compressCancel()
+		}
+		if b.reindexCancel != nil {
+			b.reindexCancel()
 		}
 		engine.Abort()
 		return event{"ok": true, "status": b.status()}
@@ -335,6 +348,14 @@ func (b *bridge) handle(req request) event {
 			}
 		}()
 		return event{"ok": true}
+	case "reindex_memory":
+		if req.Operation == "stop" {
+			if b.reindexCancel != nil {
+				b.reindexCancel()
+			}
+			return event{"ok": true}
+		}
+		return b.startReindex(req.Operation == "fresh")
 	case "list_mcp_tools", "reload_mcp":
 		var loaded []string
 		if req.Action == "reload_mcp" {

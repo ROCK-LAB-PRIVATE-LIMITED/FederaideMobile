@@ -145,3 +145,45 @@ func TestIDEExecutionTabsHaveIndependentPTYs(t *testing.T) {
 		}
 	}
 }
+
+func TestIDEWorkspaceFileActions(t *testing.T) {
+	workspace := t.TempDir()
+	cache := t.TempDir()
+	t.Setenv("CACHE_DIR", cache)
+	b := bridge{ctx: t.Context(), engine: &orchestrator.Orchestrator{Paths: config.NewPaths(workspace)}}
+	b.engine.Paths.SetWorkspaceDir(workspace)
+	const name = "report #1.pdf"
+	const contents = "%PDF-test file"
+	if err := os.WriteFile(filepath.Join(workspace, name), []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	open := b.ide(request{Action: "ide_open", Workspace: workspace, Path: name})
+	if open["ok"] != true || open["media_kind"] != "pdf" {
+		t.Fatalf("open PDF: %v", open)
+	}
+	share := b.ide(request{Action: "ide_share", Workspace: workspace, Path: name})
+	path, _ := share["path"].(string)
+	if share["ok"] != true || !strings.HasPrefix(path, cache+string(os.PathSeparator)) ||
+		filepath.Base(path) != name || share["mime_type"] != "application/pdf" {
+		t.Fatalf("share regular file: %v", share)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != contents {
+		t.Fatalf("export contents = %q, %v", data, err)
+	}
+	if result := b.ide(request{Action: "ide_delete", Workspace: workspace, Path: name}); result["ok"] != true {
+		t.Fatalf("delete file: %v", result)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, name)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("deleted file still exists: %v", err)
+	}
+	if result := b.ide(request{Action: "ide_clear_exports", Workspace: workspace}); result["count"] != 1 {
+		t.Fatalf("clear exports: %v", result)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("export still exists: %v", err)
+	}
+	if result := b.ide(request{Action: "ide_delete", Workspace: workspace, Path: "."}); result["ok"] == true {
+		t.Fatal("deleted workspace root")
+	}
+}
