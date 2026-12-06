@@ -6,7 +6,9 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/react"
+	"github.com/rock-lab/fedlite/internal/session"
 )
 
 type interactionReply struct {
@@ -16,11 +18,13 @@ type interactionReply struct {
 }
 
 type bridgeHooks struct {
-	ctx    context.Context
-	emit   func(event)
-	nextID atomic.Uint64
-	mu     sync.Mutex
-	active map[string]chan interactionReply
+	ctx             context.Context
+	emit            func(event)
+	nextID          atomic.Uint64
+	mu              sync.Mutex
+	active          map[string]chan interactionReply
+	paths           atomic.Pointer[config.Paths]
+	terminalWatches map[[2]string]func()
 }
 
 var _ react.Hooks = (*bridgeHooks)(nil)
@@ -30,6 +34,8 @@ func (h *bridgeHooks) OnTurnStart(agent string) {
 }
 
 func (h *bridgeHooks) OnTurnEnd(agent string) {
+	h.finishTerminalWatch(agent, "run_terminal_command")
+	h.finishTerminalWatch(agent, "resume_terminal_command")
 	h.emit(event{"type": "turn_end", "agent": agent})
 }
 
@@ -54,14 +60,33 @@ func (h *bridgeHooks) OnThought(agent, thought string) {
 }
 
 func (h *bridgeHooks) OnToolCall(agent, color, name string, args map[string]any) {
-	h.emit(event{"type": "tool_call", "agent": agent, "color": color, "tool_name": name, "arguments": args})
+	if session.PrivateInternalTools[name] {
+		return
+	}
+	message := event{"type": "tool_call", "agent": agent, "color": color, "tool_name": name, "arguments": args}
+	if paths := h.paths.Load(); paths != nil && name == "save_file" {
+		path, _ := args["filepath"].(string)
+		message["before"] = editableDiffText(paths.WorkspaceDir(), path)
+	}
+	h.emit(message)
+	if name == "run_terminal_command" || name == "resume_terminal_command" {
+		h.startTerminalWatch(agent, name)
+	}
 }
 
 func (h *bridgeHooks) OnToolResult(agent, color, name, summary string) {
+	if session.PrivateInternalTools[name] {
+		return
+	}
+	h.finishTerminalWatch(agent, name)
 	h.emit(event{"type": "tool_result", "agent": agent, "color": color, "tool_name": name, "summary": summary})
 }
 
 func (h *bridgeHooks) OnToolError(agent, color, name, summary string) {
+	if session.PrivateInternalTools[name] {
+		return
+	}
+	h.finishTerminalWatch(agent, name)
 	h.emit(event{"type": "tool_error", "agent": agent, "color": color, "tool_name": name, "summary": summary})
 }
 
@@ -69,8 +94,42 @@ func (h *bridgeHooks) OnTerminalFileChanges(agent, name, changes string) {
 	h.emit(event{"type": "terminal_file_changes", "agent": agent, "tool_name": name, "content": changes})
 }
 
+func (h *bridgeHooks) startTerminalWatch(agent, name string) {
+	paths := h.paths.Load()
+	if paths == nil {
+		return
+	}
+	key := [2]string{agent, name}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.terminalWatches == nil {
+		h.terminalWatches = make(map[[2]string]func())
+	}
+	if h.terminalWatches[key] == nil {
+		h.terminalWatches[key] = watchWorkspace(h.ctx, paths.WorkspaceDir(), func(changes []fileChange) {
+			h.emit(event{"type": "tool_workspace_diff", "agent": agent, "tool_name": name, "changes": changes})
+		})
+	}
+}
+
+func (h *bridgeHooks) finishTerminalWatch(agent, name string) {
+	key := [2]string{agent, name}
+	h.mu.Lock()
+	stop := h.terminalWatches[key]
+	delete(h.terminalWatches, key)
+	h.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
 func (h *bridgeHooks) ConfirmToolExecution(ctx context.Context, agent, name string, args map[string]any) (bool, string) {
-	reply := h.ask(ctx, event{"type": "confirm_tool", "agent": agent, "tool_name": name, "arguments": args})
+	message := event{"type": "confirm_tool", "agent": agent, "tool_name": name, "arguments": args}
+	if paths := h.paths.Load(); paths != nil && name == "save_file" {
+		path, _ := args["filepath"].(string)
+		message["before"] = editableDiffText(paths.WorkspaceDir(), path)
+	}
+	reply := h.ask(ctx, message)
 	return reply.approved, reply.text
 }
 

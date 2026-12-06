@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/mcp"
 )
 
 func (b *bridge) saveAgent(req request) event {
@@ -23,30 +25,49 @@ func (b *bridge) saveAgent(req request) event {
 		return failure("invalid_agent", nil)
 	}
 	agent, exists := engine.Agents.GetAgent(name.Name)
+	if req.Action == "patch_agent_settings" && !exists {
+		return failure("unknown_agent", nil)
+	}
 	if req.IsNew || !exists {
 		agent = config.DefaultAgentConfig(name.Name)
 	} else if req.OldName != "" && req.OldName != name.Name {
 		return failure("agent_rename_unsupported", nil)
 	}
-	var secrets struct {
-		APIKey       string `json:"api_key"`
-		BackupAPIKey string `json:"backup_api_key"`
+	var form struct {
+		APIKey          string            `json:"api_key"`
+		BackupAPIKey    string            `json:"backup_api_key"`
+		ToolPermissions map[string]string `json:"tool_permissions"`
 	}
-	if json.Unmarshal(req.Agent, &agent) != nil || json.Unmarshal(req.Agent, &secrets) != nil ||
+	if json.Unmarshal(req.Agent, &agent) != nil || json.Unmarshal(req.Agent, &form) != nil ||
 		strings.TrimSpace(agent.Model) == "" || strings.TrimSpace(agent.BaseURL) == "" {
 		return failure("invalid_agent", nil)
 	}
 	if req.OldName != "" && req.OldName != name.Name && !req.IsNew {
 		return failure("agent_rename_unsupported", nil)
 	}
+	for tool, value := range form.ToolPermissions {
+		var permission config.ToolPermission
+		switch value {
+		case "default":
+			permission = config.ToolDefault
+		case "safe":
+			permission = config.ToolSafe
+		case "disabled":
+			permission = config.ToolDisabled
+		default:
+			return failure("invalid_agent", nil)
+		}
+		agent.SetToolPermission(tool, permission)
+	}
+
 	saveCredentials := func() error {
-		if secrets.APIKey != "" && secrets.APIKey != "CHATGPT_OAUTH_ACTIVE" {
-			if err := engine.Keystore.SetAgentAPIKey(agent.Name, false, secrets.APIKey); err != nil {
+		if form.APIKey != "" && form.APIKey != "CHATGPT_OAUTH_ACTIVE" {
+			if err := engine.Keystore.SetAgentAPIKey(agent.Name, false, form.APIKey); err != nil {
 				return err
 			}
 		}
-		if secrets.BackupAPIKey != "" {
-			return engine.Keystore.SetAgentAPIKey(agent.Name, true, secrets.BackupAPIKey)
+		if form.BackupAPIKey != "" {
+			return engine.Keystore.SetAgentAPIKey(agent.Name, true, form.BackupAPIKey)
 		}
 		return nil
 	}
@@ -61,7 +82,9 @@ func (b *bridge) saveAgent(req request) event {
 	if err != nil {
 		return failure("save_agent_failed", err)
 	}
-	engine.SelectAgent(agent.Name)
+	if req.Action != "patch_agent_settings" || engine.ActiveAgent().Name == agent.Name {
+		engine.SelectAgent(agent.Name)
+	}
 	return event{"ok": true, "status": b.status()}
 }
 
@@ -95,16 +118,132 @@ func (b *bridge) mcpConfiguration(req request) event {
 	return event{"ok": true, "tools": names}
 }
 
-func (b *bridge) runOAuth() {
+func (b *bridge) mcpCommands(req request) event {
+	manager := b.engine.MCP
+	if req.Action == "get_mcp_commands" {
+		tools := make([]string, 0)
+		for _, tool := range manager.AllTools() {
+			tools = append(tools, tool.Name)
+		}
+		sort.Strings(tools)
+		_, servers, _ := b.mcpServerDocument()
+		names := make([]string, 0, len(servers))
+		for name := range servers {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		return event{"ok": true, "tools": tools, "servers": names}
+	}
+
+	if b.engine.IsBusy() {
+		return failure("engine_busy", nil)
+	}
+	if strings.TrimSpace(req.Name) == "" {
+		return failure("mcp_config_failed", nil)
+	}
+	switch req.Operation {
+	case "add", "del":
+		doc, servers, err := b.mcpServerDocument()
+		if err != nil {
+			return failure("mcp_config_failed", err)
+		}
+		if req.Operation == "del" {
+			delete(servers, req.Name)
+		} else {
+			if req.Text == "" {
+				return failure("mcp_config_failed", nil)
+			}
+			server := mcp.ServerConfig{}
+			if strings.HasPrefix(req.Text, "http://") || strings.HasPrefix(req.Text, "https://") {
+				server.URL = req.Text
+			} else {
+				server.Command, server.Args = req.Text, req.Args
+			}
+			encoded, err := json.Marshal(server)
+			if err != nil {
+				return failure("mcp_config_failed", err)
+			}
+			servers[req.Name] = encoded
+		}
+		doc["mcpServers"], err = json.Marshal(servers)
+		if err != nil {
+			return failure("mcp_config_failed", err)
+		}
+		updated, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			return failure("mcp_config_failed", err)
+		}
+		return b.mcpConfiguration(request{Action: "save_mcp_config", Config: string(updated)})
+	case "enable", "disable", "safe_allow", "safe_remove":
+		if _, ok := manager.GetTool(req.Name); !ok {
+			return failure("unknown_mcp_tool", nil)
+		}
+		agent := b.engine.ActiveAgent()
+		if agent.Name == "" {
+			return failure("unknown_agent", nil)
+		}
+		permission := agent.ConfiguredToolPermission(req.Name)
+		switch req.Operation {
+		case "enable":
+			if permission == config.ToolDisabled {
+				permission = config.ToolDefault
+			}
+		case "disable":
+			permission = config.ToolDisabled
+		case "safe_allow":
+			permission = config.ToolSafe
+		case "safe_remove":
+			if permission == config.ToolSafe {
+				permission = config.ToolDefault
+			}
+		}
+		agent.SetToolPermission(req.Name, permission)
+		if err := b.engine.Agents.SaveAgent(agent); err != nil {
+			return failure("save_agent_failed", err)
+		}
+		b.engine.SelectAgent(agent.Name)
+		return event{"ok": true}
+	default:
+		return failure("unknown_action", nil)
+	}
+}
+
+func (b *bridge) mcpServerDocument() (map[string]json.RawMessage, map[string]json.RawMessage, error) {
+	raw, err := b.engine.MCP.LoadConfigRaw()
+	if err != nil {
+		return nil, nil, err
+	}
+	doc := make(map[string]json.RawMessage)
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+			return nil, nil, err
+		}
+	}
+	if doc == nil {
+		doc = make(map[string]json.RawMessage)
+	}
+	servers := make(map[string]json.RawMessage)
+	if encoded := doc["mcpServers"]; len(encoded) > 0 {
+		if err := json.Unmarshal(encoded, &servers); err != nil {
+			return nil, nil, err
+		}
+	}
+	if servers == nil {
+		servers = make(map[string]json.RawMessage)
+	}
+	return doc, servers, nil
+}
+
+func (b *bridge) runOAuth(inChat bool) {
 	defer b.oauthPending.Store(false)
 	err := b.engine.OAuth.RunDeviceAuth(b.ctx, func(address, code string) {
-		b.hooks.emit(event{"type": "oauth_prompt", "url": address, "user_code": code})
+		b.hooks.emit(event{"type": "oauth_prompt", "url": address, "user_code": code, "in_chat": inChat})
 	})
 	if err != nil {
-		b.hooks.emit(event{"type": "oauth_result", "ok": false, "detail": err.Error()})
+		b.hooks.emit(event{"type": "oauth_result", "ok": false, "detail": err.Error(), "in_chat": inChat})
 		return
 	}
-	b.hooks.emit(event{"type": "oauth_result", "ok": true})
+	b.hooks.emit(event{"type": "oauth_result", "ok": true, "in_chat": inChat})
 }
 
 func (b *bridge) manageTeam(req request) event {

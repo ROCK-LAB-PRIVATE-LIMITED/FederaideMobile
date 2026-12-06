@@ -7,7 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/orchestrator"
+	"github.com/rock-lab/fedlite/internal/session"
 )
 
 type savedSession struct {
@@ -68,20 +71,82 @@ func (b *bridge) loadSession(path string) event {
 		if err := b.engine.LoadChatFile(path); err != nil {
 			return failure("session_load_failed", err)
 		}
-		agent := b.engine.ActiveAgent()
-		history := b.engine.Sessions.GetHistory(agent.Name)
-		messages := make([]event, 0, len(history))
-		for _, message := range history {
-			switch message.Role {
-			case "ai":
-				messages = append(messages, event{"header": agent.Name, "content": message.Content, "color": agent.Color})
-			case "human":
-				messages = append(messages, event{"header": config.LoadGlobalSettings().UserName, "content": message.Content})
-			}
-		}
-		return event{"ok": true, "status": b.status(), "messages": messages}
+		return b.currentChat()
 	}
 	return failure("session_load_failed", nil)
+}
+
+func (b *bridge) currentChat() event {
+	agent := b.engine.ActiveAgent()
+	history := b.engine.Sessions.GetHistory(agent.Name)
+	settings := config.LoadGlobalSettings()
+	messages := make([]event, 0, len(history))
+	for _, message := range history {
+		switch message.Role {
+		case "ai":
+			calls := make(map[string]map[string]any)
+			for _, call := range message.ToolCalls {
+				calls[call.ID] = call.Args
+			}
+			for _, output := range message.ToolOutputs {
+				if session.PrivateInternalTools[output.Name] {
+					continue
+				}
+				safe := make(map[string]any)
+				args := calls[output.ToolCallID]
+				// Omit terminal replies and credentials from historical cards.
+				for _, key := range []string{"command", "session_id", "tasks", "task_description", "stop_criteria", "worker_id", "filepath", "search", "replace", "content", "query", "url"} {
+					if value, ok := args[key]; ok {
+						safe[key] = value
+					}
+				}
+				messages = append(messages, event{"type": "tool_call", "agent": agent.Name, "tool_name": output.Name, "arguments": safe})
+				content := output.Content
+				if content == "" {
+					content = output.CompressedContent
+				}
+				messages = append(messages, event{"type": "tool_result", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "summary": content})
+			}
+			if content := affect.StripAffectTags(message.Content); strings.TrimSpace(content) != "" {
+				messages = append(messages, event{"role": "agent", "header": agent.Name, "content": content, "color": agent.Color})
+			}
+		case "human":
+			appendHumanReplay(&messages, message.Content, settings, b.engine)
+		}
+	}
+	return event{"ok": true, "status": b.status(), "messages": messages}
+}
+
+func appendHumanReplay(messages *[]event, content string, settings config.GlobalSettings, engine *orchestrator.Orchestrator) {
+	if strings.HasPrefix(content, "<AGENT_INTERCOM") {
+		open, rest, ok := strings.Cut(content, ">")
+		if !ok {
+			return
+		}
+		attr := `sender="`
+		if strings.HasPrefix(open, "<AGENT_INTERCOM_TOOL_RESPONSE") {
+			attr = `agent="`
+		}
+		_, sender, _ := strings.Cut(open, attr)
+		sender, _, _ = strings.Cut(sender, `"`)
+		agent, _ := engine.Agents.GetAgent(sender)
+		if strings.HasPrefix(open, "<AGENT_INTERCOM_TOOL_RESPONSE") {
+			_, name, _ := strings.Cut(open, `tool="`)
+			name, _, _ = strings.Cut(name, `"`)
+			switch name {
+			case "run_terminal_command", "resume_terminal_command", "dispatch_subagent":
+				*messages = append(*messages, event{"type": "tool_result", "agent": sender, "color": agent.Color,
+					"tool_name": name, "summary": strings.TrimSpace(strings.TrimSuffix(rest, "</AGENT_INTERCOM_TOOL_RESPONSE>"))})
+			}
+			return
+		}
+		body := affect.StripAffectTags(strings.TrimSpace(strings.TrimSuffix(rest, "</AGENT_INTERCOM>")))
+		if body != "" && sender != "" {
+			*messages = append(*messages, event{"role": "agent", "header": sender, "content": body, "color": agent.Color})
+		}
+		return
+	}
+	*messages = append(*messages, event{"role": "user", "header": settings.UserName, "content": content, "color": settings.UserColor})
 }
 
 func (b *bridge) teams() []event {
@@ -107,11 +172,41 @@ func (b *bridge) suggestions(value string) event {
 			marker = "@@"
 		}
 		query := strings.ToLower(strings.TrimPrefix(token, marker))
+		if marker == "@" && offset == 0 {
+			for _, target := range []string{"@team", "@room", "@resume"} {
+				if strings.HasPrefix(target, "@"+query) {
+					matches = append(matches, event{"match": target + " "})
+				}
+			}
+		}
 		for _, agent := range b.engine.Agents.AllAgents() {
 			if strings.HasPrefix(strings.ToLower(agent.Name), query) {
 				matches = append(matches, event{"match": marker + agent.Name + " ", "desc": agent.Model})
 			}
 		}
 	}
-	return event{"ok": true, "prefix": value[:offset], "matches": matches}
+	return event{"ok": true, "prefix": value[:offset], "matches": matches, "value": value}
+}
+
+// Fedlite hooks cap live summaries. Recover an exact matching report after
+// the orchestrator has committed the full tool result to this conversation.
+func (b *bridge) workerReport(req request) event {
+	if req.SessionID != b.engine.Sessions.CurrentSessionID() || req.Text == "" {
+		return failure("worker_report_unavailable", nil)
+	}
+	history := b.engine.Sessions.GetHistory(req.Name)
+	for index := len(history) - 1; index >= 0; index-- {
+		message := history[index]
+		if message.Role != "ai" {
+			continue
+		}
+		for _, output := range message.ToolOutputs {
+			if output.Name == "dispatch_subagent" && strings.HasPrefix(output.Content, req.Text) {
+				return event{"ok": true, "value": req.Value, "content": output.Content}
+			}
+		}
+		// Only resolve results from the most recent assistant turn.
+		break
+	}
+	return event{"ok": true, "value": req.Value}
 }

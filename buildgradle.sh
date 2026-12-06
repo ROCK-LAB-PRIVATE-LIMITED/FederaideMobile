@@ -30,6 +30,15 @@ for tool in node go; do
         exit 1
     fi
 done
+
+export FEDERAIDE_ANDROID_ABI="${FEDERAIDE_ANDROID_ABI:-arm64-v8a}"
+case "$FEDERAIDE_ANDROID_ABI" in
+    arm64-v8a) bootstrap=bootstrap-aarch64.zip ;;
+    x86_64) bootstrap=bootstrap-x86_64.zip ;;
+    *) echo "Unsupported FEDERAIDE_ANDROID_ABI: $FEDERAIDE_ANDROID_ABI" >&2; exit 2 ;;
+esac
+bash scripts/build-lite-bridge.sh --check-toolchain
+
 if [[ ! -x node_modules/.bin/expo ]]; then
     if ! command -v npm >/dev/null; then
         echo "Required dependency installer missing: npm" >&2
@@ -50,13 +59,6 @@ if [[ -z "${FEDLITE_SOURCE_REPO:-}" ]]; then
         export FEDLITE_SOURCE_REPO="$root/../federaide-lite"
     fi
 fi
-
-export FEDERAIDE_ANDROID_ABI="${FEDERAIDE_ANDROID_ABI:-arm64-v8a}"
-case "$FEDERAIDE_ANDROID_ABI" in
-    arm64-v8a) bootstrap=bootstrap-aarch64.zip ;;
-    x86_64) bootstrap=bootstrap-x86_64.zip ;;
-    *) echo "Unsupported FEDERAIDE_ANDROID_ABI: $FEDERAIDE_ANDROID_ABI" >&2; exit 2 ;;
-esac
 
 native_key=$(
     {

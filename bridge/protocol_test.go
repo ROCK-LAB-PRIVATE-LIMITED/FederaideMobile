@@ -69,6 +69,7 @@ func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 
 	encoder, decoder, stop := start()
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")
+	send(encoder, decoder, request{Action: "terminal_open", Cols: 80, Rows: 24}, "authentication_required")
 	send(encoder, decoder, request{Action: "input", Password: "wrong", Text: "hello"}, "authentication_required")
 	if _, err := os.Stat(filepath.Join(home, ".fedlite")); !os.IsNotExist(err) {
 		t.Fatalf("locked bridge created state: %v", err)
@@ -78,6 +79,12 @@ func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")
 	send(encoder, decoder, request{Action: "set_mode", Password: "wrong", Mode: "EXECUTE"}, "authentication_failed")
 	send(encoder, decoder, request{Action: "get_status", Password: "test-password"}, "")
+	send(encoder, decoder, request{Action: "set_ui_language", Password: "test-password", Value: "bn"}, "")
+	send(encoder, decoder, request{Action: "set_ui_language", Password: "test-password", Value: "invalid"}, "invalid_ui_language")
+	if settings := config.LoadGlobalSettings(); settings.UILanguage != "bn" {
+		t.Fatalf("language preference changed unexpectedly: %q", settings.UILanguage)
+	}
+	send(encoder, decoder, request{Action: "get_current_chat", Password: "test-password"}, "")
 	stop()
 
 	encoder, decoder, stop = start()

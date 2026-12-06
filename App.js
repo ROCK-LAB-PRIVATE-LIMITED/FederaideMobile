@@ -23,7 +23,12 @@ import { useShareIntent } from 'expo-share-intent';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
-import { htmlText, scriptText, uiText } from './uiText';
+import { htmlText, scriptText, uiText, uiLanguage, setUILanguage } from './uiText';
+import { liteCommands } from './liteCommands';
+import { mobileSurfaces } from './mobileSurfaces';
+import { terminalView } from './terminalView';
+import { chatActivity } from './chatActivity';
+import { innerLifeView } from './innerLifeView';
 import rendererScripts from './rendererBundle.generated';
 import { PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
 
@@ -43,11 +48,11 @@ function sanitizeForNotification(raw, maxLength = 140) {
   let text = String(raw);
 
   text = text
-    .replace(/```[\s\S]*?```/g, '[Code]')                     // Replace multiline code blocks
+    .replace(/```[\s\S]*?```/g, uiText('mobile_lite_notify_code'))                     // Replace multiline code blocks
     .replace(/`([^`]+)`/g, '$1')                              // Inline code backticks
     .replace(/!\[(.*?)\]\([^)]*\)/g, '')                      // Markdown images
     .replace(/\[(.*?)\]\([^)]*\)/g, '$1')                     // Markdown links [text](url) -> text
-    .replace(/\$\$[\s\S]*?\$\$/g, '[Equation]')               // Block LaTeX
+    .replace(/\$\$[\s\S]*?\$\$/g, uiText('mobile_lite_notify_equation'))               // Block LaTeX
     .replace(/\$([^\$\n]+)\$/g, '$1')                         // Inline LaTeX
     .replace(/\[\/?(bold|dim|italic|underline|\#[a-fA-F0-9]{6}|[a-zA-Z]+)(?:\s+[a-zA-Z0-9#_]+)?\]/gi, '') // Terminal tags
     .replace(/^#{1,6}\s+/gm, '')                              // Headers (#, ##, ###)
@@ -93,6 +98,7 @@ import {
   BackHandler,
   KeyboardAvoidingView,
   ScrollView,
+  useWindowDimensions,
   AppState,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
@@ -111,9 +117,9 @@ try {
 }
 
 // --- EMBEDDED COMPLETE REFERENCE UI (HTML5 + CSS3 + KATEX + HIGHLIGHT.JS + MODALS) ---
-const COMPLETE_CLIENT_HTML = `
+const createClientHTML = () => `
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="${uiLanguage}" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data:; media-src https: data: blob:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
@@ -550,8 +556,7 @@ const COMPLETE_CLIENT_HTML = `
             flex: 1 1 0%;
             height: 0;
             min-height: 0;
-            margin-top: -56px;
-            padding: 68px 1rem 2rem 1rem;
+            padding: 10px 1rem 12px;
             overflow-y: auto;
             overflow-x: hidden;
             -webkit-overflow-scrolling: touch;
@@ -561,6 +566,7 @@ const COMPLETE_CLIENT_HTML = `
             -webkit-user-select: text;
             display: flex;
             flex-direction: column;
+            gap: 12px;
             position: relative;
         }
 
@@ -601,60 +607,64 @@ const COMPLETE_CLIENT_HTML = `
         .hero-suggestion-card p { font-size: 0.78rem; color: var(--text-dim); margin-bottom: 0; }
 
         .message-block {
-            margin-bottom: 1.25rem;
             display: flex;
+            flex: 0 0 auto;
             flex-direction: column;
-            gap: 4px;
-            width: 100%;
-        }
-        .message-block.user-block { align-items: flex-end; }
-        .user-block .message-body {
-            background: var(--user-bubble-bg);
-            border: 1px solid var(--border-subtle);
-            border-radius: 18px 18px 4px 18px;
-            padding: 0.75rem 1.1rem;
-            max-width: 88%;
-            font-size: 0.92rem;
-            line-height: 1.5;
-        }
-
-        .message-block.ai-block { align-items: flex-start; max-width: 100%; min-width: 0; }
-        .ai-block .ai-bubble-card {
-            width: 100%;
-            max-width: 100%;
+            width: fit-content;
+            max-width: var(--message-width, 92%);
             min-width: 0;
+            align-self: flex-start;
+            --corner-start: 4px;
+            --corner-end: 16px;
+        }
+        .message-block.user-block {
+            align-self: flex-end;
+            --agent-accent: var(--user-accent, #dda0dd);
+            --corner-start: 16px;
+            --corner-end: 4px;
+        }
+        #chat-container[data-alignment="both_left"] .message-block,
+        #chat-container[data-alignment="agents_right"] .user-block {
+            align-self: flex-start;
+            --corner-start: 4px;
+            --corner-end: 16px;
+        }
+        #chat-container[data-alignment="both_right"] .message-block,
+        #chat-container[data-alignment="agents_right"] .ai-block {
+            align-self: flex-end;
+            --corner-start: 16px;
+            --corner-end: 4px;
+        }
+        .chat-bubble {
+            min-width: 0;
+            max-width: 100%;
             background: var(--bg-surface);
-            border: 1.5px solid var(--agent-accent, var(--brand-teal));
-            border-radius: 18px 18px 18px 4px;
-            padding: 0.85rem 1.1rem;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+            border: 1px solid color-mix(in srgb, var(--agent-accent, var(--brand-teal)) 70%, var(--border-subtle));
+            border-radius: 16px;
+            border-end-start-radius: var(--corner-start);
+            border-end-end-radius: var(--corner-end);
+            padding: 0.72rem 0.95rem;
             overflow: hidden;
         }
-        .ai-block .ai-bubble-card.tool-call-card {
-            border: 2px dashed var(--agent-accent, var(--brand-teal));
-            border-radius: 18px !important;
-        }
-        .ai-block .message-header {
+        .user-block .chat-bubble { background: var(--user-bubble-bg); }
+        .chat-bubble .message-header {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 7px;
             font-size: 0.82rem;
             font-weight: 700;
             color: var(--agent-accent, var(--brand-teal));
-            margin-bottom: 0.5rem;
-            border-bottom: 1px dashed var(--border-subtle);
-            padding-bottom: 4px;
+            margin-bottom: 0.4rem;
         }
-        .ai-block .message-body {
-            width: 100%;
-            max-width: 100%;
+        .chat-bubble .message-body {
             min-width: 0;
             font-size: 0.92rem;
-            line-height: 1.6;
+            line-height: 1.58;
             color: var(--text-main);
-            word-break: break-word;
-            overflow-wrap: break-word;
+            overflow-wrap: anywhere;
         }
+        .chat-bubble .message-body > :first-child { margin-top: 0; }
+        .chat-bubble .message-body > :last-child { margin-bottom: 0; }
 
         /* Markdown & Headings */
         .message-body h1, .message-body h2, .message-body h3 { margin-top: 1rem; margin-bottom: 0.4rem; color: var(--text-main); font-weight: 600; font-size: 1.05rem; }
@@ -837,7 +847,7 @@ const COMPLETE_CLIENT_HTML = `
         #input-dock::before {
             content: '';
             position: absolute;
-            top: -48px;
+            top: 0;
             left: 0;
             right: 0;
             bottom: 0;
@@ -1172,194 +1182,6 @@ const COMPLETE_CLIENT_HTML = `
         .btn-secondary { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-subtle); }
         .btn-danger { background: var(--brand-red); color: #fff; }
 
-        /* --- DEEP RESEARCH SWARM HUD --- */
-        #research-swarm-hud {
-            display: none;
-            flex-direction: column;
-            width: 100%;
-            flex-shrink: 0;
-            min-height: min-content;
-            background: var(--bg-surface);
-            border: 1.5px solid var(--brand-teal);
-            border-radius: 16px;
-            margin: 1rem 0;
-            overflow: hidden;
-            box-shadow: 0 8px 32px rgba(61, 219, 217, 0.2);
-            animation: hud-pulse 3s infinite alternate ease-in-out;
-        }
-
-        @keyframes hud-pulse {
-            0% { border-color: var(--brand-teal); box-shadow: 0 0 16px rgba(61, 219, 217, 0.15); }
-            100% { border-color: var(--brand-yellow); box-shadow: 0 0 24px rgba(242, 168, 19, 0.25); }
-        }
-
-        .swarm-header {
-            display: flex;
-            align-items: center;
-            padding: 10px 14px;
-            background: var(--bg-card);
-            border-bottom: 1px solid var(--border-subtle);
-            flex-shrink: 0;
-        }
-        .swarm-title {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-family: var(--font-display);
-            font-size: 0.8rem;
-            color: var(--brand-teal);
-            font-weight: 700;
-            letter-spacing: 0.05em;
-        }
-
-        .swarm-body {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            padding: 12px;
-            width: 100%;
-            flex-shrink: 0;
-        }
-
-        .swarm-tasks-list {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            width: 100%;
-            flex-shrink: 0;
-        }
-
-        .swarm-task-card {
-            background: var(--bg-card);
-            border: 1px solid var(--border-subtle);
-            border-radius: 10px;
-            padding: 10px 12px;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            width: 100%;
-            flex-shrink: 0;
-            transition: all 0.3s ease;
-        }
-        .swarm-task-card.active {
-            border-color: rgba(61, 219, 217, 0.4);
-        }
-        .swarm-task-card.completed {
-            border-color: rgba(140, 200, 75, 0.6);
-            background: rgba(140, 200, 75, 0.05);
-        }
-
-        .swarm-task-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            gap: 10px;
-            font-size: 0.78rem;
-            font-weight: 600;
-            width: 100%;
-        }
-        .swarm-task-left {
-            display: flex;
-            align-items: flex-start;
-            gap: 9px;
-            min-width: 0;
-            flex: 1;
-        }
-        
-        @keyframes swarm-spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-        .swarm-spinner {
-            width: 13px;
-            height: 13px;
-            border: 2px solid rgba(242, 168, 19, 0.25);
-            border-top-color: var(--brand-yellow);
-            border-radius: 50%;
-            animation: swarm-spin 0.75s linear infinite;
-            flex-shrink: 0;
-            margin-top: 2px;
-        }
-        .swarm-spinner.done {
-            border: none;
-            animation: none;
-            width: 14px;
-            height: 14px;
-            color: var(--brand-green);
-            font-size: 0.9rem;
-            font-weight: bold;
-            line-height: 1;
-            margin-top: 1px;
-        }
-
-        .swarm-task-name {
-            color: var(--text-main);
-            white-space: normal;
-            word-break: break-word;
-            overflow-wrap: anywhere;
-            line-height: 1.4;
-            flex: 1;
-        }
-        .swarm-task-pct {
-            font-family: var(--font-mono);
-            font-size: 0.75rem;
-            color: var(--brand-yellow);
-            font-weight: 700;
-            flex-shrink: 0;
-            align-self: flex-start;
-            margin-top: 1px;
-        }
-
-        .swarm-progress-track {
-            width: 100%;
-            height: 6px;
-            background: var(--code-block-bg);
-            border-radius: 3px;
-            overflow: hidden;
-            flex-shrink: 0;
-        }
-        .swarm-progress-fill {
-            height: 100%;
-            width: 0%;
-            background: linear-gradient(90deg, var(--brand-teal), var(--brand-green));
-            border-radius: 3px;
-            transition: width 0.35s ease;
-        }
-
-        .swarm-log-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-family: var(--font-mono);
-            font-size: 0.72rem;
-            color: var(--brand-orange);
-            font-weight: 700;
-            margin-top: 2px;
-            padding: 0 2px;
-            flex-shrink: 0;
-        }
-
-        .swarm-log-container {
-            background: var(--code-block-bg);
-            border: 1px solid var(--border-subtle);
-            border-radius: 10px;
-            height: 180px;
-            min-height: 180px;
-            overflow-y: auto;
-            padding: 8px 10px;
-            font-family: var(--font-mono);
-            font-size: 0.72rem;
-            color: var(--text-muted);
-            line-height: 1.45;
-            scrollbar-width: thin;
-            flex-shrink: 0;
-        }
-        .swarm-log-line {
-            margin-bottom: 4px;
-            word-break: break-word;
-            overflow-wrap: anywhere;
-        }
-
         /* Clear Cache Broom & Glow Animations */
         @keyframes broom-sweep {
             0% { transform: rotate(0deg) scale(1); }
@@ -1406,6 +1228,7 @@ const COMPLETE_CLIENT_HTML = `
             opacity: 0.85;
             pointer-events: none;
         }
+        ${mobileSurfaces}
     </style>
 </head>
 <body>
@@ -1436,7 +1259,7 @@ const COMPLETE_CLIENT_HTML = `
         <div class="sidebar-footer">
             <button class="tray-action-btn" id="btn-tray-termux">
                 <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.58-2.59L7.5 9l4 4-4 4z"/></svg>
-                <span>${htmlText("mobile_termux_console")}</span>
+                <span>${htmlText("mobile_lite_terminal")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-settings">
                 <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
@@ -1445,6 +1268,14 @@ const COMPLETE_CLIENT_HTML = `
             <button class="tray-action-btn" id="btn-tray-agent-edit">
                 <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
                 <span>${htmlText("mobile_manage_active_agent")}</span>
+            </button>
+            <button class="tray-action-btn" id="btn-tray-inner-life">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l3-6 4 12 3-6h4M4.8 8A8 8 0 0 1 19 7M5 17a8 8 0 0 0 14-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>${htmlText("mobile_lite_inner_life")}</span>
+            </button>
+            <button class="tray-action-btn" id="btn-tray-diagnostics">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14v16H5zm3 4v2h8V8zm0 4v2h8v-2zm0 4v2h5v-2z"/></svg>
+                <span>${htmlText("mobile_termux_backend_console")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-schedules" style="display: none;">
                 <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
@@ -1529,7 +1360,7 @@ const COMPLETE_CLIENT_HTML = `
             </div>
 
             <div class="header-right">
-                <button class="icon-btn" id="btn-header-termux" title="${htmlText("mobile_open_termux_console")}">
+                <button class="icon-btn" id="btn-header-termux" title="${htmlText("mobile_lite_terminal")}">
                     <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.58-2.59L7.5 9l4 4-4 4z"/></svg>
                 </button>
                 <button class="icon-btn" id="btn-header-new-chat" title="${htmlText("mobile_new_conversation_2")}">
@@ -1539,22 +1370,56 @@ const COMPLETE_CLIENT_HTML = `
         </header>
 
         <!-- STREAMING CHAT AREA -->
+        <div id="chat-notice" role="status" hidden></div>
         <div id="chat-container">
             <div class="welcome-hero" id="welcome-hero">
                 <h1>${htmlText("mobile_what_will_your_agents_explore_today")}</h1>
                 <p>${htmlText("mobile_collaborative_multi_agent_intelligence_and_autonomous_task_execution")}</p>
                 <div class="hero-suggestions-grid">
-                    <div class="hero-suggestion-card" onclick="setPromptText('Research the latest advancements in quantum computing')">
-                        <h4>${htmlText("mobile_deep_research")}</h4>
-                        <p>${htmlText("mobile_deploy_a_parallel_swarm_to_synthesize_findings_into")}</p>
-                    </div>
-                    <div class="hero-suggestion-card" onclick="setPromptText('&src/ review this codebase and suggest optimizations')">
+                    <button class="hero-suggestion-card" onclick="showTerminal(false)">
+                        <h4>${htmlText("mobile_lite_terminal")}</h4>
+                    </button>
+                    <button class="hero-suggestion-card" onclick="showCommandHelp()">
+                        <h4>${htmlText("mobile_lite_commands")}</h4>
+                    </button>
+                    <button class="hero-suggestion-card" id="suggest-code-review" type="button">
                         <h4>${htmlText("mobile_code_review")}</h4>
                         <p>${htmlText("mobile_inject_workspace_files_directly_into_the_prompt_bar")}</p>
-                    </div>
+                    </button>
                 </div>
             </div>
         </div>
+
+        <section id="terminal-panel" hidden aria-label="${htmlText('mobile_lite_terminal')}">
+            <div class="terminal-heading">
+                <div>
+                    <strong>${htmlText('mobile_lite_termux_shell')}</strong>
+                    <span id="terminal-location"></span>
+                </div>
+                <div class="terminal-controls">
+                    <button id="terminal-expand" type="button"></button>
+                    <button id="terminal-hide" type="button">${htmlText('mobile_hide')}</button>
+                </div>
+            </div>
+            <div id="terminal-screen"></div>
+            <small id="terminal-status" role="status"></small>
+            <div class="terminal-controls">
+                <button id="terminal-keyboard" type="button">${htmlText('mobile_lite_terminal_keyboard')}</button>
+                <button id="terminal-start" type="button" hidden>${htmlText('mobile_lite_terminal_restart')}</button>
+                <button class="terminal-destructive" id="terminal-stop" type="button" disabled>${htmlText('mobile_lite_terminal_end')}</button>
+            </div>
+            <div class="terminal-controls">
+                <button class="modal-btn btn-secondary" data-terminal-key="controlC">${htmlText("mobile_lite_terminal_ctrl_c")}</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="controlD">${htmlText("mobile_lite_terminal_ctrl_d")}</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="tab">${htmlText("mobile_lite_terminal_tab")}</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="escape">${htmlText("mobile_lite_terminal_esc")}</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="left" aria-label="${htmlText('mobile_lite_left')}">←</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="up" aria-label="${htmlText('mobile_up')}">↑</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="down" aria-label="${htmlText('mobile_lite_down')}">↓</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="right" aria-label="${htmlText('mobile_lite_right')}">→</button>
+            </div>
+            <div id="terminal-changes"></div>
+        </section>
 
         <!-- FLOATING INPUT DOCK -->
         <div id="input-dock">
@@ -1563,6 +1428,10 @@ const COMPLETE_CLIENT_HTML = `
                 <span id="working-text"></span>
             </div>
 
+            <div id="turn-queue" hidden>
+                <span id="turn-queue-label" aria-live="polite"></span>
+                <button id="turn-queue-resume" class="modal-btn btn-secondary" type="button" hidden>${htmlText('mobile_lite_resume_queue')}</button>
+            </div>
             <div id="suggestions-popup"></div>
             <div id="pending-attachments-bar"></div>
 
@@ -1692,7 +1561,7 @@ const COMPLETE_CLIENT_HTML = `
             <h2 id="modal-tool-title" style="color: var(--brand-yellow);">${htmlText("mobile_tool_authorization_required")}</h2>
             <div class="modal-body">
                 <p id="modal-tool-desc" style="font-size: 0.85rem; color: var(--text-muted);">${htmlText("mobile_the_agent_has_requested_execution_of_the_following")}</p>
-                <pre id="modal-tool-args" style="background: var(--code-block-bg); padding: 10px; border-radius: 8px; margin: 10px 0; font-size: 0.8rem; overflow-x: auto;"></pre>
+                <div id="modal-tool-args"></div>
                 
                 <div id="clarify-options-container" style="display: none; flex-direction: column; gap: 6px; margin: 10px 0;"></div>
                 
@@ -1774,26 +1643,47 @@ const COMPLETE_CLIENT_HTML = `
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>${htmlText("mobile_tts_voice")}</label>
-                        <select id="cfg-agent-voice" class="form-control">
-                            <option value="af_sarah">${htmlText("mobile_af_sarah_us_female")}</option>
-                            <option value="af_bella">${htmlText("mobile_af_bella_us_female")}</option>
-                            <option value="af_heart">${htmlText("mobile_af_heart_us_female")}</option>
-                            <option value="am_adam">${htmlText("mobile_am_adam_us_male")}</option>
-                            <option value="am_echo">${htmlText("mobile_am_echo_us_male")}</option>
-                            <option value="bf_alice">${htmlText("mobile_bf_alice_uk_female")}</option>
-                            <option value="bm_george">${htmlText("mobile_bm_george_uk_male")}</option>
-                            <option value="jf_alpha">${htmlText("mobile_jf_alpha_jp_female")}</option>
-                            <option value="zf_xiaobei">${htmlText("mobile_zf_xiaobei_zh_female")}</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
                         <label>${htmlText("mobile_pronouns")}</label>
                         <select id="cfg-agent-pronouns" class="form-control">
                             <option value="she/her">${htmlText("mobile_she_her")}</option>
                             <option value="he/him">${htmlText("mobile_he_him")}</option>
                             <option value="neither">${htmlText("mobile_neither")}</option>
                         </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="cfg-agent-context">${htmlText('mobile_lite_context_limit')}</label>
+                    <input type="number" min="1" id="cfg-agent-context" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label for="cfg-agent-streaming">${htmlText('mobile_lite_streaming')}</label>
+                    <select id="cfg-agent-streaming" class="form-control">
+                        <option value="">${htmlText('mobile_lite_streaming_default')}</option>
+                        <option value="true">${htmlText('mobile_lite_streaming_on')}</option>
+                        <option value="false">${htmlText('mobile_lite_streaming_off')}</option>
+                    </select>
+                </div>
+                <div class="section-header">${htmlText('mobile_lite_inner_life')}</div>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="cfg-agent-emotions">
+                    <label for="cfg-agent-emotions">${htmlText('mobile_lite_emotions_enable')}</label>
+                </div>
+                <div class="form-group">
+                    <label for="cfg-agent-expressiveness">${htmlText('mobile_lite_expressiveness')}</label>
+                    <select id="cfg-agent-expressiveness" class="form-control">
+                        <option value="subtle">${htmlText('mobile_lite_subtle')}</option>
+                        <option value="balanced">${htmlText('mobile_lite_balanced')}</option>
+                        <option value="expressive">${htmlText('mobile_lite_expressive')}</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="cfg-agent-sensitivity">${htmlText('mobile_lite_sensitivity')}</label>
+                        <input type="number" min="0.2" max="3" step="any" id="cfg-agent-sensitivity" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="cfg-agent-resilience">${htmlText('mobile_lite_resilience')}</label>
+                        <input type="number" min="0.25" max="4" step="any" id="cfg-agent-resilience" class="form-control" required>
                     </div>
                 </div>
                 <div class="form-group">
@@ -1846,8 +1736,7 @@ const COMPLETE_CLIENT_HTML = `
                     <thead>
                         <tr>
                             <th>${htmlText("mobile_tool_name")}</th>
-                            <th>${htmlText("mobile_enable_safe")}</th>
-                            <th>${htmlText("mobile_disable")}</th>
+                            <th>${htmlText('mobile_lite_tool_permission')}</th>
                         </tr>
                     </thead>
                     <tbody id="abilities-table-body"></tbody>
@@ -1883,11 +1772,39 @@ const COMPLETE_CLIENT_HTML = `
                     </div>
                 </div>
 
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="cfg-chat-alignment">${htmlText('mobile_lite_chat_alignment')}</label>
+                        <select id="cfg-chat-alignment" class="form-control">
+                            <option value="user_right">${htmlText('mobile_lite_align_user_right')}</option>
+                            <option value="agents_right">${htmlText('mobile_lite_align_agents_right')}</option>
+                            <option value="both_left">${htmlText('mobile_lite_align_left')}</option>
+                            <option value="both_right">${htmlText('mobile_lite_align_right')}</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="cfg-chat-width">${htmlText('mobile_lite_chat_width')}</label>
+                        <input type="number" id="cfg-chat-width" class="form-control" min="40" max="100">
+                    </div>
+                </div>
                 <div class="section-header">${htmlText("mobile_search_scraping_parameters")}</div>
                 <div class="form-row">
                     <div class="form-group">
+                        <label for="cfg-search-provider">${htmlText('mobile_lite_search_provider')}</label>
+                        <select id="cfg-search-provider" class="form-control">
+                            <option value="duckduckgo">${htmlText('mobile_lite_duckduckgo')}</option>
+                            <option value="searxng">${htmlText('mobile_lite_searxng')}</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="cfg-searxng-url">${htmlText('mobile_lite_searxng_url')}</label>
+                        <input type="url" id="cfg-searxng-url" class="form-control">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
                         <label>${htmlText("mobile_search_pacing_delay_sec")}</label>
-                        <input type="number" id="cfg-search-delay" class="form-control" step="0.5">
+                        <input type="number" id="cfg-search-delay" class="form-control" min="0" step="any">
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_max_search_results")}</label>
@@ -1901,7 +1818,7 @@ const COMPLETE_CLIENT_HTML = `
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_scraper_timeout_sec")}</label>
-                        <input type="number" id="cfg-scraper-timeout" class="form-control">
+                        <input type="number" id="cfg-scraper-timeout" class="form-control" min="0" step="any">
                     </div>
                 </div>
                 <div class="form-row">
@@ -1911,15 +1828,11 @@ const COMPLETE_CLIENT_HTML = `
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_quota_block_wait_sec")}</label>
-                        <input type="number" id="cfg-quota-retry-delay" class="form-control">
+                        <input type="number" id="cfg-quota-retry-delay" class="form-control" min="0" step="any">
                     </div>
                 </div>
 
                 <div class="section-header">${htmlText("mobile_api_connection_recovery")}</div>
-                <div class="checkbox-group">
-                    <input type="checkbox" id="cfg-autoupdate-on-launch">
-                    <label for="cfg-autoupdate-on-launch">${htmlText("mobile_check_for_updates_automatically_on_launch")}</label>
-                </div>
                 <div class="form-row">
                     <div class="form-group">
                         <label>${htmlText("mobile_max_connection_retries")}</label>
@@ -1927,64 +1840,14 @@ const COMPLETE_CLIENT_HTML = `
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_retry_delay_sec")}</label>
-                        <input type="number" id="cfg-api-retry-delay" class="form-control">
+                        <input type="number" id="cfg-api-retry-delay" class="form-control" min="0" step="any">
                     </div>
                 </div>
 
-                <div class="section-header">${htmlText("mobile_deep_research_swarm")}</div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("mobile_max_parallel_sub_agents")}</label>
-                        <input type="number" id="cfg-max-research-agents" class="form-control">
-                    </div>
-                    <div class="form-group">
-                        <label>${htmlText("mobile_context_token_limit")}</label>
-                        <input type="number" id="cfg-research-context-tokens" class="form-control">
-                    </div>
+                <div class="form-group">
+                    <label for="cfg-stream-retry-delay">${htmlText('mobile_lite_stream_retry')}</label>
+                    <input type="number" id="cfg-stream-retry-delay" class="form-control" min="0" step="any">
                 </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("mobile_report_min_token_length")}</label>
-                        <input type="number" id="cfg-research-min-length" class="form-control">
-                    </div>
-                    <div class="form-group">
-                        <label>${htmlText("mobile_max_shrink_attempts")}</label>
-                        <input type="number" id="cfg-max-shrink-attempts" class="form-control">
-                    </div>
-                </div>
-
-                <div class="section-header">${htmlText("mobile_pdf_report_styling")}</div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("mobile_rendering_dpi")}</label>
-                        <input type="number" id="cfg-pdf-dpi" class="form-control">
-                    </div>
-                    <div class="form-group">
-                        <label>${htmlText("mobile_footer_text")}</label>
-                        <input type="text" id="cfg-pdf-footer-text" class="form-control">
-                    </div>
-                </div>
-
-                <div class="section-header">${htmlText("mobile_deep_research_image_companion")}</div>
-                <div class="checkbox-group">
-                    <input type="checkbox" id="cfg-research-image-enabled">
-                    <label for="cfg-research-image-enabled">${htmlText("mobile_enable_deep_research_image_companion")}</label>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("mobile_max_images")}</label>
-                        <input type="number" id="cfg-research-images-max" class="form-control">
-                    </div>
-                    <div class="form-group">
-                        <label>${htmlText("mobile_image_retries")}</label>
-                        <input type="number" id="cfg-research-image-retries" class="form-control">
-                    </div>
-                </div>
-                <div class="checkbox-group">
-                    <input type="checkbox" id="cfg-research-images-links">
-                    <label for="cfg-research-images-links">${htmlText("mobile_embed_images_directly")}</label>
-                </div>
-
                 <div class="section-header">${htmlText("mobile_intercom_memory")}</div>
                 <div class="form-row">
                     <div class="form-group">
@@ -2003,6 +1866,50 @@ const COMPLETE_CLIENT_HTML = `
             <div class="modal-actions">
                 <button class="modal-btn btn-primary" id="btn-save-global">${htmlText("mobile_save_all")}</button>
                 <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_cancel")}</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="command-output-modal" class="modal-overlay">
+        <div class="modal-dialog">
+            <h2 id="command-output-title"></h2>
+            <div class="modal-body"><pre id="command-output-content"></pre></div>
+            <div class="modal-actions">
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText('mobile_close')}</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="command-language-modal" class="modal-overlay">
+        <div class="modal-dialog">
+            <h2>${htmlText('mobile_lite_language')}</h2>
+            <div id="command-language-options" class="modal-body"></div>
+            <div class="modal-actions">
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText('mobile_cancel')}</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="commands-modal" class="modal-overlay">
+        <div class="modal-dialog">
+            <h2>${htmlText('mobile_lite_commands')}</h2>
+            <input type="search" id="command-filter" class="form-control" placeholder="${htmlText('mobile_lite_command_search')}" aria-label="${htmlText('mobile_lite_command_search')}">
+            <div id="command-list" class="modal-body" style="display:grid; gap:6px;"></div>
+            <div class="modal-actions">
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText('mobile_close')}</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="inner-life-modal" class="modal-overlay">
+        <div class="modal-dialog">
+            <h2 class="affect-heading"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l3-6 4 12 3-6h4M4.8 8A8 8 0 0 1 19 7M5 17a8 8 0 0 0 14-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>${htmlText('mobile_lite_inner_life')}</h2>
+            <select id="inner-life-agent" class="form-control" aria-label="${htmlText('mobile_lite_agent')}"></select>
+            <div class="modal-body" id="inner-life-body" aria-live="polite"></div>
+            <div class="modal-actions">
+                <button class="modal-btn btn-secondary" id="inner-life-refresh">${htmlText('mobile_lite_refresh')}</button>
+                <button class="modal-btn btn-secondary" id="inner-life-edit">${htmlText('mobile_lite_agent_settings')}</button>
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText('mobile_close')}</button>
             </div>
         </div>
     </div>
@@ -2077,79 +1984,22 @@ const COMPLETE_CLIENT_HTML = `
                     </div>
                 </div>
 
-                <div hidden>
-                <div class="section-header">${htmlText("mobile_git_remote_configuration_pat_stored_in_os_keyring")}</div>
-                <div class="form-group">
-                    <label>${htmlText("mobile_remote_url")}</label>
-                    <input type="text" id="team-remote-url-input" class="form-control" placeholder="${htmlText("mobile_https_github_com_org_repo_git")}">
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("mobile_git_username")}</label>
-                        <input type="text" id="team-git-user-input" class="form-control" placeholder="${htmlText("mobile_username")}">
-                    </div>
-                    <div class="form-group">
-                        <label>${htmlText("mobile_personal_access_token_pat")}</label>
-                        <input type="password" id="team-git-pat-input" class="form-control" placeholder="${htmlText("personal_access_token")}">
-                    </div>
-                </div>
-
-                </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; width: 100%; margin: 10px 0 6px 0;">
                     <button class="modal-btn btn-secondary" id="btn-save-team" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
                         <span>💾</span> <span id="btn-save-team-label">${htmlText("mobile_save_team")}</span>
-                    </button>
-                    <button class="modal-btn btn-secondary" id="btn-restore-team" style="display: none; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>📥</span> <span>${htmlText("mobile_restore_clone")}</span>
                     </button>
                     <button class="modal-btn btn-secondary" id="btn-clear-team-form" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
                         <span>🧹</span> <span>${htmlText("mobile_clear_form")}</span>
                     </button>
                 </div>
 
-                <div style="display: none;">
-                    <button class="modal-btn btn-secondary" id="btn-team-pull" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>⬇</span> <span>${htmlText("mobile_pull")}</span>
-                    </button>
-                    <button class="modal-btn btn-secondary" id="btn-team-push" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>⬆</span> <span>${htmlText("mobile_push")}</span>
-                    </button>
-                    <button class="modal-btn btn-secondary" id="btn-team-sync" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>🔄</span> <span>${htmlText("mobile_sync_now")}</span>
-                    </button>
-                </div>
-
                 <div class="section-header">${htmlText("mobile_registered_teams")}</div>
                 <div id="teams-list-container" style="display: flex; flex-direction: column; gap: 8px; min-height: 80px;"></div>
 
-                <div id="team-git-status-msg" style="font-size: 0.78rem; font-family: var(--font-mono); color: var(--text-muted); min-height: 16px; margin-top: 10px; word-break: break-all; white-space: pre-wrap;"></div>
             </div>
             
             <div class="modal-actions" style="display: flex; justify-content: flex-end; align-items: center;">
                 <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- GIT CONFLICT MODAL -->
-    <div id="git-conflict-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 480px; border: 1.5px solid var(--brand-red);">
-            <h2 style="color: var(--brand-red);">${htmlText("mobile_git_conflict_detected")}</h2>
-            <div class="modal-body">
-                <p style="font-size: 0.85rem; color: var(--text-main); margin-bottom: 8px;">
-                    ${htmlText("mobile_the_local_and_remote_repository_histories_have_diverged")}
-                </p>
-                <ul style="font-size: 0.78rem; color: var(--text-dim); margin-left: 1.2rem; line-height: 1.5;">
-                    <li><b>${htmlText("mobile_attempt_merge")}</b> ${htmlText("mobile_git_merges_changes_automatically")}</li>
-                    <li><b>${htmlText("mobile_keep_local")}</b> ${htmlText("mobile_overwrites_remote_with_local_state_force_push")}</li>
-                    <li><b>${htmlText("mobile_keep_remote")}</b> ${htmlText("mobile_overwrites_local_files_with_remote_state")}</li>
-                </ul>
-            </div>
-            <div class="modal-actions" style="flex-wrap: wrap;">
-                <button class="modal-btn btn-primary" id="btn-conflict-merge">${htmlText("mobile_attempt_merge_2")}</button>
-                <button class="modal-btn btn-secondary" id="btn-conflict-local" style="color:var(--brand-green);">${htmlText("mobile_keep_local_2")}</button>
-                <button class="modal-btn btn-secondary" id="btn-conflict-remote" style="color:var(--brand-yellow);">${htmlText("mobile_keep_remote_2")}</button>
-                <button class="modal-btn btn-danger" onclick="document.getElementById('git-conflict-modal').style.display='none'">${htmlText("mobile_cancel")}</button>
             </div>
         </div>
     </div>
@@ -2163,7 +2013,6 @@ const COMPLETE_CLIENT_HTML = `
             </div>
             <div class="modal-actions">
                 <button class="modal-btn btn-secondary" id="btn-del-unregister" style="color:var(--brand-yellow);">${htmlText("mobile_unregister_only")}</button>
-                <button class="modal-btn btn-danger" id="btn-del-purge" style="display:none;">${htmlText("mobile_delete_from_disk")}</button>
                 <button class="modal-btn btn-secondary" onclick="document.getElementById('team-delete-modal').style.display='none'">${htmlText("mobile_cancel")}</button>
             </div>
         </div>
@@ -2391,7 +2240,6 @@ const COMPLETE_CLIENT_HTML = `
             setTimeout(() => {
                 window.electronAPI.sendToBridge({ action: "get_status" });
                 window.electronAPI.sendToBridge({ action: "get_global_settings" });
-                window.electronAPI.sendToBridge({ action: "get_agent_data" });
                 window.electronAPI.sendToBridge({ action: "get_sessions" });
                 window.electronAPI.sendToBridge({ action: "get_teams" });
                 if (window.__pendingQueue && window.__pendingQueue.length > 0) {
@@ -2462,7 +2310,7 @@ const COMPLETE_CLIENT_HTML = `
                     highlighted = code;
                 }
                 const langClass = validLang ? ' language-' + lang : '';
-                const displayLang = lang || 'code';
+                const displayLang = lang || ${scriptText('mobile_lite_code_label')};
                 
                 return '<div class="code-block-wrapper">' +
                     '<div class="code-header-bar">' +
@@ -2658,7 +2506,6 @@ const COMPLETE_CLIENT_HTML = `
         let showAllSessions = false;
         const activeAgentMessages = new Map();
         let editingTeamPath = null;
-        let pendingConflictPath = null;
         let pendingDeleteTeam = null;
         let cachedTeams = [];
 
@@ -2779,7 +2626,7 @@ const COMPLETE_CLIENT_HTML = `
         function closeModals() {
             document.querySelectorAll('.modal-overlay:not(#tool-modal)').forEach(m => m.style.display = 'none');
             headerAgentDropdown.classList.remove('open');
-            if (typeof resetScheduleForm === 'function') resetScheduleForm();
+            resetScheduleForm();
             chatInput.focus();
         }
 
@@ -2886,7 +2733,6 @@ const COMPLETE_CLIENT_HTML = `
                         temperature: 1.0,
                         base_url: baseUrl,
                         api_key: apiKey,
-                        tts_voice: 'af_sarah',
                         pronouns: 'she/her',
                         is_capable_vision: true,
                         disable_all_tools: false,
@@ -2930,6 +2776,9 @@ const COMPLETE_CLIENT_HTML = `
             chatInput.focus();
         }
 
+        document.getElementById('suggest-code-review').onclick = () =>
+            setPromptText(${scriptText('mobile_lite_code_review_prompt')});
+
         function updateViewportHeight() {
             if (window.visualViewport) {
                 const vh = window.visualViewport.height;
@@ -2965,7 +2814,7 @@ const COMPLETE_CLIENT_HTML = `
                 !e.target.closest('.sidebar-scroll') && 
                 !e.target.closest('.dropdown-agents-list') && 
                 !e.target.closest('#suggestions-popup') && 
-                !e.target.closest('#chat-input')) {
+                !e.target.closest('#chat-input, #terminal-panel')) {
                 e.preventDefault();
             }
         }, { passive: false });
@@ -2977,14 +2826,15 @@ const COMPLETE_CLIENT_HTML = `
             const q = (filter || '').toLowerCase().trim();
             const teamsList = (cachedTeams && cachedTeams.length > 0)
                 ? cachedTeams
-                : [{ name: "Default", path: "FederateWorkspace", is_active: true }];
+                : [{ name: ${scriptText("mobile_lite_default_team")}, path: "FederateWorkspace", is_active: true }];
 
             const filtered = teamsList.filter(function(t) {
                 return (t.name || '').toLowerCase().includes(q) || (t.path || '').toLowerCase().includes(q);
             });
 
             if (filtered.length === 0) {
-                listEl.innerHTML = '<div style="color:var(--text-dim); font-size:0.8rem; padding:8px; text-align:center;">No teams matching "' + window.electronAPI.escapeHtml(filter || '') + '"</div>';
+                listEl.innerHTML = '<div style="color:var(--text-dim); font-size:0.8rem; padding:8px; text-align:center;"></div>';
+                listEl.firstElementChild.textContent = formatMobileText(${scriptText('mobile_lite_no_matching_teams')}, { filter: filter || '' });
                 return;
             }
 
@@ -3050,7 +2900,7 @@ const COMPLETE_CLIENT_HTML = `
         }
 
         document.addEventListener('click', (e) => {
-            if (!e.target.closest('#btn-header-agent-pill') && !e.target.closest('#header-agent-dropdown')) {
+            if (!e.target.closest('#btn-header-agent-pill, #header-agent-dropdown, #btn-send')) {
                 headerAgentDropdown.classList.remove('open');
             }
             if (!e.target.closest('#btn-team-pill') && !e.target.closest('#team-dropdown')) {
@@ -3137,7 +2987,7 @@ const COMPLETE_CLIENT_HTML = `
             workingIndicator.style.display = "none";
             stopReactorAnimation();
             updateSendButtonState();
-            appendLog(${scriptText("mobile_lite_operation_aborted")}, false);
+            showNotice(${scriptText("mobile_lite_operation_aborted")}, false);
         };
 
         let isChatEmpty = true;
@@ -3172,14 +3022,7 @@ const COMPLETE_CLIENT_HTML = `
             btnHeaderAbort.onclick = triggerAbort;
         }
 
-        const btnHeaderTermux = document.getElementById('btn-header-termux');
-        if (btnHeaderTermux) {
-            btnHeaderTermux.onclick = function() {
-                if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                    window.ReactNativeWebView.postMessage(JSON.stringify({ type: "_open_termux_console" }));
-                }
-            };
-        }
+        document.getElementById('btn-header-termux').onclick = () => showTerminal(true);
 
         const btnHeaderNewChat = document.getElementById('btn-header-new-chat');
         if (btnHeaderNewChat) {
@@ -3222,7 +3065,7 @@ const COMPLETE_CLIENT_HTML = `
                 const jsonVal = (editor ? editor.value : "").trim();
                 const statusEl = document.getElementById('mcp-status-msg');
                 try { JSON.parse(jsonVal); } catch (e) {
-                        if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-red);">✗ Invalid JSON format: ' + window.electronAPI.escapeHtml(e.message) + '</span>';
+                        if (statusEl) statusEl.textContent = formatMobileText(${scriptText('mobile_lite_invalid_json')}, { detail: e.message });
                         return;
                     }
                     btnMcpSave.disabled = true;
@@ -3237,7 +3080,7 @@ const COMPLETE_CLIENT_HTML = `
             const q = (filter || '').toLowerCase().trim();
             const agentsList = (cachedAgents && cachedAgents.length > 0) 
                 ? cachedAgents 
-                : [{ name: activeAgentName || "Rita", color: "var(--brand-teal)", model: "Default" }];
+                : [{ name: activeAgentName, color: "var(--brand-teal)", model: ''  }];
                 
             const filtered = agentsList.filter(function(a) { return a.name.toLowerCase().includes(q); });
 
@@ -3248,7 +3091,7 @@ const COMPLETE_CLIENT_HTML = `
                 item.className = 'dropdown-agent-item ' + (isActive ? 'active' : '');
                 item.innerHTML = '<div style="display:flex; align-items:center; gap:8px;">' +
                     '<span style="width:10px; height:10px; border-radius:50%; background:' + (a.color || 'var(--brand-teal)') + '; flex-shrink:0;"></span>' +
-                    '<span style="font-weight:' + (isActive ? '700' : '500') + ';">' + window.electronAPI.escapeHtml(a.name) + (isDefault ? ' <span title="Default Agent" style="color:var(--brand-yellow); font-size:0.78rem;">★</span>' : '') + '</span>' +
+                    '<span style="font-weight:' + (isActive ? '700' : '500') + ';">' + window.electronAPI.escapeHtml(a.name) + (isDefault ? ' <span title="${htmlText('mobile_lite_default_agent')}" style="color:var(--brand-yellow); font-size:0.78rem;">★</span>' : '') + '</span>' +
                     '</div>' +
                     '<span style="font-size:0.75rem; color:var(--text-dim);">' + (a.model ? (a.model.split('/')[1] || a.model) : '') + (isActive ? ' ✓' : '') + '</span>';
 
@@ -3336,13 +3179,18 @@ const COMPLETE_CLIENT_HTML = `
             sendToBridge({ action: "clear_all" });
             toggleDrawer(false);
         };
-        
-        // Open native RN termux console
+
         document.getElementById('btn-tray-termux').onclick = () => {
             toggleDrawer(false);
-            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                window.ReactNativeWebView.postMessage(JSON.stringify({ type: "_open_termux_console" }));
-            }
+            showTerminal(false);
+        };
+        document.getElementById('btn-tray-diagnostics').onclick = () => {
+            toggleDrawer(false);
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_open_termux_console' }));
+        };
+        document.getElementById('btn-tray-inner-life').onclick = () => {
+            toggleDrawer(false);
+            openInnerLife();
         };
 
         document.getElementById('btn-tray-settings').onclick = () => {
@@ -3411,19 +3259,15 @@ const COMPLETE_CLIENT_HTML = `
             const edit = data.editing_team || {};
             editingTeamPath = edit.path || null;
 
-            const activeTeam = cachedTeams.find(t => t.is_active) || cachedTeams[0] || { name: 'Default' };
+            const activeTeam = cachedTeams.find(t => t.is_active) || cachedTeams[0] || { name: ${scriptText('mobile_lite_default_team')} };
             const activeTeamLabel = document.getElementById('active-team-header-pill');
             if (activeTeamLabel) activeTeamLabel.innerText = activeTeam.name;
 
             const titleEl = document.getElementById('team-form-title');
-            if (titleEl) titleEl.innerText = edit.path ? (formatMobileText(${scriptText("mobile_editing_team_workspace_team")}, { team: edit.name })) : 'Create New Team Workspace';
+            if (titleEl) titleEl.innerText = edit.path ? (formatMobileText(${scriptText("mobile_editing_team_workspace_team")}, { team: edit.name })) : ${scriptText('mobile_create_new_team_workspace')};
 
             document.getElementById('team-name-input').value = edit.name || '';
             document.getElementById('team-folder-input').value = edit.path || '';
-            document.getElementById('team-remote-url-input').value = edit.remote_url || '';
-            document.getElementById('team-git-user-input').value = edit.git_user || '';
-            document.getElementById('team-git-pat-input').value = edit.git_pat || '';
-            
             const saveLabel = document.getElementById('btn-save-team-label');
             if (saveLabel) saveLabel.innerText = edit.path ? ${scriptText("mobile_update_team")} : ${scriptText("mobile_save_team")};
 
@@ -3517,9 +3361,6 @@ const COMPLETE_CLIENT_HTML = `
                 document.getElementById('team-form-title').innerText = ${scriptText("mobile_create_new_team_workspace")};
                 document.getElementById('team-name-input').value = '';
                 document.getElementById('team-folder-input').value = '';
-                document.getElementById('team-remote-url-input').value = '';
-                document.getElementById('team-git-user-input').value = '';
-                document.getElementById('team-git-pat-input').value = '';
                 document.getElementById('btn-save-team-label').innerText = ${scriptText("mobile_save_team")};
             };
         }
@@ -3551,59 +3392,8 @@ const COMPLETE_CLIENT_HTML = `
                     is_edit: Boolean(editingTeamPath),
                     path: editingTeamPath || document.getElementById('team-folder-input').value.trim(),
                     name: document.getElementById('team-name-input').value.trim(),
-                    remote_url: document.getElementById('team-remote-url-input').value.trim(),
-                    git_user: document.getElementById('team-git-user-input').value.trim(),
-                    git_pat: document.getElementById('team-git-pat-input').value.trim()
                 });
                 setTimeout(() => restoreButtonState(btnSaveTeam), 1200);
-            };
-        }
-
-        const btnRestoreTeam = document.getElementById('btn-restore-team');
-        if (btnRestoreTeam) {
-            btnRestoreTeam.onclick = () => {
-                markButtonBusy(btnRestoreTeam);
-                sendToBridge({
-                    action: "restore_team",
-                    path: document.getElementById('team-folder-input').value.trim(),
-                    name: document.getElementById('team-name-input').value.trim(),
-                    remote_url: document.getElementById('team-remote-url-input').value.trim(),
-                    git_user: document.getElementById('team-git-user-input').value.trim(),
-                    git_pat: document.getElementById('team-git-pat-input').value.trim()
-                });
-                setTimeout(() => restoreButtonState(btnRestoreTeam), 2500);
-            };
-        }
-
-        ['pull', 'push', 'sync'].forEach(act => {
-            const btn = document.getElementById('btn-team-' + act);
-            if (btn) {
-                btn.onclick = () => {
-                    markButtonBusy(btn);
-                    sendToBridge({ action: "team_git_action", git_action: act, path: editingTeamPath || null });
-                };
-            }
-        });
-
-        const btnConflictMerge = document.getElementById('btn-conflict-merge');
-        if (btnConflictMerge) {
-            btnConflictMerge.onclick = () => {
-                document.getElementById('git-conflict-modal').style.display = 'none';
-                sendToBridge({ action: "team_git_action", git_action: "auto-merge", path: pendingConflictPath });
-            };
-        }
-        const btnConflictLocal = document.getElementById('btn-conflict-local');
-        if (btnConflictLocal) {
-            btnConflictLocal.onclick = () => {
-                document.getElementById('git-conflict-modal').style.display = 'none';
-                sendToBridge({ action: "team_git_action", git_action: "force-push", path: pendingConflictPath });
-            };
-        }
-        const btnConflictRemote = document.getElementById('btn-conflict-remote');
-        if (btnConflictRemote) {
-            btnConflictRemote.onclick = () => {
-                document.getElementById('git-conflict-modal').style.display = 'none';
-                sendToBridge({ action: "team_git_action", git_action: "hard-reset-remote", path: pendingConflictPath });
             };
         }
 
@@ -3614,14 +3404,6 @@ const COMPLETE_CLIENT_HTML = `
                 if (pendingDeleteTeam) sendToBridge({ action: "delete_team", path: pendingDeleteTeam.path, purge: false });
             };
         }
-        const btnDelPurge = document.getElementById('btn-del-purge');
-        if (btnDelPurge) {
-            btnDelPurge.onclick = () => {
-                document.getElementById('team-delete-modal').style.display = 'none';
-                if (pendingDeleteTeam) sendToBridge({ action: "delete_team", path: pendingDeleteTeam.path, purge: true });
-            };
-        }
-
         document.getElementById('btn-ws-clear-cache').onclick = () => {
             const btn = document.getElementById('btn-ws-clear-cache');
             if (btn) {
@@ -3663,9 +3445,9 @@ const COMPLETE_CLIENT_HTML = `
             displayList.forEach(s => {
                 const item = document.createElement('div');
                 item.className = 'recent-chat-item';
-                const displayName = (s.is_nomem ? '[NoMem] ' : '') + (s.name || s.id);
+                const displayName = (s.is_nomem ? '[' + ${scriptText('mobile_lite_no_memory_short')} + '] ' : '') + (s.name || s.id);
                 item.innerText = displayName;
-                item.title = (s.is_nomem ? '[No Memory] ' : '') + (s.name || s.id);
+                item.title = (s.is_nomem ? '[' + ${scriptText('mobile_lite_no_memory_short')} + '] ' : '') + (s.name || s.id);
                 if (s.is_nomem) {
                     item.style.color = 'var(--nomem-color, #f2a813)';
                 }
@@ -3706,24 +3488,8 @@ const COMPLETE_CLIENT_HTML = `
                             showOnboardingModal();
                         }
                         
-                        // Retroactively fix tails now that we definitively know who the agents are
-                        document.querySelectorAll('.ai-bubble-card').forEach(card => {
-                            const sName = card.dataset.sender || "";
-                            const isTool = card.dataset.isToolCall === "true";
-                            const isCardUser = !isTool && (
-                                sName.toLowerCase() === (cachedUserName || "user").toLowerCase() ||
-                                sName.toLowerCase().startsWith("telegram") ||
-                                sName.toLowerCase() === "user"
-                            );
-                            if (isTool) {
-                                card.style.cssText = 'border-radius: 18px !important;';
-                            } else if (isCardUser) {
-                                card.style.cssText = 'border-radius: 18px 18px 4px 18px !important;';
-                            } else {
-                                card.style.cssText = 'border-radius: 18px 18px 18px 4px !important;';
-                            }
-                        });
-                        
+                        refreshAgentBubbleColors();
+
                         sendToBridge({ action: "get_sessions" });
                         sendToBridge({ action: "get_teams" });
                         break;
@@ -3810,23 +3576,21 @@ const COMPLETE_CLIENT_HTML = `
                     }
 
                     case "log":
-                        appendLog(msg.content, msg.is_markdown);
+                        if (!routeTerminalLog(msg) && msg.content) {
+                            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_engine_log', text: msg.content }));
+                        }
+                        break;
+
+                    case "notice":
+                        showNotice(msg.content);
+                        break;
+
+                    case "command_output":
+                        showCommandOutput(msg.title, msg.content);
                         break;
 
                     case "message_block":
-                        appendMessageBlock(msg.header, msg.content, msg.color, msg.is_markdown, !!msg.silent);
-                        break;
-
-                    case "mount_progress":
-                        mountProgress(msg.tasks);
-                        break;
-
-                    case "update_progress":
-                        updateProgress(msg.task, msg.percent, msg.log);
-                        break;
-
-                    case "hide_progress":
-                        hideProgress();
+                        appendMessageBlock(msg.role, msg.header, msg.content, msg.color, msg.is_markdown, !!msg.silent);
                         break;
 
                     case "mount_ai_box":
@@ -3843,18 +3607,64 @@ const COMPLETE_CLIENT_HTML = `
 
                     case "interaction_cancelled":
                         cancelInteraction(msg.call_id);
+                        cancelTerminalPrompt(msg.call_id);
+                        break;
+
+                    case "terminal_started":
+                    case "terminal_output":
+                    case "terminal_exited":
+                    case "terminal_action_result":
+                        receiveTerminalEvent(msg);
+                        break;
+
+                    case "terminal_input":
+                        showTerminalPrompt(msg);
+                        break;
+
+                    case "inner_life_data":
+                        renderInnerLife(msg.data);
+                        break;
+
+                    case "inner_life_error":
+                        innerLifeBody.textContent = msg.error;
+                        break;
+
+                    case "oauth_code":
+                        showCommandOutput(${scriptText('mobile_authenticate_with_chatgpt_oauth')}, msg.message);
+                        if (msg.url) window.electronAPI.openExternal(msg.url);
+                        break;
+
+                    case "tool_call":
+                        beginToolCard(msg);
+                        break;
+
+                    case "worker_report_data":
+                        receiveWorkerReport(msg);
+                        break;
+
+                    case "tool_workspace_diff":
+                    case "shell_workspace_diff":
+                        receiveWorkspaceDiff(msg);
+                        break;
+
+                    case "terminal_file_changes":
+                        appendTerminalSummary(msg);
                         break;
 
                     case "tool_result":
-                        appendToolResult(${scriptText("mobile_lite_tool_result")}, msg.agent, msg.color, msg.summary, false, !!msg.silent);
-                        break;
-
                     case "tool_error":
-                        appendToolResult(${scriptText("mobile_lite_tool_error")}, msg.agent, msg.color, msg.summary, true, !!msg.silent);
+                        finishToolCard(msg);
                         break;
 
                     case "spinner":
                         updateMultiAgentWorkingState(msg.agent, !!msg.show, msg.color);
+                        sendToBridge({ action: 'get_turn_status' });
+                        if (!msg.show) {
+                            clearPendingToolCards(msg.agent);
+                            if (innerLife.style.display === 'flex' && innerLifeAgent.value === msg.agent) {
+                                refreshInnerLife();
+                            }
+                        }
                         break;
 
                     case "status_bar":
@@ -3863,11 +3673,14 @@ const COMPLETE_CLIENT_HTML = `
                             updateNewChatButtonState();
                         }
                         updateStatusBar(msg);
+                        renderTurnQueue(msg);
+                        if (msg.team !== lastMcpTeam) invalidateMcpOptions(msg.team);
                         break;
 
                     case "clear_chat":
                         window._isReplayingHistory = true;
                         setTimeout(() => { window._isReplayingHistory = false; }, 400);
+                        clearLiteActivity();
                         chatContainer.innerHTML = '';
                         if (welcomeHero) {
                             welcomeHero.style.display = 'block';
@@ -3886,15 +3699,22 @@ const COMPLETE_CLIENT_HTML = `
                         break;
 
                     case "confirm_tool":
+                        toolWaiting(msg);
                         showToolModal(msg);
                         break;
 
+                    case "mcp_commands":
+                        receiveMcpOptions(msg);
+                        break;
+
                     case "suggestions":
-                        renderSuggestions(msg);
+                        if (msg.value === chatInput.value) renderSuggestions(msg);
                         break;
 
                     case "agent_data":
-                        populateAgentModal(msg.data, msg.all_tools, msg.all_agent_names);
+                        if (!msg.data || msg.data.name.toLowerCase() !== requestedAgentName.toLowerCase()) break;
+                        populateAgentModal(msg.data, msg.all_tools, msg.tool_permissions);
+                        for (const id of ['btn-save-agent', 'btn-save-as-new', 'btn-delete-agent']) document.getElementById(id).disabled = false;
                         break;
 
                     case "agent_save_status": {
@@ -3913,52 +3733,27 @@ const COMPLETE_CLIENT_HTML = `
                             const hero = document.getElementById('welcome-hero');
                             if (hero) hero.style.display = 'block';
                         } else if (msg.status === "failed") {
-                            if (onboardStatus && onboardModal && onboardModal.style.display === 'flex') {
-                                onboardStatus.innerHTML = '<span style="color: var(--brand-red);">✗ Verification failed: ' + window.electronAPI.escapeHtml(msg.error || 'Check key & model.') + '</span>';
-                            } else {
-                                appendLog('[bold red]Agent verification failed:[/] ' + window.electronAPI.escapeHtml(msg.error || 'Please check your API key, model name, and base URL.'), false);
-                            }
+                            const error = formatMobileText(${scriptText('mobile_lite_agent_verification_failed')}, {
+                                detail: msg.error || ${scriptText('mobile_lite_check_agent_connection')},
+                            });
+                            if (onboardStatus && onboardModal?.style.display === 'flex') onboardStatus.textContent = error;
+                            else showNotice(error, false);
                         }
                         break;
                     }
 
-                    case "global_settings_data":
-                        if (msg.data) {
-                            if (msg.data.user_name) {
-                                cachedUserName = msg.data.user_name;
-                                localStorage.setItem("federaide-username", cachedUserName);
-                            }
-                            if (msg.data.user_color) {
-                                cachedUserColor = msg.data.user_color;
-                                localStorage.setItem("federaide-usercolor", cachedUserColor);
-                            }
-                            // Retroactively fix tails and colors for user messages
-                            document.querySelectorAll('.ai-bubble-card').forEach(card => {
-                                const sName = card.dataset.sender || "";
-                                const isTool = card.dataset.isToolCall === "true";
-                                const isCardUser = !isTool && (
-                                    sName.toLowerCase() === (cachedUserName || "user").toLowerCase() ||
-                                    sName.toLowerCase().startsWith("telegram") ||
-                                    sName.toLowerCase() === "user"
-                                );
-                                if (isTool) {
-                                    card.style.cssText = 'border-radius: 18px !important;';
-                                } else if (isCardUser) {
-                                    card.style.cssText = 'border-radius: 18px 18px 4px 18px !important;';
-                                    const parentBlock = card.closest('.message-block');
-                                    if (parentBlock && cachedUserColor) {
-                                        parentBlock.style.setProperty('--agent-accent', cachedUserColor);
-                                    }
-                                    const headerEl = card.querySelector('.message-header');
-                                    if (headerEl && cachedUserColor) {
-                                        headerEl.style.color = cachedUserColor;
-                                    }
-                                } else {
-                                    card.style.cssText = 'border-radius: 18px 18px 18px 4px !important;';
-                                }
-                            });
-                            populateGlobalSettingsModal(msg.data);
+                    case "global_settings_saved":
+                        globalSave.disabled = false;
+                        if (!msg.ok) {
+                            showNotice(msg.error);
+                            break;
                         }
+                        if (msg.data) populateGlobalSettingsModal(msg.data);
+                        document.getElementById('global-settings-modal').style.display = 'none';
+                        break;
+
+                    case "global_settings_data":
+                        if (msg.data) populateGlobalSettingsModal(msg.data);
                         break;
 
                     case "sessions_list_data":
@@ -3974,84 +3769,6 @@ const COMPLETE_CLIENT_HTML = `
                         cachedTeams = msg.teams || [];
                         renderTeamsUI(msg);
                         renderTeamDropdown("");
-                        break;
-
-                    case "git_conflict":
-                        pendingConflictPath = msg.path;
-                        document.getElementById('git-conflict-modal').style.display = 'flex';
-                        break;
-
-                    case "git_action_result": {
-                        const btnSync = document.getElementById('btn-team-sync');
-                        const btnPull = document.getElementById('btn-team-pull');
-                        const btnPush = document.getElementById('btn-team-push');
-                        const btnRestore = document.getElementById('btn-restore-team');
-                        const btnSave = document.getElementById('btn-save-team');
-                        [btnSync, btnPull, btnPush, btnRestore, btnSave].forEach(b => {
-                            if (b) {
-                                b.classList.remove('btn-action-busy');
-                                b.disabled = false;
-                            }
-                        });
-
-                        const statusEl = document.getElementById('team-git-status-msg');
-                        if (msg.status === 'success') {
-                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-green);">✓ Git ' + window.electronAPI.escapeHtml(msg.action) + ': ' + window.electronAPI.escapeHtml(msg.message) + '</span>';
-                            appendLog('[bold green]✓ Git ' + msg.action + ': ' + msg.message + '[/bold green]', false);
-                        } else {
-                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-red);">✗ Git ' + window.electronAPI.escapeHtml(msg.action) + ' failed: ' + window.electronAPI.escapeHtml(msg.error || ${scriptText("mobile_unknown_error")}) + '</span>';
-                            appendLog('[bold red]✗ Git ' + msg.action + ' failed: ' + (msg.error || ${scriptText("mobile_unknown_error")}) + '[/bold red]', false);
-                        }
-                        break;
-                    }
-
-                    case "mcp_config_data": {
-                        const editor = document.getElementById('mcp-json-editor');
-                        if (editor) editor.value = msg.config || '{\\n  "mcpServers": {}\\n}';
-                        break;
-                    }
-
-                    case "mcp_save_status": {
-                        const statusEl = document.getElementById('mcp-status-msg');
-                        const btnSave = document.getElementById('btn-mcp-save');
-                        if (btnSave) { btnSave.disabled = false; btnSave.innerText = ${scriptText("mobile_save_config")}; }
-                        if (msg.status === "success") {
-                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-green);">${htmlText("mobile_configuration_saved_and_mcp_servers_reloaded")}</span>';
-                            setTimeout(() => closeModals(), 800);
-                        } else {
-                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-red);">✗ Error: ' + window.electronAPI.escapeHtml(msg.error || ${scriptText("mobile_invalid_json")}) + '</span>';
-                        }
-                        break;
-                    }
-
-                    case "mcp_query_status": {
-                        const logEl = document.getElementById('mcp-console-log');
-                        const btnQuery = document.getElementById('btn-mcp-query');
-                        if (logEl) logEl.style.display = 'block';
-
-                        if (msg.status === "querying") {
-                            if (btnQuery) { btnQuery.disabled = true; btnQuery.innerText = ${scriptText("mobile_querying")}; }
-                            if (logEl) logEl.innerText = msg.message || ${scriptText("mobile_connecting_to_mcp_servers")};
-                        } else if (msg.status === "done") {
-                            if (btnQuery) { btnQuery.disabled = false; btnQuery.innerText = ${scriptText("mobile_query_refresh_tools")}; }
-                            const tools = msg.tools || [];
-                            if (tools.length === 0) {
-                                if (logEl) logEl.innerText = ${scriptText("mobile_no_tools_returned_check_your_json_server_commands")};
-                            } else {
-                                let out = '✓ Retrieved ' + tools.length + ' active MCP tools:\\n';
-                                tools.forEach(t => { out += '\\n✦ ' + t.name + ': ' + t.description; });
-                                if (logEl) logEl.innerText = out;
-                            }
-                            sendToBridge({ action: "get_agent_data" });
-                        } else if (msg.status === "error") {
-                            if (btnQuery) { btnQuery.disabled = false; btnQuery.innerText = ${scriptText("mobile_query_refresh_tools")}; }
-                            if (logEl) logEl.innerText = '✗ Query Failed: ' + (msg.error || ${scriptText("mobile_unknown_error")});
-                        }
-                        break;
-                    }
-
-                    case "workspace_changed":
-                        openWorkspaceModal(currentWorkspaceRelPath);
                         break;
 
                     case "workspace_list": {
@@ -4117,14 +3834,15 @@ const COMPLETE_CLIENT_HTML = `
                             btn.classList.remove('btn-clearing');
                             btn.classList.add('btn-cleared');
                             const count = msg.count || 0;
-                            btn.innerHTML = '<span class="sweep-icon">✨</span> <span class="btn-text">Cleared (' + count + ')</span>';
+                            btn.innerHTML = '<span class="sweep-icon">✨</span> <span class="btn-text"></span>';
+                            btn.querySelector('.btn-text').textContent = formatMobileText(${scriptText('mobile_lite_cache_cleared')}, { count });
                             
                             setTimeout(() => {
                                 btn.classList.remove('btn-cleared');
                                 btn.innerHTML = '<span class="sweep-icon">🧹</span> <span class="btn-text">${htmlText("mobile_clear_cache")}</span>';
                             }, 2000);
                         }
-                        appendLog(${scriptText("mobile_lite_workspace_cache_cleared")}, false);
+                        showNotice(${scriptText("mobile_lite_workspace_cache_cleared")}, false);
                         break;
                     }
                 }
@@ -4186,371 +3904,135 @@ const COMPLETE_CLIENT_HTML = `
             return found ? found.color : "var(--brand-teal)";
         }
 
-        function appendLog(text, isMarkdown) {
-            const clean = stripRichTags(text);
-            if (clean.includes("ALL CONTEXTS CLEARED") || clean.includes("Fresh multiagent session") || clean.includes("Fresh NO-MEMORY session")) {
-                if (welcomeHero) welcomeHero.style.display = 'block';
-                isChatEmpty = true;
-                updateNewChatButtonState();
-                return;
-            }
-            isChatEmpty = false;
-            updateNewChatButtonState();
-            const div = document.createElement('div');
-            div.style.color = 'var(--text-dim)';
-            div.style.fontSize = '0.8rem';
-            div.style.margin = '0.3rem 0';
-            div.innerHTML = isMarkdown ? renderMarkdownText(clean) : window.electronAPI.escapeHtml(clean).replace(/\\n/g, '<br>');
-            chatContainer.appendChild(div);
-            applyLatexPass(div);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
+        let noticeTimer;
+
+        function showNotice(text) {
+            if (!text) return;
+            const notice = document.getElementById('chat-notice');
+            notice.textContent = stripRichTags(text);
+            notice.hidden = false;
+            clearTimeout(noticeTimer);
+            noticeTimer = setTimeout(() => { notice.hidden = true; }, 3500);
+        }
+
+        function showCommandOutput(title, content) {
+            document.getElementById('command-output-title').textContent = title;
+            document.getElementById('command-output-content').textContent = content || ${scriptText('mobile_lite_no_command_output')};
+            document.getElementById('command-output-modal').style.display = 'flex';
         }
 
         let lastOptimisticText = "";
         let lastOptimisticTime = 0;
 
-        function appendMessageBlock(header, content, color, isMarkdown, silent = false) {
+        function refreshAgentBubbleColors() {
+            chatContainer.querySelectorAll('.message-block.ai-block[data-sender]').forEach(block => {
+                const current = cachedAgents.find(agent => agent.name === block.dataset.sender);
+                if (current?.color) block.style.setProperty('--agent-accent', current.color);
+            });
+        }
+
+        function applyUserProfile(data) {
+            cachedUserName = data.user_name || 'User';
+            cachedUserColor = data.user_color || '#dda0dd';
+            chatContainer.style.setProperty('--user-accent', cachedUserColor);
+            chatContainer.querySelectorAll('.user-block .message-author').forEach(author => {
+                author.textContent = cachedUserName;
+            });
+            try {
+                localStorage.setItem('federaide-username', cachedUserName);
+                localStorage.setItem('federaide-usercolor', cachedUserColor);
+            } catch (_) {}
+        }
+
+        function isChatFollowing() {
+            return chatContainer.scrollHeight - chatContainer.scrollTop - chatContainer.clientHeight < 85;
+        }
+
+        function createChatBubble(role, sender, color) {
             hideWelcomeHero();
-            const cleanHead = stripRichTags(header);
-            const cleanBody = stripRichTags(content);
-            
-            // Extract raw sender name securely
-            const isToolCall = cleanHead.toLowerCase().includes("tool call");
-            const senderName = cleanHead.replace(/:\s*$/, '').replace(/\(to .*\):?\s*$/, '').replace(/\(tool call\)/i, '').trim();
-            
-            // Accurately classify user vs any current or historical AI agent
-            const isExplicitUser = (
-                senderName.toLowerCase() === (cachedUserName || "user").toLowerCase() ||
-                senderName.toLowerCase() === "user" ||
-                senderName.toLowerCase().startsWith("telegram")
-            );
-            const isAI = isToolCall || (!isExplicitUser && senderName.toLowerCase() !== "system");
-            const isUser = isExplicitUser;
-
-            if (!silent && !window._isReplayingHistory) {
-                if (isToolCall) {
-                    soundFX.toolCall();
-                } else if (isAI) {
-                    soundFX.agentChime();
-                }
+            isChatEmpty = false;
+            updateNewChatButtonState();
+            const block = document.createElement('article');
+            const user = role === 'user';
+            block.className = 'message-block ' + (user ? 'user-block' : 'ai-block');
+            if (!user) {
+                block.dataset.sender = sender;
+                block.style.setProperty('--agent-accent', color || getAgentColor(sender));
             }
-
-            // If the server echoes back the user prompt that was already rendered optimistically on submit, skip it
-            if (isUser && lastOptimisticText && (Date.now() - lastOptimisticTime < 15000)) {
-                if (cleanBody.trim() === lastOptimisticText || cleanBody.includes(lastOptimisticText)) {
-                    lastOptimisticText = "";
-                    return;
-                }
-            }
-
-            const block = document.createElement('div');
-            block.className = 'message-block ai-block';
-
-            let agentAccent = color || getAgentColor(senderName);
-            block.style.setProperty('--agent-accent', agentAccent);
 
             const card = document.createElement('div');
-            card.className = 'ai-bubble-card' + (isToolCall ? ' tool-call-card' : '');
-            card.dataset.sender = senderName;
-            card.dataset.isToolCall = isToolCall ? "true" : "false";
-            
-            // Force border-radius via inline style with !important to guarantee CSS application
-            if (isToolCall) {
-                card.style.cssText = 'border-radius: 18px !important;';
-            } else if (isUser) {
-                card.style.cssText = 'border-radius: 18px 18px 4px 18px !important;';
-            } else {
-                card.style.cssText = 'border-radius: 18px 18px 18px 4px !important;';
-            }
-
+            card.className = 'chat-bubble';
             const head = document.createElement('div');
             head.className = 'message-header';
-            head.style.color = agentAccent;
-            head.innerHTML = '<span>✦</span> <span>' + window.electronAPI.escapeHtml(cleanHead) + '</span>';
-
+            const icon = activityText(head, user ? '●' : '✦', 'span');
+            icon.setAttribute('aria-hidden', 'true');
+            activityText(head, user ? cachedUserName : sender, 'span').className = 'message-author';
             const body = document.createElement('div');
             body.className = 'message-body';
-            
-            let images = [];
-            let processedBody = cleanBody.replace(/\\\[ImageBase64:\\s*(data:image\\/[a-zA-Z0-9+.-]+;base64,[a-zA-Z0-9+/=]+)\\\]/g, (match, b64) => {
-                images.push(b64);
+
+            card.append(head, body);
+            block.appendChild(card);
+            chatContainer.appendChild(block);
+            return body;
+        }
+
+        function renderBubbleContent(body, text, isMarkdown) {
+            const images = [];
+            const content = stripRichTags(text).replace(/\\\[ImageBase64:\\s*(data:image\\/[a-zA-Z0-9+.-]+;base64,[a-zA-Z0-9+/=]+)\\\]/g, (match, data) => {
+                images.push(data);
                 return '';
             });
-
-            body.innerHTML = isMarkdown ? renderMarkdownText(processedBody) : '<pre>' + window.electronAPI.escapeHtml(processedBody) + '</pre>';
-
-            images.forEach(b64 => {
-                const img = document.createElement('img');
-                img.src = b64;
-                img.style.maxWidth = '100%';
-                img.style.height = 'auto';
-                img.style.borderRadius = '8px';
-                img.style.marginTop = '12px';
-                img.style.display = 'block';
-                body.appendChild(img);
-            });
-
-            card.appendChild(head);
-            card.appendChild(body);
-            block.appendChild(card);
-
-            chatContainer.appendChild(block);
-            applyLatexPass(block);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
+            if (isMarkdown) {
+                body.innerHTML = renderMarkdownText(content);
+            } else {
+                body.replaceChildren();
+                activityText(body, content, 'pre');
+            }
+            for (const data of images) {
+                const image = document.createElement('img');
+                image.src = data;
+                body.appendChild(image);
+            }
+            applyLatexPass(body);
         }
 
-        // --- DEEP RESEARCH SWARM DASHBOARD ENGINE ---
-        function formatSwarmLogLine(rawMsg) {
-            var clean = stripRichTags(String(rawMsg || ''));
-            clean = window.electronAPI.escapeHtml(clean);
-            // Double-escape backslashes because this is inside a JS template literal in App.js
-            clean = clean.replace(/\\[SEARCH\\]/g, '<span style="color: var(--brand-teal); font-weight: 700;">${htmlText("mobile_search")}</span>');
-            clean = clean.replace(/\\[FETCH\\]/g, '<span style="color: var(--brand-yellow); font-weight: 700;">${htmlText("mobile_fetch")}</span>');
-            clean = clean.replace(/\\[TARGET REACHED\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">${htmlText("mobile_target_reached")}</span>');
-            clean = clean.replace(/\\[PIVOT\\]/g, '<span style="color: var(--brand-orange); font-weight: 700;">${htmlText("mobile_pivot")}</span>');
-            clean = clean.replace(/\\[RECOVERY\\]/g, '<span style="color: var(--brand-red); font-weight: 700;">${htmlText("mobile_recovery")}</span>');
-            clean = clean.replace(/\\[ENFORCER\\]/g, '<span style="color: var(--brand-red); font-weight: 700;">${htmlText("mobile_enforcer")}</span>');
-            clean = clean.replace(/\\[SWARM INIT\\]/g, '<span style="color: var(--brand-teal); font-weight: 700;">${htmlText("mobile_swarm_init")}</span>');
-            clean = clean.replace(/\\[POST-PROCESS\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">${htmlText("mobile_post_process")}</span>');
-            clean = clean.replace(/\\[MASTER ORCHESTRATOR\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">${htmlText("mobile_master_orchestrator")}</span>');
-            clean = clean.replace(/(\\[\\d+\\/\\d+\\])/g, '<span style="color: var(--brand-yellow); font-weight: 700;">$1</span>');
-            clean = clean.replace(/\\b(ANNEXURE [A-Z])\\b/g, '<span style="color: var(--brand-teal); font-weight: 700;">$1</span>');
-            return clean;
-        }
-
-        function mountProgress(tasks) {
-            hideWelcomeHero();
-
-            let hud = document.getElementById('research-swarm-hud');
-            if (!hud) {
-                hud = document.createElement('div');
-                hud.id = 'research-swarm-hud';
+        function appendMessageBlock(role, header, content, color, isMarkdown, silent = false) {
+            const user = role === 'user';
+            const clean = stripRichTags(content);
+            if (user && !silent && lastOptimisticText && Date.now() - lastOptimisticTime < 15000 &&
+                clean.trim() === lastOptimisticText) {
+                lastOptimisticText = '';
+                return;
             }
-
-            let tasksHtml = '';
-            (tasks || []).forEach(function(t) {
-                const safeId = 'task_' + String(t || '').replace(/[^a-zA-Z0-9]/g, '_');
-
-                tasksHtml += '<div class="swarm-task-card active" id="card-' + safeId + '">' +
-                    '<div class="swarm-task-header">' +
-                        '<div class="swarm-task-left">' +
-                            '<div class="swarm-spinner" id="spin-' + safeId + '"></div>' +
-                            '<span class="swarm-task-name">' + window.electronAPI.escapeHtml(t) + '</span>' +
-                        '</div>' +
-                        '<span class="swarm-task-pct" id="pct-' + safeId + '">0%</span>' +
-                    '</div>' +
-                    '<div class="swarm-progress-track">' +
-                        '<div class="swarm-progress-fill" id="fill-' + safeId + '" style="width: 0%;"></div>' +
-                    '</div>' +
-                '</div>';
-            });
-
-            const taskCount = tasks ? tasks.length : 0;
-            hud.innerHTML = '<div class="swarm-header">' +
-                '<div class="swarm-title">' +
-                    '<span>🛸</span>' +
-                    '<span>${htmlText("mobile_deep_research_swarm_2")}</span>' +
-                '</div>' +
-            '</div>' +
-            '<div class="swarm-body">' +
-                '<div class="swarm-tasks-list">' + tasksHtml + '</div>' +
-                '<div class="swarm-log-header">' +
-                    '<span>${htmlText("mobile_live_swarm_telemetry_stream")}</span>' +
-                    '<span style="color: var(--brand-green); font-size: 0.68rem;">${htmlText("mobile_live")}</span>' +
-                '</div>' +
-                '<div class="swarm-log-container" id="swarm-log-feed">' +
-                    '<div class="swarm-log-line" style="color: var(--brand-teal);">[SWARM INIT] Master Orchestrator deployed ' + taskCount + ' parallel research agents...</div>' +
-                '</div>' +
-            '</div>';
-
-            hud.style.display = 'flex';
-            hud.style.flexShrink = '0';
-            chatContainer.appendChild(hud);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
-        }
-
-        function updateProgress(task, percent, logMsg) {
-            const safeId = 'task_' + String(task || '').replace(/[^a-zA-Z0-9]/g, '_');
-
-            const fillEl = document.getElementById('fill-' + safeId);
-            const pctEl = document.getElementById('pct-' + safeId);
-            const cardEl = document.getElementById('card-' + safeId);
-            const spinEl = document.getElementById('spin-' + safeId);
-
-            if (percent !== null && percent !== undefined) {
-                // Keep bar completely empty at 0% on spawn until research token milestones accumulate
-                const rawPct = (percent <= 5) ? 0 : percent;
-                const cleanPct = Math.min(Math.max(Math.round(rawPct), 0), 100);
-                if (fillEl) fillEl.style.width = cleanPct + '%';
-                if (pctEl) {
-                    pctEl.innerText = cleanPct >= 100 ? ${scriptText("mobile_done")} : (cleanPct + '%');
-                    if (cleanPct >= 100) pctEl.style.color = 'var(--brand-green)';
-                }
-                if (cleanPct >= 100) {
-                    if (spinEl) {
-                        spinEl.className = 'swarm-spinner done';
-                        spinEl.innerText = '✓';
-                    }
-                    if (cardEl) {
-                        cardEl.classList.remove('active');
-                        cardEl.classList.add('completed');
-                    }
-                }
-            }
-
-            if (logMsg) {
-                const feed = document.getElementById('swarm-log-feed');
-                if (feed) {
-                    const line = document.createElement('div');
-                    line.className = 'swarm-log-line';
-                    line.innerHTML = formatSwarmLogLine(logMsg);
-                    feed.appendChild(line);
-                    feed.scrollTop = feed.scrollHeight;
-                }
-            }
-        }
-
-        function hideProgress() {
-            const hud = document.getElementById('research-swarm-hud');
-            if (hud) {
-                const feed = document.getElementById('swarm-log-feed');
-                if (feed) {
-                    const line = document.createElement('div');
-                    line.className = 'swarm-log-line';
-                    line.style.color = 'var(--brand-green)';
-                    line.style.fontWeight = 'bold';
-                    line.innerHTML = '✨ [MASTER ORCHESTRATOR] All annexures gathered. Generating master report & rendering PDF...';
-                    feed.appendChild(line);
-                    feed.scrollTop = feed.scrollHeight;
-                }
-            }
+            const follow = user || isChatFollowing();
+            const body = createChatBubble(role, stripRichTags(header), color);
+            renderBubbleContent(body, content, isMarkdown);
+            if (!silent && !user) soundFX.agentChime();
+            if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
+            return body;
         }
 
         function mountAIBox(agentName, color) {
-            hideWelcomeHero();
+            const follow = isChatFollowing();
             soundFX.agentChime();
-            const agentAccent = color || getAgentColor(agentName);
-
-            const block = document.createElement('div');
-            block.className = 'message-block ai-block';
-            block.style.setProperty('--agent-accent', agentAccent);
-
-            const card = document.createElement('div');
-            card.className = 'ai-bubble-card';
-
-            const head = document.createElement('div');
-            head.className = 'message-header';
-            head.innerHTML = '<span>✦</span> <span>' + window.electronAPI.escapeHtml(agentName) + '</span>';
-
-            const body = document.createElement('div');
-            body.className = 'message-body';
-
-            card.appendChild(head);
-            card.appendChild(body);
-            block.appendChild(card);
-
-            chatContainer.appendChild(block);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
+            const body = createChatBubble('agent', agentName, color);
+            if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
             activeAgentMessages.set(agentName, body);
             return body;
         }
 
         function updateAIBox(agent, content) {
-            const activeAIMessageBody = activeAgentMessages.get(agent) || mountAIBox(agent, getAgentColor(agent));
-            let images = [];
-            let cleanContent = (content || "").replace(/\\\[ImageBase64:\\s*(data:image\\/[a-zA-Z0-9+.-]+;base64,[a-zA-Z0-9+/=]+)\\\]/g, (match, b64) => {
-                images.push(b64);
-                return '';
-            });
-
-            activeAIMessageBody.innerHTML = renderMarkdownText(stripRichTags(cleanContent));
-
-            images.forEach(b64 => {
-                const img = document.createElement('img');
-                img.src = b64;
-                img.style.maxWidth = '100%';
-                img.style.height = 'auto';
-                img.style.borderRadius = '8px';
-                img.style.marginTop = '12px';
-                img.style.display = 'block';
-                activeAIMessageBody.appendChild(img);
-            });
-
-            applyLatexPass(activeAIMessageBody);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
-        }
-
-        function appendToolResult(type, agent, color, summary, isError = false, silent = false) {
-            hideWelcomeHero();
-            if (!silent && !window._isReplayingHistory) {
-                soundFX.toolResult();
-            }
-            const accent = isError ? "var(--brand-red)" : (color || getAgentColor(agent));
-
-            const block = document.createElement('div');
-            block.className = 'message-block ai-block';
-            block.style.setProperty('--agent-accent', accent);
-
-            const card = document.createElement('div');
-            card.className = 'tool-result-box';
-
-            const head = document.createElement('div');
-            head.className = 'message-header';
-            head.innerHTML = '<span>✦</span> <span>' + window.electronAPI.escapeHtml(type + ' (' + agent + ')') + '</span>';
-
-            const body = document.createElement('div');
-            body.className = 'message-body';
-
-            let images = [];
-            let rawText = stripRichTags(summary).replace(/\\\[ImageBase64:\\s*(data:image\\/[a-zA-Z0-9+.-]+;base64,[a-zA-Z0-9+/=]+)\\\]/g, (match, b64) => {
-                images.push(b64);
-                return '';
-            }).trim();
-            const nl = String.fromCharCode(10);
-            const lines = rawText.split(nl);
-
-            if (lines.length > 6) {
-                const first3 = lines.slice(0, 3).join(nl);
-                const last3 = lines.slice(-3).join(nl);
-                const collapsedHtml = window.electronAPI.escapeHtml(first3) + nl + nl + '<b><i>${htmlText("mobile_shortened_for_brevity_tap_to_toggle")}</i></b>' + nl + nl + window.electronAPI.escapeHtml(last3);
-                const fullHtml = window.electronAPI.escapeHtml(rawText);
-                let isExpanded = false;
-                body.innerHTML = collapsedHtml;
-                card.style.cursor = 'pointer';
-                card.onclick = function() {
-                    isExpanded = !isExpanded;
-                    body.innerHTML = isExpanded ? fullHtml : collapsedHtml;
-                };
-            } else {
-                body.innerText = rawText;
-            }
-
-            card.appendChild(head);
-
-            images.forEach(b64 => {
-                const img = document.createElement('img');
-                img.src = b64;
-                img.style.maxWidth = '100%';
-                img.style.height = 'auto';
-                img.style.borderRadius = '8px';
-                img.style.marginTop = '6px';
-                img.style.marginBottom = '8px';
-                img.style.display = 'block';
-                card.appendChild(img);
-            });
-
-            card.appendChild(body);
-            block.appendChild(card);
-
-            chatContainer.appendChild(block);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
+            const follow = isChatFollowing();
+            const body = activeAgentMessages.get(agent) || mountAIBox(agent, getAgentColor(agent));
+            renderBubbleContent(body, content || '', true);
+            if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
         }
 
         // Suggestions
         function renderSuggestions(msg) {
             currentSuggestions = msg.matches || [];
             currentPrefix = msg.prefix || "";
-            selectedSuggestionIdx = currentSuggestions.length > 0 ? 0 : -1;
+            selectedSuggestionIdx = -1;
 
             if (currentSuggestions.length === 0) {
                 suggestionsPopup.style.display = 'none';
@@ -4560,9 +4042,9 @@ const COMPLETE_CLIENT_HTML = `
             suggestionsPopup.innerHTML = '';
             currentSuggestions.forEach((item, idx) => {
                 const row = document.createElement('div');
-                row.className = 'suggestion-item ' + (idx === 0 ? 'selected' : '');
+                row.className = 'suggestion-item' + (item.hint ? ' suggestion-hint' : '');
                 row.innerHTML = '<span>' + window.electronAPI.escapeHtml(item.match) + '</span><span style="color:var(--text-dim); font-size:0.75rem;">' + window.electronAPI.escapeHtml(item.desc) + '</span>';
-                row.onclick = () => applySuggestion(item.match);
+                if (!item.hint) row.onclick = () => applySuggestion(item.match);
                 suggestionsPopup.appendChild(row);
             });
             suggestionsPopup.style.display = 'block';
@@ -4574,11 +4056,40 @@ const COMPLETE_CLIENT_HTML = `
             currentSuggestions = [];
             adjustTextareaHeight();
             chatInput.focus();
+            const slash = slashSuggestions(chatInput.value);
+            if (slash) renderSuggestions(slash);
         }
+
+        chatInput.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            if (event.key === 'Escape' && currentSuggestions.length) {
+                renderSuggestions({ matches: [] });
+                return;
+            }
+            if (!currentSuggestions.some(item => !item.hint)) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const direction = event.key === 'ArrowDown' ? 1 : -1;
+                selectedSuggestionIdx = selectedSuggestionIdx < 0 && direction < 0 ? currentSuggestions.length - 1 :
+                    (selectedSuggestionIdx + direction + currentSuggestions.length) % currentSuggestions.length;
+                Array.from(suggestionsPopup.children).forEach((row, index) => {
+                    row.classList.toggle('selected', index === selectedSuggestionIdx);
+                });
+                suggestionsPopup.children[selectedSuggestionIdx]?.scrollIntoView({ block: 'nearest' });
+            } else if (event.key === 'Tab' || (event.key === 'Enter' && selectedSuggestionIdx >= 0)) {
+                event.preventDefault();
+                applySuggestion(currentSuggestions[Math.max(0, selectedSuggestionIdx)].match);
+            }
+        });
 
         chatInput.addEventListener('input', () => {
             adjustTextareaHeight();
-            sendToBridge({ action: "get_suggestions", value: chatInput.value });
+            const slash = slashSuggestions(chatInput.value);
+            if (slash) renderSuggestions(slash);
+            else {
+                renderSuggestions({ matches: [] });
+                sendToBridge({ action: 'get_suggestions', value: chatInput.value });
+            }
         });
 
         chatInput.addEventListener('focus', () => {
@@ -4683,11 +4194,12 @@ const COMPLETE_CLIENT_HTML = `
         function submitPrompt() {
             const text = chatInput.value.trim();
             if (!text && pendingAttachments.length === 0) return;
+            if (runSlashCommand(text)) return;
         
             soundFX.send();
 
             if (pendingAttachments.some(attachment => attachment.data.length > 23 * 1024 * 1024)) {
-                appendLog(${scriptText("mobile_lite_attachment_too_large")}, false);
+                showNotice(${scriptText("mobile_lite_attachment_too_large")}, false);
                 return;
             }
 
@@ -4707,42 +4219,19 @@ const COMPLETE_CLIENT_HTML = `
                 fullText = (fullText ? fullText + ' ' : '') + attachmentTags;
             }
 
-            // 3. Optimistically render user message INSTANTLY on UI using the exact original bubble card format
-            const uName = cachedUserName || "User";
-            const uColor = cachedUserColor || "#dda0dd";
-            appendMessageBlock(uName + ":", fullText, uColor, true);
-
-            // 3.5 Safely append image previews directly to the DOM to bypass Markdown parser crash
-            if (pendingAttachments.length > 0) {
-                const msgBodies = document.querySelectorAll('.message-body');
-                if (msgBodies.length > 0) {
-                    const lastBody = msgBodies[msgBodies.length - 1];
-                    pendingAttachments.forEach(a => {
-                        if (a.data && a.data.startsWith('data:image/')) {
-                            const img = document.createElement('img');
-                            img.src = a.data;
-                            img.style.maxWidth = '100%';
-                            img.style.height = 'auto';
-                            img.style.borderRadius = '8px';
-                            img.style.marginTop = '12px';
-                            img.style.display = 'block';
-                            lastBody.appendChild(img);
-                        }
-                    });
-                    const chatCont = document.getElementById('chat-container');
-                    if (chatCont) chatCont.scrollTop = chatCont.scrollHeight;
+            const body = appendMessageBlock('user', cachedUserName, fullText, cachedUserColor, true);
+            for (const attachment of pendingAttachments) {
+                if (attachment.data?.startsWith('data:image/')) {
+                    const preview = document.createElement('img');
+                    preview.src = attachment.data;
+                    body.appendChild(preview);
                 }
             }
+            chatContainer.scrollTop = chatContainer.scrollHeight;
 
             // Save deduplication token after the bubble is mounted
             lastOptimisticText = fullText.trim();
             lastOptimisticTime = Date.now();
-
-            if (text === "/mcp") {
-                chatInput.value = '';
-                openMcpModal();
-                return;
-            }
 
             // 4. Dispatch input to backend (spinner will be triggered when the server responds)
             sendToBridge({ action: "input", text: fullText });
@@ -4813,50 +4302,26 @@ const COMPLETE_CLIENT_HTML = `
         };
 
         let lastAgentData = null;
+        let requestedAgentName = '';
         let lastAllTools = [];
-        let lastAllAgentNames = [];
-        let lastGlobalSettings = {
-            user_name: "User",
-            user_color: "#dda0dd",
-            search_pacing_delay: 65.0,
-            max_search_results: 10,
-            scraper_max_bytes: 1000000,
-            scraper_timeout: 120.0,
-            scraper_max_tokens: 30000,
-            autoupdate_on_launch: false,
-            max_api_retries: 20,
-            api_retry_delay: 15.0,
-            quota_retry_delay: 120.0,
-            max_research_agents: 4,
-            research_context_tokens: 28000,
-            research_min_length: 5000,
-            max_shrink_attempts: 15,
-            pdf_dpi: 150,
-            pdf_footer_text: "FEDERATE RESEARCH REPORT",
-            research_image_system_enabled: false,
-            research_images_max: 10,
-            research_image_retries: 1,
-            research_images_as_links: false,
-            tool_result_visibility: "private",
-            keep_verbatim_count: 2
-        };
-
         function openGlobalSettings() {
+            globalSave.disabled = true;
             sendToBridge({ action: "get_global_settings" });
-            populateGlobalSettingsModal(lastGlobalSettings);
             document.getElementById('global-settings-modal').style.display = 'flex';
         }
 
         function openAgentConfig(targetName) {
             const agentNameToFetch = targetName || activeAgentName;
+            requestedAgentName = agentNameToFetch;
             sendToBridge({ action: "get_agent_data", name: agentNameToFetch });
             // Pre-populate from cache immediately so the modal never appears blank
             if (lastAgentData && (!targetName || lastAgentData.name === targetName)) {
-                populateAgentModal(lastAgentData, lastAllTools, lastAllAgentNames);
+                populateAgentModal(lastAgentData, lastAllTools);
             } else {
                 const agentObj = cachedAgents.find(a => a.name === agentNameToFetch) || { name: agentNameToFetch };
-                populateAgentModal(agentObj, lastAllTools, lastAllAgentNames);
+                populateAgentModal(agentObj, lastAllTools);
             }
+            for (const id of ['btn-save-agent', 'btn-save-as-new', 'btn-delete-agent']) document.getElementById(id).disabled = true;
             document.getElementById('agent-config-modal').style.display = 'flex';
         }
 
@@ -4885,7 +4350,7 @@ const COMPLETE_CLIENT_HTML = `
 
             if (!visibleTasks || visibleTasks.length === 0) {
                 listEl.innerHTML = '<div style="color: var(--text-dim); font-size: 0.8rem; padding: 6px 0;">' +
-                    (currentlyEditingTaskId ? 'Editing staged task above...' : 'No active scheduled routines.') +
+                    (currentlyEditingTaskId ? ${scriptText('mobile_lite_schedule_editing')} : ${scriptText('mobile_lite_schedule_empty')}) +
                     '</div>';
                 return;
             }
@@ -5050,20 +4515,10 @@ const COMPLETE_CLIENT_HTML = `
             }
         }
 
-        function populateAgentModal(agent, allTools, allAgentNames) {
+        function populateAgentModal(agent, allTools, toolPermissions = {}) {
             if (!agent) return;
             lastAgentData = agent;
-            if (allTools && allTools.length > 0) lastAllTools = allTools;
-            if (allAgentNames && allAgentNames.length > 0) lastAllAgentNames = allAgentNames;
-
-            // Merge all known agent names into cachedAgents
-            if (allAgentNames && allAgentNames.length > 0) {
-                allAgentNames.forEach(name => {
-                    if (!cachedAgents.some(a => a.name.toLowerCase() === name.toLowerCase())) {
-                        cachedAgents.push({ name: name, color: "var(--brand-teal)", model: "" });
-                    }
-                });
-            }
+            if (allTools) lastAllTools = allTools;
 
             const agentColor = agent.color || "#3ddbd9";
             document.getElementById('cfg-agent-name').value = agent.name || "";
@@ -5072,7 +4527,13 @@ const COMPLETE_CLIENT_HTML = `
             document.getElementById('cfg-agent-backstory').value = agent.backstory || "";
             document.getElementById('cfg-agent-model').value = agent.model || "";
             document.getElementById('cfg-agent-reasoning').value = agent.reasoning_effort || "none";
-            document.getElementById('cfg-agent-temp').value = agent.temperature !== undefined ? agent.temperature : 1.0;
+            document.getElementById('cfg-agent-temp').value = agent.temperature ?? 1;
+            document.getElementById('cfg-agent-context').value = agent.max_tokens ?? 256000;
+            document.getElementById('cfg-agent-streaming').value = agent.enable_streaming == null ? '' : String(agent.enable_streaming);
+            document.getElementById('cfg-agent-emotions').checked = agent.enable_emotions ?? true;
+            document.getElementById('cfg-agent-sensitivity').value = agent.emotional_sensitivity || 1;
+            document.getElementById('cfg-agent-resilience').value = agent.mood_resilience || 1;
+            document.getElementById('cfg-agent-expressiveness').value = agent.emotional_expressiveness || 'balanced';
 
             const bUrl = agent.base_url || "https://openrouter.ai/api/v1";
             document.getElementById('cfg-agent-base-url').value = bUrl;
@@ -5090,20 +4551,6 @@ const COMPLETE_CLIENT_HTML = `
 
             document.getElementById('cfg-agent-api-key').value = agent.api_key || "";
             
-            const voiceSelect = document.getElementById('cfg-agent-voice');
-            const targetVoice = agent.tts_voice || "af_sarah";
-            let voiceFound = false;
-            for (let opt of voiceSelect.options) {
-                if (opt.value === targetVoice) { voiceFound = true; break; }
-            }
-            if (!voiceFound && targetVoice) {
-                const opt = document.createElement('option');
-                opt.value = targetVoice;
-                opt.innerText = targetVoice + " (Custom)";
-                voiceSelect.appendChild(opt);
-            }
-            voiceSelect.value = targetVoice;
-
             document.getElementById('cfg-agent-pronouns').value = agent.pronouns || "she/her";
             document.getElementById('cfg-agent-vision').checked = !!agent.is_capable_vision;
             document.getElementById('cfg-agent-disable-all').checked = !!agent.disable_all_tools;
@@ -5115,7 +4562,7 @@ const COMPLETE_CLIENT_HTML = `
 
             const copySelect = document.getElementById('cfg-copy-from-agent');
             copySelect.innerHTML = '<option value="">${htmlText("mobile_manual_entry")}</option>';
-            const namesToUse = (allAgentNames && allAgentNames.length > 0) ? allAgentNames : cachedAgents.map(a => a.name);
+            const namesToUse = cachedAgents.map(agent => agent.name);
             namesToUse.forEach(name => {
                 if (name !== agent.name) {
                     const opt = document.createElement('option');
@@ -5136,23 +4583,21 @@ const COMPLETE_CLIENT_HTML = `
 
             const tbody = document.getElementById('abilities-table-body');
             tbody.innerHTML = '';
-            const enabled = agent.enabled_tools || [];
-            const disabled = agent.disabled_tools || [];
-            const toolsList = (allTools && allTools.length > 0) ? allTools : [
-                "list_files", "search_web", "perform_research", "render_pdf", "manage_agenda",
-                "read_file", "fetch_url", "save_file", "edit_file",
-                "dispatch_coding_subagent", "run_terminal_command", "visual_computer_operation", "send_file_to_telegram"
-            ];
-
-            toolsList.forEach(t => {
-                const row = document.createElement('tr');
-                const isEn = enabled.includes(t);
-                const isDis = disabled.includes(t);
-                const escapedTool = window.electronAPI.escapeHtml(t);
-                row.innerHTML = '<td>' + escapedTool + '</td>' +
-                    '<td><input type="checkbox" class="tool-enable-cb" data-tool="' + escapedTool + '" ' + (isEn ? 'checked' : '') + '></td>' +
-                    '<td><input type="checkbox" class="tool-disable-cb" data-tool="' + escapedTool + '" ' + (isDis ? 'checked' : '') + '></td>';
-                tbody.appendChild(row);
+            lastAllTools.forEach(tool => {
+                const row = tbody.insertRow();
+                row.insertCell().textContent = tool;
+                const permission = document.createElement('select');
+                permission.className = 'form-control tool-permission';
+                permission.dataset.tool = tool;
+                permission.setAttribute('aria-label', tool);
+                for (const [value, label] of [
+                    ['default', ${scriptText('mobile_lite_tool_default')}],
+                    ['safe', ${scriptText('mobile_lite_tool_safe')}],
+                    ['disabled', ${scriptText('mobile_lite_tool_disabled')}],
+                ]) permission.add(new Option(label, value));
+                permission.value = toolPermissions[tool] || 'default';
+                permission.dataset.original = permission.value;
+                row.insertCell().appendChild(permission);
             });
         }
 
@@ -5172,10 +4617,12 @@ const COMPLETE_CLIENT_HTML = `
                 return;
             }
 
-            const enabled = [];
-            document.querySelectorAll('.tool-enable-cb:checked').forEach(cb => enabled.push(cb.dataset.tool));
-            const disabled = [];
-            document.querySelectorAll('.tool-disable-cb:checked').forEach(cb => disabled.push(cb.dataset.tool));
+            if (Array.from(document.querySelectorAll('#agent-config-modal input[type="number"]')).some(input => !input.reportValidity())) return;
+
+            const permissions = {};
+            document.querySelectorAll('.tool-permission').forEach(field => {
+                if (isNew || field.value !== field.dataset.original) permissions[field.dataset.tool] = field.value;
+            });
 
             const saveBtn = document.getElementById('btn-save-agent');
             const saveNewBtn = document.getElementById('btn-save-as-new');
@@ -5183,16 +4630,22 @@ const COMPLETE_CLIENT_HTML = `
             if (saveNewBtn) { saveNewBtn.disabled = true; }
             if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-yellow);">${htmlText("mobile_saving_agent_settings")}</span>';
 
+            const streaming = document.getElementById('cfg-agent-streaming').value;
             const fields = {
                 name: name,
+                enable_streaming: streaming ? streaming === 'true' : null,
                 color: document.getElementById('cfg-agent-color').value.trim(),
                 backstory: document.getElementById('cfg-agent-backstory').value.trim(),
                 model: document.getElementById('cfg-agent-model').value.trim(),
                 reasoning_effort: document.getElementById('cfg-agent-reasoning').value,
-                temperature: parseFloat(document.getElementById('cfg-agent-temp').value) || 1.0,
+                temperature: document.getElementById('cfg-agent-temp').valueAsNumber,
+                max_tokens: document.getElementById('cfg-agent-context').valueAsNumber,
+                enable_emotions: document.getElementById('cfg-agent-emotions').checked,
+                emotional_sensitivity: document.getElementById('cfg-agent-sensitivity').valueAsNumber,
+                mood_resilience: document.getElementById('cfg-agent-resilience').valueAsNumber,
+                emotional_expressiveness: document.getElementById('cfg-agent-expressiveness').value,
                 base_url: document.getElementById('cfg-agent-base-url').value.trim(),
                 api_key: document.getElementById('cfg-agent-api-key').value.trim(),
-                tts_voice: document.getElementById('cfg-agent-voice').value,
                 pronouns: document.getElementById('cfg-agent-pronouns').value,
                 is_capable_vision: document.getElementById('cfg-agent-vision').checked,
                 disable_all_tools: document.getElementById('cfg-agent-disable-all').checked,
@@ -5200,8 +4653,7 @@ const COMPLETE_CLIENT_HTML = `
                 backup_model: document.getElementById('cfg-agent-backup-model').value.trim(),
                 backup_base_url: document.getElementById('cfg-agent-backup-base').value.trim(),
                 backup_api_key: document.getElementById('cfg-agent-backup-key').value.trim(),
-                enabled_tools: enabled,
-                disabled_tools: disabled
+                tool_permissions: permissions
             };
 
             sendToBridge({
@@ -5212,74 +4664,49 @@ const COMPLETE_CLIENT_HTML = `
             });
         }
 
-        function populateGlobalSettingsModal(data) {
-            if (!data) return;
-            lastGlobalSettings = Object.assign({}, lastGlobalSettings, data);
-            
-            const setVal = (id, val) => {
-                const el = document.getElementById(id);
-                if (el && val !== undefined && val !== null) el.value = val;
-            };
-            const setChecked = (id, val) => {
-                const el = document.getElementById(id);
-                if (el) el.checked = !!val;
-            };
+        const globalSettingFields = {
+            user_name: 'cfg-user-name',
+            user_color: 'cfg-user-color',
+            chat_alignment: 'cfg-chat-alignment',
+            chat_width_percent: 'cfg-chat-width',
+            search_provider: 'cfg-search-provider',
+            searxng_url: 'cfg-searxng-url',
+            search_pacing_delay: 'cfg-search-delay',
+            max_search_results: 'cfg-max-search-results',
+            scraper_max_bytes: 'cfg-scraper-max-bytes',
+            scraper_timeout: 'cfg-scraper-timeout',
+            scraper_max_tokens: 'cfg-scraper-max-tokens',
+            max_api_retries: 'cfg-max-api-retries',
+            api_retry_delay: 'cfg-api-retry-delay',
+            quota_retry_delay: 'cfg-quota-retry-delay',
+            stream_retry_delay: 'cfg-stream-retry-delay',
+            tool_result_visibility: 'cfg-tool-vis',
+            keep_verbatim_count: 'cfg-keep-verbatim-count',
+        };
+        const globalSave = document.getElementById('btn-save-global');
 
-            const userCol = data.user_color || "#dda0dd";
-            setVal('cfg-user-name', data.user_name || "User");
-            setVal('cfg-user-color', userCol);
-            syncColorPicker('cfg-user-color-picker', 'cfg-user-color', userCol);
-            setVal('cfg-search-delay', data.search_pacing_delay !== undefined ? data.search_pacing_delay : 65.0);
-            setVal('cfg-max-search-results', data.max_search_results || 10);
-            setVal('cfg-scraper-max-bytes', data.scraper_max_bytes || 1000000);
-            setVal('cfg-scraper-timeout', data.scraper_timeout || 120.0);
-            setVal('cfg-scraper-max-tokens', data.scraper_max_tokens || 30000);
-            setChecked('cfg-autoupdate-on-launch', data.autoupdate_on_launch);
-            setVal('cfg-max-api-retries', data.max_api_retries || 20);
-            setVal('cfg-api-retry-delay', data.api_retry_delay || 15.0);
-            setVal('cfg-quota-retry-delay', data.quota_retry_delay || 120.0);
-            setVal('cfg-max-research-agents', data.max_research_agents || 4);
-            setVal('cfg-research-context-tokens', data.research_context_tokens || 28000);
-            setVal('cfg-research-min-length', data.research_min_length || 5000);
-            setVal('cfg-max-shrink-attempts', data.max_shrink_attempts || 15);
-            setVal('cfg-pdf-dpi', data.pdf_dpi || 150);
-            setVal('cfg-pdf-footer-text', data.pdf_footer_text || "FEDERATE RESEARCH REPORT");
-            setChecked('cfg-research-image-enabled', data.research_image_system_enabled);
-            setVal('cfg-research-images-max', data.research_images_max || 10);
-            setVal('cfg-research-image-retries', data.research_image_retries || 1);
-            setChecked('cfg-research-images-links', !data.research_images_as_links);
-            setVal('cfg-tool-vis', data.tool_result_visibility || "private");
-            setVal('cfg-keep-verbatim-count', data.keep_verbatim_count !== undefined ? data.keep_verbatim_count : 2);
+        function populateGlobalSettingsModal(data) {
+            applyUserProfile(data);
+            chatContainer.dataset.alignment = data.chat_alignment || 'user_right';
+            const width = Number(data.chat_width_percent);
+            chatContainer.style.setProperty('--message-width', (width >= 40 && width <= 100 ? width : 80) + '%');
+            for (const [key, id] of Object.entries(globalSettingFields)) {
+                document.getElementById(id).value = data[key] ?? '';
+            }
+            syncColorPicker('cfg-user-color-picker', 'cfg-user-color', data.user_color);
+            globalSave.disabled = false;
         }
 
-        document.getElementById('btn-save-global').onclick = () => {
-            const settings = {
-                user_name: document.getElementById('cfg-user-name').value.trim(),
-                user_color: document.getElementById('cfg-user-color').value.trim(),
-                search_pacing_delay: parseFloat(document.getElementById('cfg-search-delay').value) || 65.0,
-                max_search_results: parseInt(document.getElementById('cfg-max-search-results').value) || 10,
-                scraper_max_bytes: parseInt(document.getElementById('cfg-scraper-max-bytes').value) || 1000000,
-                scraper_timeout: parseFloat(document.getElementById('cfg-scraper-timeout').value) || 120.0,
-                scraper_max_tokens: parseInt(document.getElementById('cfg-scraper-max-tokens').value) || 30000,
-                autoupdate_on_launch: document.getElementById('cfg-autoupdate-on-launch').checked,
-                max_api_retries: parseInt(document.getElementById('cfg-max-api-retries').value) || 20,
-                api_retry_delay: parseFloat(document.getElementById('cfg-api-retry-delay').value) || 15.0,
-                quota_retry_delay: parseFloat(document.getElementById('cfg-quota-retry-delay').value) || 120.0,
-                max_research_agents: parseInt(document.getElementById('cfg-max-research-agents').value) || 4,
-                research_context_tokens: parseInt(document.getElementById('cfg-research-context-tokens').value) || 28000,
-                research_min_length: parseInt(document.getElementById('cfg-research-min-length').value) || 5000,
-                max_shrink_attempts: parseInt(document.getElementById('cfg-max-shrink-attempts').value) || 15,
-                pdf_dpi: parseInt(document.getElementById('cfg-pdf-dpi').value) || 150,
-                pdf_footer_text: document.getElementById('cfg-pdf-footer-text').value.trim(),
-                research_image_system_enabled: document.getElementById('cfg-research-image-enabled').checked,
-                research_images_max: parseInt(document.getElementById('cfg-research-images-max').value) || 10,
-                research_image_retries: parseInt(document.getElementById('cfg-research-image-retries').value) || 1,
-                research_images_as_links: !document.getElementById('cfg-research-images-links').checked,
-                tool_result_visibility: document.getElementById('cfg-tool-vis').value,
-                keep_verbatim_count: parseInt(document.getElementById('cfg-keep-verbatim-count').value) || 2
-            };
-            sendToBridge({ action: "save_global_settings", settings });
-            closeModals();
+        globalSave.onclick = () => {
+            const settings = {};
+            for (const [key, id] of Object.entries(globalSettingFields)) {
+                const input = document.getElementById(id);
+                if (!input.reportValidity()) return;
+                if (input.type === 'number' && !Number.isFinite(input.valueAsNumber)) continue;
+                settings[key] = input.type === 'number' ? input.valueAsNumber : input.value.trim();
+            }
+            globalSave.disabled = true;
+            sendToBridge({ action: 'save_global_settings', settings });
         };
 
         const interactionQueue = [];
@@ -5304,22 +4731,21 @@ const COMPLETE_CLIENT_HTML = `
             const inputBox = document.getElementById('clarify-input-box');
             const options = document.getElementById('clarify-options-container');
             const approve = document.getElementById('btn-approve');
-            const terminal = msg.session_id !== undefined;
             const clarification = msg.tool_name === 'get_user_clarification';
 
             input.value = '';
-            input.type = terminal && msg.secret ? 'password' : 'text';
-            inputBox.style.display = terminal || clarification ? 'block' : 'none';
+            inputBox.style.display = clarification ? 'block' : 'none';
             details.style.display = clarification ? 'none' : 'block';
-            details.innerText = terminal ? msg.prompt : JSON.stringify(msg.arguments, null, 2);
+            details.replaceChildren();
+            if (!clarification && !renderEditPreview(details, msg.tool_name, msg.arguments, msg.before, true)) {
+                const args = msg.arguments || {};
+                const pertinent = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'input'));
+                activityText(details, JSON.stringify(pertinent, null, 2), 'pre');
+            }
             options.replaceChildren();
             options.style.display = clarification && msg.arguments?.options?.length ? 'flex' : 'none';
 
-            if (terminal) {
-                title.innerText = formatMobileText(${scriptText("mobile_lite_terminal_input")}, { agent: msg.agent_name });
-                description.innerText = msg.command;
-                approve.innerText = ${scriptText("mobile_lite_submit_terminal")};
-            } else if (clarification) {
+            if (clarification) {
                 title.innerText = formatMobileText(${scriptText("mobile_clarification_required_agent")}, { agent: msg.agent_name });
                 description.innerText = formatMobileText(${scriptText("mobile_select_an_option_or_provide_a_custom_response")}, { agent: msg.agent_name });
                 approve.innerText = ${scriptText("mobile_submit_response")};
@@ -5335,7 +4761,7 @@ const COMPLETE_CLIENT_HTML = `
                 description.innerText = ${scriptText("mobile_the_agent_has_requested_execution_of_the_following")};
                 approve.innerText = ${scriptText("mobile_approve")};
             }
-            if (terminal || clarification) input.focus();
+            if (clarification) input.focus();
         }
 
         function cancelInteraction(callId) {
@@ -5352,8 +4778,8 @@ const COMPLETE_CLIENT_HTML = `
             const msg = activeInteraction;
             sendToBridge({
                 action: 'tool_response', call_id: msg.call_id, approved, response,
-                operation: msg.session_id !== undefined ? 'input' : undefined,
             });
+            toolDecision(msg, approved);
             cancelInteraction(msg.call_id);
         }
 
@@ -5449,7 +4875,7 @@ const COMPLETE_CLIENT_HTML = `
             const allMarks = document.querySelectorAll('mark.fr-highlight');
             const replaceText = document.getElementById('fr-replace-input').value;
             if (activeMatchIdx >= 0 && activeMatchIdx < allMarks.length) {
-                allMarks[activeMatchIdx].outerHTML = replaceText;
+                allMarks[activeMatchIdx].replaceWith(document.createTextNode(replaceText));
                 performSearch(0);
             }
         };
@@ -5463,12 +4889,28 @@ const COMPLETE_CLIENT_HTML = `
             });
             document.getElementById('fr-status-msg').innerText = formatMobileText(${scriptText("mobile_replaced_count_occurrences")}, { count });
         };
+        ${terminalView()}
+        ${chatActivity()}
+        ${innerLifeView()}
+        ${liteCommands()}
     </script>
 </body>
 </html>
 `;
 
 export default function App() {
+  const { width, height } = useWindowDimensions();
+  const [navigationInset, setNavigationInset] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !TermuxNative?.getNavigationBarInset) return;
+    let active = true;
+    TermuxNative.getNavigationBarInset().then(inset => {
+      if (active) setNavigationInset(inset);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [width, height]);
+  const [clientHTML, setClientHTML] = useState(createClientHTML);
+  const refreshChatForLocale = useRef(false);
   const webViewRef = useRef(null);
   const scrollViewRef = useRef(null);
   const termuxScrollRef = useRef(null);
@@ -5479,7 +4921,6 @@ export default function App() {
   const [initStatus, setInitStatus] = useState(uiText("mobile_initializing_termux_engine"));
   const [termuxLogs, setTermuxLogs] = useState([]);
   const [showTermuxModal, setShowTermuxModal] = useState(false);
-  const [termuxInput, setTermuxInput] = useState('');
   const [fatalError, setFatalError] = useState(null);
   const [isLocked, setIsLocked] = useState(true);
   const [authError, setAuthError] = useState('');
@@ -5514,6 +4955,8 @@ export default function App() {
 
   const relayToWeb = useCallback((message) => {
     if (!webViewReady.current) {
+      // A fresh terminal view reattaches through the bridge's bounded scrollback.
+      if (message.type === 'terminal_output') return;
       webQueue.current.push(message);
       return;
     }
@@ -5566,8 +5009,8 @@ export default function App() {
     Notifications.requestPermissionsAsync().catch(() => {});
 
     const logSub = termuxEmitter?.addListener('onTermuxLog', (event) => {
-      const message = event?.message || '';
-      addTermuxLog(message, message.includes('[STDERR]') ? 'error' : 'info');
+      const message = event.key ? uiText(event.key, event.values) : event.message || '';
+      addTermuxLog(message, event.level || 'info');
     });
     const messageSub = termuxEmitter?.addListener('onLiteMessage', ({ raw }) => {
       try {
@@ -5610,6 +5053,12 @@ export default function App() {
             setIsLocked(true);
             setAuthError(bridgeError(message.code));
             return;
+          }
+          if (message.ok && ['get_global_settings', 'set_ui_language'].includes(message.action) &&
+              setUILanguage(message.data?.ui_language)) {
+            refreshChatForLocale.current = true;
+            webViewReady.current = false;
+            setClientHTML(createClientHTML());
           }
           if (message.action === 'prepare_share' && message.ok) {
             Sharing.shareAsync(`file://${message.path}`, {
@@ -5764,7 +5213,7 @@ export default function App() {
           }
         } catch (authErr) {
           console.error('[Full-Auto Auth Error]', authErr);
-          addTermuxLog(`[AUTH Error] ${authErr.message}`, 'error');
+          addTermuxLog(uiText('mobile_lite_auth_detail', { detail: authErr.message }), 'error');
         }
         return;
       }
@@ -5774,6 +5223,11 @@ export default function App() {
         return;
       }
       
+      if (parsed.type === '_engine_log') {
+        if (typeof parsed.text === 'string') addTermuxLog(parsed.text.slice(0, 4000));
+        return;
+      }
+
       if (parsed.type === '_open_termux_console') {
           setShowTermuxModal(true);
           return;
@@ -5813,7 +5267,7 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={[styles.container, { paddingBottom: navigationInset }]}>
       <StatusBar barStyle="light-content" backgroundColor="#060709" />
 
       
@@ -5841,7 +5295,7 @@ export default function App() {
       <View style={styles.flexContainer}>
         <WebView
           ref={webViewRef}
-          source={{ html: COMPLETE_CLIENT_HTML, baseUrl: 'https://federaide-mobile.invalid/' }}
+          source={{ html: clientHTML, baseUrl: 'https://federaide-mobile.invalid/' }}
           originWhitelist={['*']}
           onMessage={handleWebViewMessage}
           onLoadStart={() => { webViewReady.current = false; }}
@@ -5849,7 +5303,10 @@ export default function App() {
             webViewReady.current = true;
             const queued = webQueue.current.splice(0);
             queued.forEach(relayToWeb);
-            if (passwordRef.current && queued.length === 0) {
+            if (passwordRef.current && refreshChatForLocale.current) {
+              refreshChatForLocale.current = false;
+              sendRequest({ action: 'get_current_chat' }).catch(() => {});
+            } else if (passwordRef.current && queued.length === 0) {
               sendRequest({ action: 'get_status' }).catch(() => {});
             }
           }}
@@ -5964,29 +5421,6 @@ export default function App() {
                 })
               )}
             </ScrollView>
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12, backgroundColor: '#060709', borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 10 }}>
-              <Text style={{ color: '#3ddbd9', fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 14 }}>$</Text>
-              <TextInput
-                style={{ flex: 1, color: '#f0f2f5', paddingVertical: 8, paddingHorizontal: 8, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 13 }}
-                placeholder={uiText("mobile_enter_command")}
-                placeholderTextColor="#7e8494"
-                value={termuxInput}
-                onChangeText={setTermuxInput}
-                onSubmitEditing={() => {
-                  const val = termuxInput.trim();
-                  if (val && passwordRef.current) {
-                    TermuxNative.executeCommand('bash', ['-c', val], '').catch(() => {
-                      addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
-                    });
-                  }
-                  setTermuxInput('');
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-                blurOnSubmit={false}
-              />
-            </View>
 
             <View style={styles.modalBtnRow}>
               <TouchableOpacity

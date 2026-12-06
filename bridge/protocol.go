@@ -16,6 +16,7 @@ import (
 
 	"github.com/rock-lab/fedlite"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/react"
 )
@@ -28,6 +29,7 @@ type request struct {
 	ID         string              `json:"id"`
 	Action     string              `json:"action"`
 	Text       string              `json:"text"`
+	Args       []string            `json:"args"`
 	Name       string              `json:"name"`
 	Path       string              `json:"path"`
 	Mode       react.OperatingMode `json:"mode"`
@@ -45,6 +47,9 @@ type request struct {
 	Config     string              `json:"config"`
 	Settings   json.RawMessage     `json:"settings"`
 	Value      string              `json:"value"`
+	SessionID  string              `json:"session_id"`
+	Cols       int                 `json:"cols"`
+	Rows       int                 `json:"rows"`
 	Purge      bool                `json:"purge"`
 }
 
@@ -69,6 +74,7 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 	backend := bridge{ctx: ctx, hooks: hooks}
 	defer func() {
 		cancel()
+		stopTerminal(backend.terminal)
 		if backend.engine != nil {
 			_ = backend.engine.Close()
 			_ = backend.lock.Close()
@@ -123,12 +129,16 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 }
 
 type bridge struct {
-	ctx          context.Context
-	engine       *orchestrator.Orchestrator
-	hooks        *bridgeHooks
-	lock         *os.File
-	passwordHash [sha256.Size]byte
-	oauthPending atomic.Bool
+	ctx              context.Context
+	engine           *orchestrator.Orchestrator
+	hooks            *bridgeHooks
+	lock             *os.File
+	passwordHash     [sha256.Size]byte
+	oauthPending     atomic.Bool
+	terminal         *mobileTerminal
+	terminalSequence uint64
+	compressPending  atomic.Bool
+	compressCancel   context.CancelFunc
 }
 
 func (b *bridge) initializeMCP() {
@@ -159,6 +169,7 @@ func (b *bridge) status() event {
 		"team": engine.Paths.TeamDir(), "locked": engine.Keystore.NeedsUnlock(),
 		"needs_onboarding": len(agents) == 0, "is_nomem": engine.Sessions.IsNoMemory(),
 		"running": running, "queued": queued, "paused": paused, "busy": busy,
+		"session_id": engine.Sessions.CurrentSessionID(),
 	}
 }
 
@@ -168,9 +179,14 @@ func (b *bridge) handle(req request) event {
 	}
 	engine := b.engine
 	switch req.Action {
-	case "get_status", "ui_ready", "keyring_unlock", "keyring_initialize":
+	case "get_status", "get_turn_status", "ui_ready", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
+	case "terminal_open", "terminal_write", "terminal_resize", "terminal_close":
+		return b.handleTerminal(req)
 	case "abort":
+		if b.compressCancel != nil {
+			b.compressCancel()
+		}
 		engine.Abort()
 		return event{"ok": true, "status": b.status()}
 	case "tool_response":
@@ -178,6 +194,14 @@ func (b *bridge) handle(req request) event {
 			return failure("unknown_interaction", nil)
 		}
 		return event{"ok": true}
+	}
+
+	if b.compressPending.Load() {
+		switch req.Action {
+		case "input", "clear_all", "load_session", "switch_team", "set_directory",
+			"consolidate", "save_agent_data", "patch_agent_settings", "delete_agent":
+			return failure("engine_busy", nil)
+		}
 	}
 
 	switch req.Action {
@@ -209,12 +233,23 @@ func (b *bridge) handle(req request) event {
 		if !ok {
 			return failure("unknown_agent", nil)
 		}
-		names := []string{"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "run_terminal_command", "resume_terminal_command"}
+		names := []string{"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command"}
 		for _, tool := range engine.MCP.AllTools() {
 			names = append(names, tool.Name)
 		}
-		return event{"ok": true, "agent": agent, "tools": names}
-	case "save_agent_data":
+		permissions := make(map[string]string, len(names))
+		for _, name := range names {
+			switch agent.ConfiguredToolPermission(name) {
+			case config.ToolDisabled:
+				permissions[name] = "disabled"
+			case config.ToolSafe:
+				permissions[name] = "safe"
+			default:
+				permissions[name] = "default"
+			}
+		}
+		return event{"ok": true, "agent": agent, "tools": names, "tool_permissions": permissions}
+	case "save_agent_data", "patch_agent_settings":
 		return b.saveAgent(req)
 	case "delete_agent":
 		if engine.IsBusy() {
@@ -237,7 +272,7 @@ func (b *bridge) handle(req request) event {
 		if !b.oauthPending.CompareAndSwap(false, true) {
 			return failure("oauth_in_progress", nil)
 		}
-		go b.runOAuth()
+		go b.runOAuth(req.Operation == "chat")
 	case "get_sessions":
 		return event{"ok": true, "sessions": b.sessions()}
 	case "load_session":
@@ -260,10 +295,73 @@ func (b *bridge) handle(req request) event {
 				if err := engine.SwitchTeam(req.Path, ""); err != nil {
 					return failure("switch_team_failed", err)
 				}
-				return event{"ok": true, "status": b.status()}
+				return event{"ok": true, "status": b.status(), "cleared": true}
 			}
 		}
 		return failure("switch_team_failed", nil)
+	case "get_inner_life":
+		return b.innerLife(req)
+	case "get_worker_report":
+		return b.workerReport(req)
+	case "get_skills":
+		return event{"ok": true, "content": memory.ListSkills(engine.Paths, engine.ActiveAgent().Name)}
+	case "get_memory":
+		return event{"ok": true, "content": memory.FormatPromptSections(engine.Paths, engine.ActiveAgent().Name, engine.Sessions.IsNoMemory())}
+	case "compress":
+		if engine.IsBusy() || !b.compressPending.CompareAndSwap(false, true) {
+			return failure("engine_busy", nil)
+		}
+		ctx, cancel := context.WithCancel(b.ctx)
+		b.compressCancel = cancel
+		go func() {
+			defer b.compressPending.Store(false)
+			defer cancel()
+			if ctx.Err() != nil {
+				return
+			}
+			if err := engine.CompressActiveAgent(ctx); err != nil && ctx.Err() == nil {
+				b.hooks.emit(event{"type": "error", "code": "compress_failed", "detail": err.Error()})
+			}
+		}()
+		return event{"ok": true}
+	case "list_mcp_tools", "reload_mcp":
+		var loaded []string
+		if req.Action == "reload_mcp" {
+			result := b.mcpConfiguration(request{Action: "query_mcp_tools"})
+			if result["ok"] != true {
+				return result
+			}
+			loaded = result["tools"].([]string)
+		} else {
+			for _, tool := range engine.MCP.AllTools() {
+				loaded = append(loaded, tool.Name)
+			}
+		}
+		sort.Strings(loaded)
+		return event{"ok": true, "content": strings.Join(loaded, "\n")}
+	case "consolidate":
+		if err := engine.ConsolidateMemories(); err != nil {
+			return failure("consolidate_failed", err)
+		}
+	case "get_current_chat":
+		return b.currentChat()
+	case "set_ui_language":
+		if engine.IsBusy() {
+			return failure("engine_busy", nil)
+		}
+		settings := config.LoadGlobalSettings()
+		switch req.Value {
+		case "en", "bn", "hi":
+			settings.UILanguage = req.Value
+		case "system":
+			settings.UILanguage = ""
+		default:
+			return failure("invalid_ui_language", nil)
+		}
+		if err := config.SaveGlobalSettings(settings); err != nil {
+			return failure("save_settings_failed", err)
+		}
+		return event{"ok": true, "data": settings}
 	case "get_global_settings":
 		return event{"ok": true, "data": config.LoadGlobalSettings()}
 	case "save_global_settings":
@@ -274,6 +372,9 @@ func (b *bridge) handle(req request) event {
 		if err := config.SaveGlobalSettings(settings); err != nil {
 			return failure("save_settings_failed", err)
 		}
+		return event{"ok": true, "data": settings}
+	case "get_mcp_commands", "mcp_command":
+		return b.mcpCommands(req)
 	case "get_mcp_config", "save_mcp_config", "query_mcp_tools":
 		return b.mcpConfiguration(req)
 	case "list_workspace", "delete_workspace_item", "prepare_share", "save_attachment", "import_shared_file", "clear_workspace_cache":

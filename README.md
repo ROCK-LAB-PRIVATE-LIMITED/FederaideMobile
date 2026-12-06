@@ -42,6 +42,25 @@ The emulator and phone keep separate installations. The local Android build
 directory contains the most recently selected architecture. Build the ARM64
 release separately when you need its APK.
 
+## Mobile Fedlite interface
+
+- Tap the terminal icon for an expanded Termux Bash shell. Show the same shell
+  inline to return to chat. Shell state stays live while the Android bridge runs.
+- Type `/` to browse commands and complete their arguments. Address named agents with
+  `@Agent` or `@@Agent` for sequential or parallel work. Agent activity and
+  subagent reports appear alongside the conversation.
+- Tool cards show status, expandable output, edit previews, and file diffs
+  observed during terminal work. Collapsed terminal output shows its latest line.
+  Terminal diffs cover bounded text snapshots
+  inside the workspace. Built-in edit previews replay with saved chats.
+- The read-only Inner Life inspector uses Fedlite's effective values, groups dormant
+  emotions, and shows drives, relationships, desires, and sentiments.
+- Android UI copy lives in `assets/ui_text_mobile.csv`. Mobile selects a catalog
+  language from the device locale and falls back to English for missing entries.
+  Use `/settings language` to pick a language or `/settings language hi` to switch
+  directly. The preference is saved in Fedlite settings.
+  Tool responses, shell output, and user-defined labels render as data.
+
 ## Bridge authentication
 
 The bridge exchanges newline-delimited JSON over private stdin and stdout

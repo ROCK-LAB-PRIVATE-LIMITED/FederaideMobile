@@ -75,6 +75,7 @@ func (b *bridge) authenticate(req request) event {
 		return failure("authentication_failed", nil)
 	}
 	b.engine = engine
+	b.hooks.paths.Store(engine.Paths)
 	b.passwordHash = sha256.Sum256([]byte(req.Password))
 	b.lock = lock
 	b.initializeMCP()

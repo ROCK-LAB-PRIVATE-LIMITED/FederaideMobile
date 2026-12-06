@@ -8,11 +8,18 @@ source "$root/scripts/android-env.sh"
 target=emulator
 apk=""
 live=false
+fresh=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --emulator) target=emulator; shift ;;
         --device) target=device; shift ;;
         --live) live=true; shift ;;
+        --fresh) fresh=true; shift ;;
+        --help|-h)
+            echo "Usage: $0 [--emulator | --device] [--apk path | --live] [--fresh]"
+            echo "--fresh rebuilds from scratch unless --apk is supplied, then uninstalls the app and erases its data before installing."
+            exit 0
+            ;;
         --apk)
             if [[ $# -lt 2 ]]; then
                 echo "--apk requires a path." >&2
@@ -21,12 +28,16 @@ while [[ $# -gt 0 ]]; do
             apk=$2
             shift 2
             ;;
-        *) echo "Usage: $0 [--emulator | --device] [--apk path | --live]" >&2; exit 2 ;;
+        *) echo "Unknown option $1. Run $0 --help for usage." >&2; exit 2 ;;
     esac
 done
 
 if [[ "$live" == true && ( "$target" != emulator || -n "$apk" ) ]]; then
     echo "--live requires the emulator and builds the project from source." >&2
+    exit 2
+fi
+if [[ "$live" == true && "$fresh" == true ]]; then
+    echo "--fresh requires a release APK. Run without --live." >&2
     exit 2
 fi
 if [[ -n "$apk" && ! -f "$apk" ]]; then
@@ -116,23 +127,38 @@ if [[ -n "$apk" && "$apk" != /* ]]; then
     apk="$PWD/$apk"
 fi
 cd "$root"
+echo "Mobile project: $root"
+build_mobile() {
+    local log="$root/.expo/android-build.log"
+    mkdir -p "$(dirname "$log")"
+    echo "Build log: $log"
+    if ! bash "$root/buildgradle.sh" "$@" 2>&1 | tee "$log"; then
+        echo "Mobile build failed before installation. See $log." >&2
+        return 1
+    fi
+}
+
 if [[ "$live" == true ]]; then
     avd_name=$(adb emu avd name | awk 'NR == 1 { sub(/\r$/, ""); print }')
     if [[ -z "$avd_name" || "$avd_name" == KO* || "$avd_name" == *"Connection refused"* ]]; then
         echo "Could not read the AVD name for $ANDROID_SERIAL." >&2
         exit 1
     fi
-    bash "$root/buildgradle.sh" --prepare-only
+    build_mobile --prepare-only
     echo "Starting Expo Fast Refresh on $ANDROID_SERIAL"
     exec "$root/node_modules/.bin/expo" run:android --device "$avd_name"
 fi
 if [[ -z "$apk" ]]; then
-    bash "$root/buildgradle.sh" --build-only --incremental
+    build_args=(--build-only)
+    if [[ "$fresh" == false ]]; then
+        build_args+=(--incremental)
+    fi
+    build_mobile "${build_args[@]}"
     apk="$root/android/app/build/outputs/apk/release/app-release.apk"
 else
     bash "$root/scripts/verify-apk.sh" "$apk" "$FEDERAIDE_ANDROID_ABI"
 fi
 
-echo "Installing and launching FEDERaiDE on $ANDROID_SERIAL"
-android_launch "$apk"
+echo "Installing $apk on $ANDROID_SERIAL"
+android_launch "$apk" "$fresh"
 echo "FEDERaiDE launched on $ANDROID_SERIAL."

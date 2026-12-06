@@ -59,11 +59,39 @@ android_env() {
 }
 
 android_launch() {
-    local apk=$1
-    adb install -r "$apk"
-    local result
+    local apk=$1 fresh=${2:-false} package=in.rocklab.federaide
+    local installed result expected actual paths base_apk
+    if command -v sha256sum >/dev/null; then
+        expected=$(sha256sum < "$apk")
+    else
+        expected=$(shasum -a 256 < "$apk")
+    fi
+    expected=${expected%%[[:space:]]*}
+    if [[ "$fresh" == true ]]; then
+        installed=$(adb shell pm list packages "$package" | tr -d '\r') || return
+        if grep -Fxq "package:$package" <<<"$installed"; then
+            echo "Uninstalling FEDERaiDE and clearing its app data on $ANDROID_SERIAL."
+            adb uninstall "$package" || return
+        fi
+        adb install "$apk" || return
+    else
+        adb install -r "$apk" || return
+    fi
+    base_apk=""
+    if paths=$(adb shell pm path "$package" | tr -d '\r'); then
+        base_apk=$(awk '/^package:.*\/base\.apk$/ {sub(/^package:/, ""); print; exit}' <<<"$paths")
+    fi
+    if [[ -n "$base_apk" ]] && actual=$(adb shell sha256sum "$base_apk" 2>/dev/null | tr -d '\r'); then
+        if [[ "${actual%%[[:space:]]*}" != "$expected" ]]; then
+            echo "Installed APK differs from $apk on $ANDROID_SERIAL." >&2
+            return 1
+        fi
+        echo "Verified installed APK SHA-256 $expected"
+    else
+        echo "ADB installed the APK. Its installed SHA-256 was unavailable on $ANDROID_SERIAL." >&2
+    fi
     result=$(adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
-        -p in.rocklab.federaide)
+        -p "$package") || return
     printf '%s\n' "$result"
     grep -q '^Status: ok' <<<"$result"
 }

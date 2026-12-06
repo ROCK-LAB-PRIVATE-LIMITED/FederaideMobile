@@ -7,13 +7,13 @@ if [[ ! "$pin" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Expected a full upstream commit SHA in bridge/federaide-lite.commit." >&2
     exit 1
 fi
-output="$1"
 case "${FEDERAIDE_ANDROID_ABI:-arm64-v8a}" in
     arm64-v8a) go_arch=arm64; ndk_target=aarch64-linux-android21 ;;
     x86_64) go_arch=amd64; ndk_target=x86_64-linux-android21 ;;
     *) echo "Unsupported FEDERAIDE_ANDROID_ABI: $FEDERAIDE_ANDROID_ABI" >&2; exit 2 ;;
 esac
-ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/ndk/27.3.13750724}}"
+ndk_version=27.3.13750724
+ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/ndk/$ndk_version}}"
 compiler="${ANDROID_CC:-}"
 if [[ -z "$compiler" ]]; then
     case "$(uname -s)" in
@@ -25,8 +25,13 @@ if [[ -z "$compiler" ]]; then
 fi
 if [[ ! -x "$compiler" ]]; then
     echo "Android NDK compiler not found at $compiler." >&2
+    echo "Install the pinned NDK with sdkmanager \"ndk;$ndk_version\" or set ANDROID_NDK_HOME to an installed NDK." >&2
     exit 1
 fi
+if [[ "${1:-}" == --check-toolchain ]]; then
+    exit 0
+fi
+output="$1"
 
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
