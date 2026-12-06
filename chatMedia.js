@@ -21,7 +21,7 @@ export const chatMediaView = () => String.raw`
                 const timer = setTimeout(() => {
                     chatMediaRequests.delete(value);
                     resolve({ ok: false, detail: chatMediaText.request_timeout });
-                }, operation === 'pdf' || operation === 'display_pdf' || operation.startsWith('share_') ? 120000 : 30000);
+                }, operation.includes('pdf') || operation.startsWith('share_') ? 120000 : 30000);
                 chatMediaRequests.set(value, {
                     chunks: [],
                     finish: message => { clearTimeout(timer); resolve(message); },
@@ -145,8 +145,11 @@ export const chatMediaView = () => String.raw`
             parent.appendChild(wrapper);
             let started = false;
 
-            function requestPDFPage(index) {
-                return requestChatMedia(path, operation, index, workspace);
+            async function requestPDFPage(index) {
+                const page = await requestChatMedia(path, operation, index, workspace);
+                if (!page.nativeFailed && (!page.ok || imageDataURL.test(page.data || ''))) return page;
+                const restored = await requestChatMedia(path, operation + '_recovery', index, workspace);
+                return restored.ok ? restored : { ...restored, detail: [page.detail, restored.detail].filter(Boolean).join('\n') };
             }
 
             function addPDFRetry(parent, retry) {
@@ -199,6 +202,7 @@ export const chatMediaView = () => String.raw`
                     picture.width = image.width;
                     picture.height = image.height;
                     page.style.aspectRatio = image.width + ' / ' + image.height;
+                    picture.onerror = () => showPDFError(page, index, { ok: true }, () => fillPage(page, index));
                     picture.src = image.data;
                     if (share) makeInlineMediaShareable(picture, path, operation === 'display_pdf' ? 'share_display' : 'share_pdf', workspace, index);
                     page.appendChild(picture);
@@ -221,7 +225,15 @@ export const chatMediaView = () => String.raw`
                     else await fillPage(page, index);
                 }
             }
-            if (expanded) start();
+            if (expanded && share && typeof IntersectionObserver === 'function') {
+                pages.textContent = chatMediaText.loading_pdf;
+                const observer = new IntersectionObserver(([entry]) => {
+                    if (!entry?.isIntersecting) return;
+                    observer.disconnect();
+                    start();
+                }, { rootMargin: '120px' });
+                observer.observe(wrapper);
+            } else if (expanded) start();
             else wrapper.ontoggle = () => { if (wrapper.open) start(); };
         }
 

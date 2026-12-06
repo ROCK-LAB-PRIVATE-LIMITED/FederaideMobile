@@ -93,10 +93,15 @@ func TestChatMediaRoutesPDFAndRendersWithFedliteWorker(t *testing.T) {
 		t.Fatal("multilingual PDF is missing its embedded fonts")
 	}
 	paths := config.NewPaths(work)
-	b := bridge{engine: &orchestrator.Orchestrator{Paths: paths}}
+	b := bridge{ctx: t.Context(), engine: &orchestrator.Orchestrator{Paths: paths}}
 	native := b.chatMedia(request{Path: name, Operation: "pdf", Workspace: work, Value: "native"})
 	if native["ok"] != true || native["pdf_path"] != canonical || native["page"] != 0 {
 		t.Fatalf("native PDF route: %v", native)
+	}
+	recovered := b.chatMedia(request{Path: name, Operation: "pdf_recovery", Workspace: work, Page: 1, Value: "recovery"})
+	if recovered["ok"] != true || recovered["value"] != "recovery" ||
+		!strings.HasPrefix(recovered["data"].(string), "data:image/png;base64,") {
+		t.Fatalf("bridge PDF recovery: %v", recovered)
 	}
 	output := t.TempDir()
 	if code := tools.RunPDFRenderWorker([]string{canonical, output, "200", "12000000", "2", "2", "1", "1", output}); code != 0 {
@@ -126,5 +131,22 @@ func TestChatMediaRoutesPDFAndRendersWithFedliteWorker(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(output, "page-0001.png")); !os.IsNotExist(err) {
 		t.Fatalf("worker renders only the requested page: %v", err)
+	}
+}
+
+func TestChatMediaLoadsWorkspaceWOFF(t *testing.T) {
+	work := t.TempDir()
+	for _, font := range []struct{ path, signature, mime string }{
+		{"body.woff", "wOFF", "font/woff"},
+		{"header.woff2", "wOF2", "font/woff2"},
+	} {
+		if err := os.WriteFile(filepath.Join(work, font.path), []byte(font.signature), 0600); err != nil {
+			t.Fatal(err)
+		}
+		b := bridge{engine: &orchestrator.Orchestrator{Paths: config.NewPaths(work)}}
+		result := b.chatMedia(request{Path: font.path, Operation: "font", Workspace: work})
+		if result["ok"] != true || !strings.HasPrefix(result["data"].(string), "data:"+font.mime+";base64,") {
+			t.Fatalf("font response: %v", result)
+		}
 	}
 }

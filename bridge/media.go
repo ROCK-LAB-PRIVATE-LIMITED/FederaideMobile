@@ -1,14 +1,22 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
+	"fmt"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/tools"
 )
 
 const chatImageLimit = 12 << 20
@@ -54,9 +62,35 @@ func (b *bridge) chatMedia(req request) event {
 	if req.Workspace != "" && workspace != req.Workspace {
 		return fail(os.ErrPermission)
 	}
+	if req.Operation == "font" {
+		path, err := chatMediaPath(workspace, req.Path, false)
+		if err != nil {
+			return fail(err)
+		}
+		data, err := readDisplayFile(filepath.Dir(path), filepath.Base(path))
+		if err != nil {
+			return fail(err)
+		}
+		mimeType := ""
+		switch {
+		case bytes.HasPrefix(data, []byte("wOFF")):
+			mimeType = "font/woff"
+		case bytes.HasPrefix(data, []byte("wOF2")):
+			mimeType = "font/woff2"
+		case bytes.HasPrefix(data, []byte("OTTO")):
+			mimeType = "font/otf"
+		case bytes.HasPrefix(data, []byte{0, 1, 0, 0}):
+			mimeType = "font/ttf"
+		}
+		if mimeType == "" || len(data) > 4<<20 {
+			return fail(os.ErrInvalid)
+		}
+		return event{"ok": true, "value": req.Value, "data": "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)}
+	}
+	recoverPDF := req.Operation == "pdf_recovery" || req.Operation == "display_pdf_recovery"
 	sharing := req.Operation == "share_display" || req.Operation == "share_pdf"
-	display := req.Operation == "display_image" || req.Operation == "display_pdf" || req.Operation == "share_display"
-	pdf := req.Operation == "pdf" || req.Operation == "display_pdf" || req.Operation == "share_pdf"
+	display := req.Operation == "display_image" || req.Operation == "display_pdf" || req.Operation == "display_pdf_recovery" || req.Operation == "share_display"
+	pdf := req.Operation == "pdf" || req.Operation == "display_pdf" || req.Operation == "share_pdf" || recoverPDF
 	var path string
 	var err error
 	if display {
@@ -100,6 +134,16 @@ func (b *bridge) chatMedia(req request) event {
 		if !strings.EqualFold(filepath.Ext(path), ".pdf") || req.Page < 0 {
 			return fail(os.ErrInvalid)
 		}
+		if recoverPDF {
+			ctx, cancel := context.WithTimeout(b.ctx, 35*time.Second)
+			defer cancel()
+			result, err := recoverPDFPreview(ctx, path, req.Page)
+			if err != nil {
+				return fail(err)
+			}
+			result["value"] = req.Value
+			return result
+		}
 		return event{"ok": true, "value": req.Value, "pdf_path": path, "page": req.Page}
 	}
 
@@ -133,4 +177,43 @@ func (b *bridge) chatMedia(req request) event {
 	default:
 		return fail(os.ErrInvalid)
 	}
+}
+
+var pdfPreviewPageCount = regexp.MustCompile(`of ([0-9]+) rendered as PNG\)`)
+
+// Reuse Fedlite's read renderer in the bridge process when the native
+// renderers are unavailable. Only its app-owned PNG output is returned.
+func recoverPDFPreview(ctx context.Context, source string, index int) (event, error) {
+	info, err := os.Stat(source)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > 40<<20 || index < 0 || index >= 1<<20 {
+		return nil, os.ErrInvalid
+	}
+	result := tools.ReadPath(ctx, filepath.Dir(source), filepath.Base(source), 0, 0, index+1, index+1, nil)
+	count := pdfPreviewPageCount.FindStringSubmatch(result)
+	_, file, found := strings.Cut(result, "\n[Attached Image: ")
+	if !found || len(count) != 2 {
+		return nil, fmt.Errorf("PDF preview: %s", result)
+	}
+	file, _, _ = strings.Cut(file, "]")
+	file, err = chatMediaPath(filepath.Join(config.SysDir(), "pdf_pages"), file, false)
+	if err != nil {
+		return nil, err
+	}
+	data, err := readDisplayFile(filepath.Dir(file), filepath.Base(file))
+	if err != nil {
+		return nil, err
+	}
+	dimensions, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	total, err := strconv.Atoi(count[1])
+	if err != nil || total <= index {
+		return nil, os.ErrInvalid
+	}
+	return event{"ok": true, "total": total, "width": dimensions.Width, "height": dimensions.Height,
+		"data": "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)}, nil
 }

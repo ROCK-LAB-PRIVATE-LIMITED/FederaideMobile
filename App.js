@@ -109,6 +109,9 @@ import {
   Linking,
   Platform,
   ActivityIndicator,
+  AccessibilityInfo,
+  Animated,
+  Easing,
   Alert,
   BackHandler,
   KeyboardAvoidingView,
@@ -213,10 +216,10 @@ const createClientHTML = () => `
 
         @keyframes vt-circle-reveal {
             0% {
-                clip-path: circle(0px at 50% 28px);
+                clip-path: circle(0px at var(--theme-reveal-origin, 50% 28px));
             }
             100% {
-                clip-path: circle(3000px at 50% 28px);
+                clip-path: circle(var(--theme-reveal-radius, 3000px) at var(--theme-reveal-origin, 50% 28px));
             }
         }
 
@@ -1062,6 +1065,40 @@ const createClientHTML = () => `
             flex-direction: column;
             box-shadow: 0 20px 60px rgba(0,0,0,0.8);
         }
+        .modal-overlay {
+            opacity: 0;
+            transition: opacity 240ms cubic-bezier(.24,.74,.28,1), display 240ms allow-discrete;
+        }
+        .modal-overlay .modal-dialog {
+            transform: translateY(14px) scale(.98);
+            transform-origin: center;
+            transition: transform 240ms cubic-bezier(.24,.74,.28,1);
+        }
+        .modal-overlay:is([style*="display: flex"], [style*="display: block"], [style*="display: grid"]) {
+            opacity: 1;
+        }
+        .modal-overlay:is([style*="display: flex"], [style*="display: block"], [style*="display: grid"]) .modal-dialog {
+            transform: translateY(0) scale(1);
+        }
+        @starting-style {
+            .modal-overlay:is([style*="display: flex"], [style*="display: block"], [style*="display: grid"]) { opacity: 0; }
+            .modal-overlay:is([style*="display: flex"], [style*="display: block"], [style*="display: grid"]) .modal-dialog {
+                transform: translateY(14px) scale(.98);
+            }
+        }
+        @supports not (transition-behavior: allow-discrete) {
+            .modal-overlay:is([style*="display: flex"], [style*="display: block"], [style*="display: grid"]) {
+                animation: modal-overlay-in 240ms cubic-bezier(.24,.74,.28,1);
+            }
+            .modal-overlay:is([style*="display: flex"], [style*="display: block"], [style*="display: grid"]) .modal-dialog {
+                animation: modal-dialog-in 240ms cubic-bezier(.24,.74,.28,1);
+            }
+        }
+        @keyframes modal-overlay-in { from { opacity: 0; } }
+        @keyframes modal-dialog-in { from { transform: translateY(14px) scale(.98); } }
+        @media (prefers-reduced-motion: reduce) {
+            .modal-overlay, .modal-overlay .modal-dialog { transition: none; animation: none !important; }
+        }
         .modal-dialog h2 {
             font-family: var(--font-display);
             font-size: 1.05rem;
@@ -1317,8 +1354,9 @@ const createClientHTML = () => `
             </div>
 
             <div class="header-center">
-                <button class="icon-btn" id="btn-theme-toggle" title="${htmlText('mobile_appearance_title')}" aria-label="${htmlText('mobile_appearance_title')}">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.2a2.2 2.2 0 0 0 1.7-3.6c-.5-.6-.1-1.4.6-1.4H17a4 4 0 0 0 4-4 9 9 0 0 0-9-9ZM7 12a1.25 1.25 0 1 1 0-2.5A1.25 1.25 0 0 1 7 12Zm2.5-4a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm5 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm2.5 4a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/></svg>
+                <button class="icon-btn" id="btn-theme-toggle" title="${htmlText("mobile_toggle_light_dark_mode")}">
+                    <svg id="theme-moon-icon" viewBox="0 0 24 24" style="display: none;"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"/></svg>
+                    <svg id="theme-sun-icon" viewBox="0 0 24 24"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z"/></svg>
                 </button>
             </div>
 
@@ -3597,7 +3635,7 @@ const createClientHTML = () => `
                         updateIDEWorkspace(msg.workspace || msg.cwd);
                         renderTurnQueue(msg);
                         if (msg.team !== lastMcpTeam) invalidateMcpOptions(msg.team);
-                        updateAppearanceTeam(msg.team);
+                        updateAppearanceTeam(msg.team, msg.workspace || msg.cwd);
                         break;
 
                     case "clear_chat":
@@ -4773,6 +4811,41 @@ const createClientHTML = () => `
 </html>
 `;
 
+function NativeModalMotion({ visible, children }) {
+  const progress = useRef(new Animated.Value(0)).current;
+  const [mounted, setMounted] = useState(visible);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) setReduceMotion(value); }).catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => { active = false; subscription.remove(); };
+  }, []);
+  useEffect(() => {
+    if (visible) setMounted(true);
+    const animation = Animated.timing(progress, {
+      toValue: visible ? 1 : 0,
+      duration: reduceMotion ? 0 : 240,
+      easing: Easing.bezier(.24, .74, .28, 1),
+      useNativeDriver: true,
+    });
+    animation.start(({ finished }) => { if (finished && !visible) setMounted(false); });
+    return () => animation.stop();
+  }, [visible, reduceMotion, progress]);
+  if (!mounted && !visible) return null;
+  return (
+    <Animated.View pointerEvents={visible ? 'auto' : 'none'} accessibilityViewIsModal={visible}
+      style={[styles.modalBackdrop, { opacity: progress }]}>
+      <Animated.View style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', transform: [
+        { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
+        { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [.98, 1] }) },
+      ] }}>
+        {children}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 export default function App() {
   const { width, height } = useWindowDimensions();
   const [navigationInset, setNavigationInset] = useState(0);
@@ -4814,6 +4887,7 @@ export default function App() {
   const fullAutoAuthorized = useRef(false);
   const ideVisible = useRef(false);
   const appearanceVisible = useRef(false);
+  const terminalVisible = useRef(false);
 
   // Catch unhandled JS errors and show them on-screen
   useEffect(() => {
@@ -4984,7 +5058,7 @@ export default function App() {
               .catch(error => {
                 const detail = error?.message || String(error);
                 addTermuxLog(detail, 'error');
-                relayToWeb({ type: 'chat_media_data', value: message.value, ok: false, detail });
+                relayToWeb({ type: 'chat_media_data', value: message.value, ok: false, nativeFailed: true, detail });
               });
             return;
           }
@@ -5016,6 +5090,7 @@ export default function App() {
             passwordRef.current = '';
             ideVisible.current = false;
             appearanceVisible.current = false;
+            terminalVisible.current = false;
             setIsLocked(true);
             setAuthError(bridgeError(message.code));
             return;
@@ -5026,6 +5101,7 @@ export default function App() {
             webViewReady.current = false;
             ideVisible.current = false;
             appearanceVisible.current = false;
+            terminalVisible.current = false;
             setClientHTML(createClientHTML());
             configureAgentNotifications().catch(() => {});
           }
@@ -5106,6 +5182,10 @@ export default function App() {
         webViewRef.current?.injectJavaScript('handleIDEBack(); true;');
         return true;
       }
+      if (terminalVisible.current) {
+        webViewRef.current?.injectJavaScript('hideTerminal(); true;');
+        return true;
+      }
       webViewRef.current?.injectJavaScript(`
         if (typeof closeModals === 'function') closeModals();
         if (typeof toggleDrawer === 'function') toggleDrawer(false);
@@ -5171,6 +5251,11 @@ export default function App() {
         return;
       }
       if (!passwordRef.current) return;
+
+      if (parsed.type === '_terminal_visibility') {
+        terminalVisible.current = parsed.visible === true;
+        return;
+      }
 
       if (parsed.type === '_appearance_visibility') {
         appearanceVisible.current = parsed.visible === true;
@@ -5336,8 +5421,7 @@ export default function App() {
         />
       </View>
 
-      {!isInitializing && isLocked && (
-        <View style={styles.modalBackdrop}>
+      <NativeModalMotion visible={!isInitializing && isLocked}>
           <KeyboardAvoidingView style={styles.modalCard}>
             <Text style={styles.debugModalTitle}>{uiText(needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_keyring_locked')}</Text>
             <TextInput
@@ -5398,12 +5482,10 @@ export default function App() {
               </TouchableOpacity>
             </View>
           </KeyboardAvoidingView>
-        </View>
-      )}
+      </NativeModalMotion>
 
       {/* Termux Console Debug Modal */}
-      {showTermuxModal && (
-        <View style={styles.modalBackdrop}>
+      <NativeModalMotion visible={showTermuxModal}>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.modalCard, styles.debugModalCard]}>
             <View style={styles.debugHeaderRow}>
               <Text style={styles.debugModalTitle}>{uiText("mobile_termux_backend_console")}</Text>
@@ -5449,8 +5531,7 @@ export default function App() {
               </TouchableOpacity>
             </View>
           </KeyboardAvoidingView>
-        </View>
-      )}
+      </NativeModalMotion>
 
     </SafeAreaView>
   );

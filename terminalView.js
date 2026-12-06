@@ -14,6 +14,17 @@ export const terminalView = () => `
         let shellID;
         let shellOpening = false;
         let fitFrame;
+        let terminalMotion;
+        let terminalClosing = false;
+
+        function animateTerminal(frames) {
+            terminalMotion?.cancel();
+            terminalMotion = null;
+            if (terminalPanel.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+                terminalMotion = terminalPanel.animate(frames, { duration: 275, easing: 'cubic-bezier(.24,.74,.28,1)' });
+            }
+            return terminalMotion;
+        }
 
         function fitTerminal() {
             cancelAnimationFrame(fitFrame);
@@ -45,8 +56,12 @@ export const terminalView = () => `
                 return;
             }
             chatInput.blur();
+            const entering = terminalPanel.hidden || terminalClosing;
+            terminalClosing = false;
+            terminalPanel.style.pointerEvents = '';
             terminalPanel.hidden = false;
-            setTerminalFullscreen(fullscreen);
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_terminal_visibility', visible: true }));
+            setTerminalFullscreen(fullscreen, entering);
             if (!shell) {
                 window.Terminal.strings.promptLabel = ${scriptText('mobile_lite_terminal_input_label')};
                 window.Terminal.strings.tooMuchOutput = ${scriptText('mobile_lite_terminal_accessible_output')};
@@ -72,7 +87,10 @@ export const terminalView = () => `
             fitTerminal();
         }
 
-        function setTerminalFullscreen(fullscreen) {
+        function setTerminalFullscreen(fullscreen, entering = false) {
+            const before = terminalPanel.getBoundingClientRect();
+            terminalMotion?.cancel();
+            terminalMotion = null;
             appMain.classList.toggle('terminal-mode', fullscreen);
             terminalPanel.classList.toggle('terminal-expanded', fullscreen);
             terminalExpand.textContent = fullscreen ? ${scriptText('mobile_lite_terminal_inline')} : ${scriptText('mobile_lite_terminal_expand')};
@@ -83,15 +101,37 @@ export const terminalView = () => `
                 chatContainer.appendChild(terminalPanel);
                 chatContainer.scrollTop = chatContainer.scrollHeight;
             }
+            const after = terminalPanel.getBoundingClientRect();
+            const translate = 'translate(' + (before.left - after.left) + 'px,' + (before.top - after.top) + 'px)';
+            if (entering || !before.width || !after.width || !after.height) {
+                animateTerminal([{ opacity: 0, transform: 'translateY(12px) scale(.98)' }, { opacity: 1, transform: 'none' }]);
+            } else {
+                animateTerminal([
+                    { transformOrigin: 'top left', transform: translate + ' scale(' + before.width / after.width + ',' + before.height / after.height + ')' },
+                    { transformOrigin: 'top left', transform: 'none' },
+                ]);
+            }
             fitTerminal();
         }
 
         function hideTerminal() {
-            terminalPanel.hidden = true;
+            if (terminalPanel.hidden || terminalClosing) return;
+            terminalClosing = true;
+            terminalPanel.style.pointerEvents = 'none';
             shell?.blur();
-            appMain.classList.remove('terminal-mode');
-            terminalPanel.classList.remove('terminal-expanded');
-            appMain.appendChild(terminalPanel);
+            const finish = () => {
+                if (!terminalClosing) return;
+                terminalClosing = false;
+                terminalPanel.hidden = true;
+                window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_terminal_visibility', visible: false }));
+                terminalPanel.style.pointerEvents = '';
+                appMain.classList.remove('terminal-mode');
+                terminalPanel.classList.remove('terminal-expanded');
+                appMain.appendChild(terminalPanel);
+            };
+            const motion = animateTerminal([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(12px) scale(.98)' }]);
+            if (motion) motion.finished.then(finish, () => {});
+            else finish();
         }
 
         terminalExpand.onclick = () => setTerminalFullscreen(!appMain.classList.contains('terminal-mode'));

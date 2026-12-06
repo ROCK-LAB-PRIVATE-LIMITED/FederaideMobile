@@ -226,9 +226,23 @@ export const ideStyles = `
     #ide-confirm > div, #ide-actions > div { width: min(92%, 26rem); padding: .85rem 1rem; background: var(--bg-surface); border-radius: .8rem; overflow-wrap: anywhere; }
     #ide-confirm p, #ide-actions h2 { margin-bottom: .6rem; }
     #ide-actions { align-items: end; }
-    #ide-actions > div { margin-bottom: .45rem; animation: ide-enter 180ms ease-out; max-height: 95%; overflow-y: auto; }
+    #ide-actions > div { margin-bottom: .45rem; max-height: 95%; overflow-y: auto; }
     #ide-actions h2 { font-size: 1rem; margin-top: .2rem; }
     #ide-actions-list button { display: block; width: 100%; text-align: start; min-height: 2.65rem; }
+    #ide-confirm, #ide-actions {
+        opacity: 1;
+        transition: opacity 240ms cubic-bezier(.24,.74,.28,1), display 240ms allow-discrete;
+    }
+    #ide-confirm[hidden], #ide-actions[hidden] { opacity: 0; }
+    #ide-confirm > div, #ide-actions > div {
+        transform: translateY(0) scale(1);
+        transition: transform 240ms cubic-bezier(.24,.74,.28,1);
+    }
+    #ide-confirm[hidden] > div, #ide-actions[hidden] > div { transform: translateY(12px) scale(.98); }
+    @starting-style {
+        #ide-confirm:not([hidden]), #ide-actions:not([hidden]) { opacity: 0; }
+        #ide-confirm:not([hidden]) > div, #ide-actions:not([hidden]) > div { transform: translateY(12px) scale(.98); }
+    }
     @keyframes ide-enter { from { opacity: .55; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
     @media (prefers-reduced-motion: reduce) {
         #mobile-ide *, #mobile-ide *::before, #mobile-ide *::after { animation: none !important; transition: none !important; }

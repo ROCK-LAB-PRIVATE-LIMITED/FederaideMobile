@@ -52,6 +52,9 @@ mkdir "$source/cmd/mobile"
 cp "$app_root"/bridge/*.go "$app_root/bridge/theme-palettes.json" "$source/cmd/mobile/"
 (
     cd "$source"
+    if [[ "${FEDERAIDE_VERIFY_BRIDGE:-0}" == 1 ]]; then
+        GOWORK=off go test -mod=mod ./cmd/mobile
+    fi
     GOOS=android GOARCH="$go_arch" CGO_ENABLED=1 CC="$compiler" GOWORK=off \
         CGO_LDFLAGS="${CGO_LDFLAGS:-} -Wl,-z,max-page-size=16384" \
         go build -buildvcs=false -mod=mod -tags=netcgo -trimpath -ldflags='-s -w' \

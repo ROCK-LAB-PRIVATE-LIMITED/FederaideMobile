@@ -51,9 +51,21 @@ export const appearanceMarkup = () => `
 
 export const appearanceStyles = `
     #appearance-modal [hidden] { display: none !important; }
-    #appearance-modal .modal-dialog { display: flex; flex-direction: column; max-height: min(83dvh, 44rem); }
+    #appearance-modal .modal-dialog {
+        box-sizing: border-box; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+        height: min(83dvh, 44rem); max-height: 100%; min-height: 0;
+    }
+    #appearance-modal .modal-dialog h2 { margin: 0; }
+    #appearance-modal .modal-actions { margin-top: .4rem; flex-wrap: wrap; }
     #appearance-modal .modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
-    .appearance-tabs { display: flex; gap: .35rem; overflow: auto; padding-block: .25rem; }
+    .appearance-tabs { display: flex; flex-wrap: wrap; gap: .3rem; padding: .35rem 0; }
+    #appearance-modal .modal-body > [data-appearance-panel]:not([hidden]) {
+        animation: appearance-section-in 230ms cubic-bezier(.2,.75,.25,1);
+    }
+    @keyframes appearance-section-in { from { opacity: .4; transform: translateY(7px); } }
+    @media (prefers-reduced-motion: reduce) {
+        #appearance-modal .modal-body > [data-appearance-panel] { animation: none !important; }
+    }
     .appearance-tabs button, .appearance-theme {
         font: inherit; text-align: start; color: var(--text-main); background: transparent; border: 1px solid transparent;
         min-height: 2.65rem; border-radius: .45rem; padding: .2rem .55rem;
@@ -105,6 +117,9 @@ export const appearanceView = () => String.raw`
         const appearanceApplyButton = document.getElementById('appearance-apply');
         const appearancePreviewButton = document.getElementById('appearance-preview');
         let appearanceTeam = '';
+        let appearanceWorkspace = '';
+        const appearanceLocalFonts = new Map();
+        let appearanceFontSequence = 0;
         let appearanceEpoch = 0;
         let appearanceSequence = 0;
         const appearancePending = new Map();
@@ -114,7 +129,15 @@ export const appearanceView = () => String.raw`
         let savedThemeName = 'tokyo-night';
         let previewThemeName = savedThemeName;
         let savedAppearanceFonts = {};
-        let activeAppearancePalette = appearanceCatalog['tokyo-night'];
+        let appearanceTone = 'dark';
+        try { if (localStorage.getItem('federaide-theme') === 'light') appearanceTone = 'light'; } catch (_) {}
+        const appearanceToneBase = {
+            dark: ['#060709', '#0e1015', '#151821', '#1f2330', '#303340', '#f0f2f5', '#8b92a5', '#5c6275'],
+            light: ['#f8f9fa', '#ffffff', '#f0f4f9', '#e3e7ed', '#d4dae2', '#1f1f1f', '#444746', '#747775'],
+        };
+        let selectedAppearancePalette = appearanceCatalog['tokyo-night'];
+        let activeAppearancePalette = selectedAppearancePalette;
+        let activeAppearanceFonts = {};
         let activeCodeFont = "'Space Mono', monospace";
         const appearanceLoadedFonts = new Set(Object.values(appearanceDefaultFonts));
 
@@ -172,8 +195,13 @@ export const appearanceView = () => String.raw`
             respond?.(msg);
         }
 
-        function updateAppearanceTeam(team) {
-            if (!team || team === appearanceTeam) return;
+        function updateAppearanceTeam(team, workspace = '') {
+            const changedWorkspace = appearanceWorkspace !== workspace;
+            appearanceWorkspace = workspace;
+            if (!team || team === appearanceTeam) {
+                if (changedWorkspace) applyAppearance(selectedAppearancePalette, activeAppearanceFonts);
+                return;
+            }
             appearanceTeam = team;
             appearanceEpoch++;
             appearancePending.clear();
@@ -214,13 +242,30 @@ export const appearanceView = () => String.raw`
             };
         }
 
+        function paletteInAppearanceTone(palette, tone) {
+            const base = appearanceToneBase[tone];
+            const matches = (appearanceLuminance(palette[0]) > appearanceLuminance(palette[5])) === (tone === 'light');
+            const surfaces = base.slice(0, 8).map((color, index) =>
+                matches ? appearanceBlend(color, palette[index], .55) :
+                    index < 5 ? appearanceBlend(color, palette[8], .07) : color);
+            const result = [...surfaces, ...palette.slice(8)];
+            result[16] = result[0];
+            result[17] = appearanceBlend(result[0], result[15], .14);
+            result[18] = appearanceBlend(result[0], result[12], .14);
+            return result;
+        }
+
         function applyAppearance(palette, fonts) {
-            activeAppearancePalette = palette;
+            selectedAppearancePalette = palette;
+            activeAppearanceFonts = fonts;
+            activeAppearancePalette = paletteInAppearanceTone(palette, appearanceTone);
             const [bg, surface, card, hover, border, fg, muted, dim, accent, primary, secondary, keyword,
-                error, warning, attention, success, onPrimary, insert, remove] = palette;
-            const light = appearanceLuminance(bg) > appearanceLuminance(fg);
+                error, warning, attention, success, onPrimary, insert, remove] = activeAppearancePalette;
+            const light = appearanceTone === 'light';
             const root = document.documentElement;
-            root.dataset.theme = light ? 'light' : 'dark';
+            root.dataset.theme = appearanceTone;
+            document.getElementById('theme-sun-icon').style.display = light ? 'none' : 'block';
+            document.getElementById('theme-moon-icon').style.display = light ? 'block' : 'none';
             const colors = {
                 '--bg-base': bg, '--bg-surface': surface, '--bg-card': card, '--bg-hover': hover,
                 '--border-subtle': border, '--border-focus': primary, '--text-main': fg, '--text-muted': muted,
@@ -233,22 +278,76 @@ export const appearanceView = () => String.raw`
             const stacks = appearanceFields.map((field, index) => {
                 const choice = fonts[field]?.trim();
                 const family = choice && appearanceFontPattern.test(choice) ? choice : appearanceDefaultFonts[field];
-                if (!appearanceLoadedFonts.has(family)) {
-                    appearanceLoadedFonts.add(family);
-                    const link = document.createElement('link');
-                    link.rel = 'stylesheet';
-                    link.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(family) + '&display=swap';
-                    link.onload = () => document.fonts?.ready.then(refitAppearanceTerminals);
-                    link.onerror = () => { link.remove(); appearanceLoadedFonts.delete(family); };
-                    document.head.appendChild(link);
-                }
-                const stack = JSON.stringify(family) + ', ' + appearanceFontFallbacks[index];
+                const stack = appearanceFontStack(choice, family, index);
                 root.style.setProperty(appearanceFontVariables[index], stack);
                 return stack;
             });
             activeCodeFont = stacks[2];
             updateAppearanceTerminals();
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: bg, light }));
+        }
+
+        function appearanceFontStack(choice, family, index) {
+            const file = choice && /\.(woff2?|otf|ttf)$/i.test(choice);
+            if (file) {
+                const key = JSON.stringify([appearanceWorkspace, choice]);
+                if (!appearanceLocalFonts.has(key) && typeof FontFace === 'function' && document.fonts) {
+                    const alias = 'FederaideFont' + (++appearanceFontSequence);
+                    appearanceLocalFonts.set(key, alias);
+                    requestChatMedia(choice, 'font', 0, appearanceWorkspace).then(async result => {
+                        if (!result.ok || !/^data:font\/(woff2?|ttf|otf);base64,[a-z0-9+/=]+$/i.test(result.data || '')) {
+                            throw new Error();
+                        }
+                        const face = await new FontFace(alias, 'url("' + result.data + '")').load();
+                        document.fonts.add(face);
+                        refitAppearanceTerminals();
+                    }).catch(() => {
+                        appearanceLocalFonts.delete(key);
+                        if (appearanceOpen() && appearanceTab === 'fonts') showAppearanceNotice(appearanceText.font_load_failed, true);
+                    });
+                }
+                const alias = appearanceLocalFonts.get(key);
+                if (alias) family = alias;
+                else family = appearanceDefaultFonts[appearanceFields[index]];
+            } else if (!appearanceLoadedFonts.has(family)) {
+                appearanceLoadedFonts.add(family);
+                const link = document.createElement('link');
+                link.rel = 'stylesheet';
+                link.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(family) + '&display=swap';
+                link.onload = () => {
+                    document.fonts?.load('400 16px ' + JSON.stringify(family)).then(refitAppearanceTerminals, () => {});
+                };
+                link.onerror = () => {
+                    link.remove();
+                    appearanceLoadedFonts.delete(family);
+                    if (appearanceOpen() && appearanceTab === 'fonts') showAppearanceNotice(appearanceText.font_load_failed, true);
+                };
+                document.head.appendChild(link);
+            }
+            const defaultFamily = appearanceDefaultFonts[appearanceFields[index]];
+            const fallback = family === defaultFamily ? '' : JSON.stringify(defaultFamily) + ', ';
+            return JSON.stringify(family) + ', ' + fallback + appearanceFontFallbacks[index];
+        }
+
+        function toggleAppearanceTone(event) {
+            const next = appearanceTone === 'dark' ? 'light' : 'dark';
+            const change = () => {
+                appearanceTone = next;
+                try { localStorage.setItem('federaide-theme', appearanceTone); } catch (_) {}
+                applyAppearance(selectedAppearancePalette, activeAppearanceFonts);
+            };
+            if (!document.startViewTransition || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+                change();
+                return;
+            }
+            const button = event.currentTarget.getBoundingClientRect();
+            const x = button.left + button.width / 2, y = button.top + button.height / 2;
+            const root = document.documentElement;
+            root.style.setProperty('--theme-reveal-origin', x + 'px ' + y + 'px');
+            root.style.setProperty('--theme-reveal-radius', Math.ceil(Math.hypot(
+                Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)
+            )) + 'px');
+            document.startViewTransition(change);
         }
 
         function refitAppearanceTerminals() {
@@ -317,8 +416,15 @@ export const appearanceView = () => String.raw`
                     applyAppearance(palette, savedAppearanceFonts);
                 };
             }
-            appearanceList.closest('.modal-body').scrollTop = position;
-            if (reveal) appearanceList.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+            const viewport = appearanceList.closest('.modal-body');
+            const selected = reveal && appearanceList.querySelector('[aria-pressed="true"]');
+            viewport.scrollTop = position;
+            if (selected) {
+                const item = selected.getBoundingClientRect();
+                const bounds = viewport.getBoundingClientRect();
+                if (item.top < bounds.top) viewport.scrollTop -= bounds.top - item.top;
+                else if (item.bottom > bounds.bottom) viewport.scrollTop += item.bottom - bounds.bottom;
+            }
         }
 
         function setCustomAppearanceEditor(name = '') {
@@ -414,7 +520,7 @@ export const appearanceView = () => String.raw`
         }
         for (const field of appearanceFields) {
             document.getElementById('appearance-' + field).onchange = () =>
-                applyAppearance(activeAppearancePalette, readAppearanceInputs());
+                applyAppearance(selectedAppearancePalette, readAppearanceInputs());
         }
         appearanceFilter.oninput = () => fillAppearanceThemes();
         appearanceCustomSelect.onchange = () => setCustomAppearanceEditor(appearanceCustomSelect.value);
@@ -435,6 +541,6 @@ export const appearanceView = () => String.raw`
         document.getElementById('appearance-close').onclick = closeAppearance;
         appearanceForm.onclick = event => { if (event.target === appearanceForm) closeAppearance(); };
         appearanceForm.addEventListener('keydown', event => { if (event.key === 'Escape') closeAppearance(); });
-        document.getElementById('btn-theme-toggle').onclick = () => openAppearance();
+        document.getElementById('btn-theme-toggle').onclick = toggleAppearanceTone;
         restoreAppearance();
 `;

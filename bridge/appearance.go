@@ -30,6 +30,7 @@ var mobileBuiltinThemes = sync.OnceValue(func() map[string][]string {
 
 var appearanceThemeName = regexp.MustCompile(`^[a-z0-9_][a-z0-9_-]{0,79}$`)
 var appearanceHex = regexp.MustCompile(`^#[a-fA-F0-9]{6}$`)
+var appearanceFontPath = regexp.MustCompile(`(?i)\.(woff2?|otf|ttf)$`)
 var appearanceFamily = regexp.MustCompile(`^[\pL\pN][\pL\pM\pN .-]{0,79}$`)
 
 type appearanceFonts struct {
@@ -118,7 +119,9 @@ func (fonts *appearanceFonts) normalize() bool {
 	valid := true
 	for _, field := range []*string{&fonts.Header, &fonts.Body, &fonts.Code} {
 		*field = strings.TrimSpace(*field)
-		if *field != "" && !appearanceFamily.MatchString(*field) {
+		isFontFile := appearanceFontPath.MatchString(*field) && filepath.IsLocal(*field) &&
+			!strings.ContainsAny(*field, "\x00\r\n") && len(*field) <= 80
+		if *field != "" && !isFontFile && !appearanceFamily.MatchString(*field) {
 			*field = ""
 			valid = false
 		}
