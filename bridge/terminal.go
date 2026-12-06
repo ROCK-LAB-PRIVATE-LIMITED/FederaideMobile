@@ -23,6 +23,7 @@ type mobileTerminal struct {
 	workspace  string
 	executable string
 	stopDiff   func()
+	cleanup    func()
 	transcript []byte
 }
 
@@ -70,6 +71,15 @@ func (b *bridge) handleTerminal(req request) event {
 
 	if shell == nil || req.SessionID != shell.id {
 		return failure("terminal_session_closed", nil)
+	}
+	return terminalIO(shell, req)
+}
+
+func terminalIO(shell *mobileTerminal, req request) event {
+	select {
+	case <-shell.done:
+		return failure("terminal_session_closed", nil)
+	default:
 	}
 	switch req.Action {
 	case "terminal_write":
@@ -195,6 +205,9 @@ func (shell *mobileTerminal) run(emit func(event)) {
 	err := shell.pty.Wait()
 	if shell.stopDiff != nil {
 		shell.stopDiff()
+	}
+	if shell.cleanup != nil {
+		shell.cleanup()
 	}
 	shell.mu.Lock()
 	close(shell.done)

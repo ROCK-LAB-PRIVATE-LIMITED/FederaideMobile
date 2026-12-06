@@ -2,12 +2,12 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-apk="${1:-$root/android/app/build/outputs/apk/release/app-release.apk}"
+source "$root/scripts/android-env.sh"
+apk="${1:-$(android_release_apk "$root")}"
 if [[ ! -f "$apk" ]]; then
     echo "APK missing: $apk" >&2
     exit 1
 fi
-source "$root/scripts/android-env.sh"
 android_env
 
 build_tools=""

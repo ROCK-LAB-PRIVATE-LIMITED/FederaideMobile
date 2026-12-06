@@ -1,5 +1,26 @@
 #!/usr/bin/env bash
 
+android_build_project() {
+    printf '%s-build/project\n' "$1"
+}
+
+android_release_apk() {
+    printf '%s/android/app/build/outputs/apk/release/app-release.apk\n' "$(android_build_project "$1")"
+}
+
+android_sync_build_source() {
+    local source=$1 project=$2
+    mkdir -p "$project" || return
+    rsync -a --delete \
+        --exclude='/.git' --exclude='/.android-toolchain/' \
+        --exclude='/.expo/' --exclude='/.gradle/' --exclude='/android/' \
+        --exclude='/node_modules/' --exclude='/rendererBundle.generated.js' \
+        --exclude='/modules/termux-native/android/.gradle/' \
+        --exclude='/modules/termux-native/android/.cxx/' \
+        --exclude='/modules/termux-native/android/build/' \
+        "$source/" "$project/"
+}
+
 android_env() {
     local root sdk java studio jbr
     root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

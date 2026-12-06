@@ -4,6 +4,7 @@ set -euo pipefail
 echo 'FEDERaiDE Android visual test'
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$root/scripts/android-env.sh"
+build_project=$(android_build_project "$root")
 
 target=emulator
 apk=""
@@ -129,7 +130,7 @@ fi
 cd "$root"
 echo "Mobile project: $root"
 build_mobile() {
-    local log="$root/.expo/android-build.log"
+    local log="${build_project%/project}/android-build.log"
     mkdir -p "$(dirname "$log")"
     echo "Build log: $log"
     if ! bash "$root/buildgradle.sh" "$@" 2>&1 | tee "$log"; then
@@ -146,7 +147,18 @@ if [[ "$live" == true ]]; then
     fi
     build_mobile --prepare-only
     echo "Starting Expo Fast Refresh on $ANDROID_SERIAL"
-    exec "$root/node_modules/.bin/expo" run:android --device "$avd_name"
+    (
+        while sleep 1; do
+            android_sync_build_source "$root" "$build_project"
+        done
+    ) &
+    sync_pid=$!
+    trap 'kill "$sync_pid" 2>/dev/null || true' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    cd "$build_project"
+    ./node_modules/.bin/expo run:android --device "$avd_name"
+    exit
 fi
 if [[ -z "$apk" ]]; then
     build_args=(--build-only)
@@ -154,7 +166,7 @@ if [[ -z "$apk" ]]; then
         build_args+=(--incremental)
     fi
     build_mobile "${build_args[@]}"
-    apk="$root/android/app/build/outputs/apk/release/app-release.apk"
+    apk=$(android_release_apk "$root")
 else
     bash "$root/scripts/verify-apk.sh" "$apk" "$FEDERAIDE_ANDROID_ABI"
 fi

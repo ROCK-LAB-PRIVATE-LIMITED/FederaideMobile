@@ -106,7 +106,7 @@ func (b *bridge) innerLife(req request) event {
 		for _, axis := range axes {
 			rows = append(rows, affectAxis(axis, relation.Mood, relation.Acute, weight))
 		}
-		relationships = append(relationships, event{"name": name, "axes": rows})
+		relationships = append(relationships, event{"name": name, "is_user": name == "User", "axes": rows})
 	}
 	data["relationships"] = relationships
 	return event{"ok": true, "data": data}

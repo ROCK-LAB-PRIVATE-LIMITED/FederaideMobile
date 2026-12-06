@@ -44,6 +44,10 @@ export const innerLifeView = () => `
             return section;
         }
 
+        const affectNumber = new Intl.NumberFormat(document.documentElement.lang, {
+            minimumFractionDigits: 2, maximumFractionDigits: 2,
+        });
+
         function renderAffectAxes(parent, axes) {
             for (const axis of axes || []) {
                 const row = document.createElement('details');
@@ -57,7 +61,7 @@ export const innerLifeView = () => `
                 meter.value = axis.value;
                 meter.setAttribute('aria-label', label);
                 summary.appendChild(meter);
-                activityText(summary, axis.value.toFixed(2), 'span').className = 'axis-value';
+                activityText(summary, affectNumber.format(axis.value), 'span').className = 'axis-value';
                 row.appendChild(summary);
                 if (axis.anchor) {
                     const key = axis.anchor.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -70,6 +74,8 @@ export const innerLifeView = () => `
         const moodWords = ${scriptTextMap('mood_')};
         const affectAxisLabels = ${scriptTextMap('mobile_lite_affect_axis_')};
         const affectAnchors = ${scriptTextMap('mobile_lite_affect_anchor_')};
+        const desireStatuses = ${scriptTextMap('mobile_lite_desire_status_')};
+        const sentimentCategories = ${scriptTextMap('mobile_lite_sentiment_category_')};
         const emotionTones = {
             subtle: ${scriptText('mobile_lite_subtle')}, balanced: ${scriptText('mobile_lite_balanced')},
             expressive: ${scriptText('mobile_lite_expressive')},
@@ -87,10 +93,15 @@ export const innerLifeView = () => `
             const overview = document.createElement('section');
             overview.className = 'affect-overview';
             if (/^#[a-f0-9]{6}$/i.test(data.color)) overview.style.setProperty('--affect-color', data.color);
-            activityText(overview, data.mood_label.split(' & ').map(mood => moodWords[mood] || mood).join(moodWords.join || ' & '), 'h3');
+            const moodLabel = data.mood_label.split(' & ').map(mood => {
+                const axis = [...(data.weather || []), ...(data.dormant || [])]
+                    .find(item => item.label.toLowerCase() === mood);
+                return moodWords[mood] || affectAxisLabels[axis?.id] || mood;
+            }).join(moodWords.join);
+            activityText(overview, moodLabel, 'h3');
             activityText(overview, formatMobileText(${scriptText('mobile_lite_inner_profile')}, {
-                salience: data.salience.toFixed(2), tone: emotionTones[data.expressiveness] || data.expressiveness,
-                sensitivity: data.sensitivity.toFixed(2), resilience: data.resilience.toFixed(2),
+                salience: affectNumber.format(data.salience), tone: emotionTones[data.expressiveness] || data.expressiveness,
+                sensitivity: affectNumber.format(data.sensitivity), resilience: affectNumber.format(data.resilience),
             }), 'p');
             if (data.carryover) activityText(overview, data.carryover, 'p');
             innerLifeBody.appendChild(overview);
@@ -117,7 +128,9 @@ export const innerLifeView = () => `
                 select.className = 'form-control';
                 select.setAttribute('aria-label', ${scriptText('mobile_lite_relationships')});
                 for (const relation of data.relationships) {
-                    if (relation.axes.length) select.add(new Option(relation.name, relation.name));
+                    if (relation.axes.length) {
+                        select.add(new Option(relation.is_user ? displayUserName() : relation.name, relation.name));
+                    }
                 }
                 if (Array.from(select.options).some(option => option.value === innerLifeTarget)) {
                     select.value = innerLifeTarget;
@@ -143,7 +156,9 @@ export const innerLifeView = () => `
                     const article = document.createElement('article');
                     article.className = 'affect-record';
                     activityText(article, item.content, 'p');
-                    const meta = kind === 'desire' ? [item.status, item.linked_drive] : [item.category, item.target, item.subject];
+                    const meta = kind === 'desire'
+                        ? [desireStatuses[item.status] || item.status, affectAxisLabels[item.linked_drive] || item.linked_drive]
+                        : [sentimentCategories[item.category] || item.category, item.target, item.subject];
                     if (meta.some(Boolean)) activityText(article, meta.filter(Boolean).join(' · '), 'small');
                     section.appendChild(article);
                 }

@@ -29,10 +29,22 @@ import { mobileSurfaces } from './mobileSurfaces';
 import { terminalView } from './terminalView';
 import { chatActivity } from './chatActivity';
 import { innerLifeView } from './innerLifeView';
+import { ideMarkup, ideStyles, ideView } from './ideView';
 import rendererScripts from './rendererBundle.generated';
 import { PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
 
 // Configure system notification presentation
+const agentNotificationChannel = 'agent-responses';
+
+async function configureAgentNotifications() {
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync(agentNotificationChannel, {
+      name: uiText('mobile_lite_notification_channel'),
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
+  }
+}
+
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -77,7 +89,7 @@ async function triggerBackgroundNotification(title, body) {
         body: sanitizeForNotification(body) || uiText("mobile_your_agent_completed_a_task"),
         sound: 'default',
       },
-      trigger: null, // deliver immediately
+      trigger: Platform.OS === 'android' ? { channelId: agentNotificationChannel } : null,
     });
   } catch (e) {
     console.warn('[Notification Error]', e);
@@ -125,8 +137,6 @@ const createClientHTML = () => `
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data:; media-src https: data: blob:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
     <title>${htmlText("mobile_federaide_mobile")}</title>
-    <!-- Highlight.js Tokyo Night Theme -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/tokyo-night-dark.min.css">
     <!-- KaTeX Stylesheet for Mathematical Equations -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
     <!-- Typography -->
@@ -136,6 +146,7 @@ const createClientHTML = () => `
     ${rendererScripts.map(source => '<script>' + source + '</script>').join('\n')}
 
     <style>
+        ${ideStyles}
         :root[data-theme="dark"] {
             --bg-base: #060709;
             --bg-surface: #0e1015;
@@ -610,8 +621,8 @@ const createClientHTML = () => `
             display: flex;
             flex: 0 0 auto;
             flex-direction: column;
-            width: fit-content;
-            max-width: var(--message-width, 92%);
+            width: var(--message-width, 80%);
+            max-width: 100%;
             min-width: 0;
             align-self: flex-start;
             --corner-start: 4px;
@@ -656,6 +667,7 @@ const createClientHTML = () => `
             color: var(--agent-accent, var(--brand-teal));
             margin-bottom: 0.4rem;
         }
+        .chat-bubble .message-author { min-width: 0; overflow-wrap: anywhere; }
         .chat-bubble .message-body {
             min-width: 0;
             font-size: 0.92rem;
@@ -1784,7 +1796,7 @@ const createClientHTML = () => `
                     </div>
                     <div class="form-group">
                         <label for="cfg-chat-width">${htmlText('mobile_lite_chat_width')}</label>
-                        <input type="number" id="cfg-chat-width" class="form-control" min="40" max="100">
+                        <input type="number" id="cfg-chat-width" class="form-control" min="20" max="100">
                     </div>
                 </div>
                 <div class="section-header">${htmlText("mobile_search_scraping_parameters")}</div>
@@ -1847,6 +1859,13 @@ const createClientHTML = () => `
                 <div class="form-group">
                     <label for="cfg-stream-retry-delay">${htmlText('mobile_lite_stream_retry')}</label>
                     <input type="number" id="cfg-stream-retry-delay" class="form-control" min="0" step="any">
+                </div>
+                <div class="form-group">
+                    <label for="cfg-tool-display">${htmlText('mobile_lite_tool_display')}</label>
+                    <select id="cfg-tool-display" class="form-control">
+                        <option value="compact">${htmlText('mobile_lite_tool_compact')}</option>
+                        <option value="preview">${htmlText('mobile_lite_tool_preview')}</option>
+                    </select>
                 </div>
                 <div class="section-header">${htmlText("mobile_intercom_memory")}</div>
                 <div class="form-row">
@@ -1927,13 +1946,13 @@ const createClientHTML = () => `
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_time_24h_hh_mm")}</label>
-                        <input type="text" id="sched-time-input" class="form-control" placeholder="14:30">
+                        <input type="text" id="sched-time-input" class="form-control" placeholder="${htmlText('mobile_lite_schedule_time_example')}">
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
                         <label>${htmlText("mobile_date_optional_yyyy_mm_dd")}</label>
-                        <input type="text" id="sched-date-input" class="form-control" placeholder="2026-08-15">
+                        <input type="text" id="sched-date-input" class="form-control" placeholder="${htmlText('mobile_lite_schedule_date_example')}">
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_repeat_cycle")}</label>
@@ -2073,6 +2092,7 @@ const createClientHTML = () => `
         </div>
     </div>
 
+    ${ideMarkup()}
     <script>
         function formatMobileText(template, values) {
             return template.replace(/[{]([a-zA-Z0-9_]+)[}]/g, function (placeholder, key) {
@@ -2497,7 +2517,7 @@ const createClientHTML = () => `
         let currentSuggestions = [];
         let selectedSuggestionIdx = -1;
         let currentPrefix = "";
-        let cachedUserName = localStorage.getItem("federaide-username") || "User";
+        let cachedUserName = localStorage.getItem("federaide-username") || '';
         let cachedUserColor = localStorage.getItem("federaide-usercolor") || "#dda0dd";
         let cachedAgents = [];
         let activeAgentName = "Rita";
@@ -3231,8 +3251,7 @@ const createClientHTML = () => `
         };
 
         document.getElementById('btn-tray-directory').onclick = () => {
-            toggleDrawer(false);
-            openWorkspaceModal("");
+            openMobileIDE('');
         };
 
         const btnTrayTeams = document.getElementById('btn-tray-teams');
@@ -3614,7 +3633,11 @@ const createClientHTML = () => `
                     case "terminal_output":
                     case "terminal_exited":
                     case "terminal_action_result":
-                        receiveTerminalEvent(msg);
+                        if (!receiveIDETerminal(msg)) receiveTerminalEvent(msg);
+                        break;
+
+                    case "ide_response":
+                        receiveIDE(msg);
                         break;
 
                     case "terminal_input":
@@ -3635,11 +3658,11 @@ const createClientHTML = () => `
                         break;
 
                     case "tool_call":
-                        beginToolCard(msg);
+                        beginToolRow(msg);
                         break;
 
-                    case "worker_report_data":
-                        receiveWorkerReport(msg);
+                    case "tool_output_data":
+                        receiveToolOutput(msg);
                         break;
 
                     case "tool_workspace_diff":
@@ -3653,14 +3676,14 @@ const createClientHTML = () => `
 
                     case "tool_result":
                     case "tool_error":
-                        finishToolCard(msg);
+                        finishToolRow(msg);
                         break;
 
                     case "spinner":
                         updateMultiAgentWorkingState(msg.agent, !!msg.show, msg.color);
                         sendToBridge({ action: 'get_turn_status' });
                         if (!msg.show) {
-                            clearPendingToolCards(msg.agent);
+                            clearPendingToolRows(msg.agent);
                             if (innerLife.style.display === 'flex' && innerLifeAgent.value === msg.agent) {
                                 refreshInnerLife();
                             }
@@ -3673,6 +3696,7 @@ const createClientHTML = () => `
                             updateNewChatButtonState();
                         }
                         updateStatusBar(msg);
+                        updateIDEWorkspace(msg.workspace || msg.cwd);
                         renderTurnQueue(msg);
                         if (msg.team !== lastMcpTeam) invalidateMcpOptions(msg.team);
                         break;
@@ -3745,8 +3769,13 @@ const createClientHTML = () => `
                     case "global_settings_saved":
                         globalSave.disabled = false;
                         if (!msg.ok) {
+                            pendingToolDisplay = null;
                             showNotice(msg.error);
                             break;
+                        }
+                        if (pendingToolDisplay) {
+                            setDefaultToolDisplay(pendingToolDisplay);
+                            pendingToolDisplay = null;
                         }
                         if (msg.data) populateGlobalSettingsModal(msg.data);
                         document.getElementById('global-settings-modal').style.display = 'none';
@@ -3784,13 +3813,18 @@ const createClientHTML = () => `
                             
                             const nameSpan = document.createElement('span');
                             nameSpan.style.cssText = 'cursor:pointer; font-size:0.85rem; display:flex; align-items:center; gap:6px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
-                            nameSpan.innerHTML = (item.is_dir ? '📁 ' : '📄 ') + window.electronAPI.escapeHtml(item.name) + (!item.is_dir ? ' <span style="font-size:0.7rem;color:var(--text-dim);">(' + (item.size > 1048576 ? (item.size/1048576).toFixed(1) + 'MB' : (item.size/1024).toFixed(1) + 'KB') + ')</span>' : '');
-                            
-                            if (item.is_dir) {
-                                nameSpan.onclick = () => openWorkspaceModal(msg.current_path ? msg.current_path + "/" + item.name : item.name);
+                            nameSpan.textContent = (item.is_dir ? '📁 ' : '📄 ') + item.name;
+                            if (!item.is_dir) {
+                                const isMB = item.size > 1048576;
+                                const size = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 1 })
+                                    .format(item.size / (isMB ? 1048576 : 1024));
+                                const sizeLabel = formatMobileText(isMB ? ${scriptText('mobile_lite_file_size_mb')} :
+                                    ${scriptText('mobile_lite_file_size_kb')}, { size });
+                                activityText(nameSpan, ' (' + sizeLabel + ')', 'small');
                             }
-
+                            
                             const itemFullPath = msg.current_path ? msg.current_path + "/" + item.name : item.name;
+                            nameSpan.onclick = () => item.is_dir ? openWorkspaceModal(itemFullPath) : openMobileIDE(itemFullPath);
 
                             const btnGroup = document.createElement('div');
                             btnGroup.style.cssText = 'display:flex; gap:4px; align-items:center;';
@@ -3931,12 +3965,16 @@ const createClientHTML = () => `
             });
         }
 
+        function displayUserName() {
+            return !cachedUserName || cachedUserName === 'User' ? ${scriptText('mobile_lite_user')} : cachedUserName;
+        }
+
         function applyUserProfile(data) {
-            cachedUserName = data.user_name || 'User';
+            cachedUserName = data.user_name || '';
             cachedUserColor = data.user_color || '#dda0dd';
             chatContainer.style.setProperty('--user-accent', cachedUserColor);
             chatContainer.querySelectorAll('.user-block .message-author').forEach(author => {
-                author.textContent = cachedUserName;
+                author.textContent = displayUserName();
             });
             try {
                 localStorage.setItem('federaide-username', cachedUserName);
@@ -3966,7 +4004,7 @@ const createClientHTML = () => `
             head.className = 'message-header';
             const icon = activityText(head, user ? '●' : '✦', 'span');
             icon.setAttribute('aria-hidden', 'true');
-            activityText(head, user ? cachedUserName : sender, 'span').className = 'message-author';
+            activityText(head, user ? displayUserName() : sender, 'span').className = 'message-author';
             const body = document.createElement('div');
             body.className = 'message-body';
 
@@ -4186,7 +4224,7 @@ const createClientHTML = () => `
                     ? '<img src="' + window.electronAPI.escapeHtml(att.data) + '" style="height:16px;width:16px;border-radius:3px;object-fit:cover;vertical-align:middle;margin-right:4px;">' 
                     : '📎 ';
                     
-                chip.innerHTML = '<span>' + preview + window.electronAPI.escapeHtml(att.name) + '</span><button type="button" onclick="removeAttachment(' + idx + ')">×</button>';
+                chip.innerHTML = '<span>' + preview + window.electronAPI.escapeHtml(att.name) + '</span><button type="button" aria-label="${htmlText('mobile_lite_remove_attachment')}" onclick="removeAttachment(' + idx + ')">×</button>';
                 pendingAttachmentsBar.appendChild(chip);
             });
         }
@@ -4365,7 +4403,11 @@ const createClientHTML = () => `
                 const headerLine = document.createElement('div');
                 headerLine.style.cssText = 'display: flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; font-family: var(--font-mono);';
                 const agentCol = getAgentColor(t.agent_name);
-                const repeatCap = (t.repeat || 'daily').charAt(0).toUpperCase() + (t.repeat || 'daily').slice(1);
+                const repeatLabels = {
+                    daily: ${scriptText('mobile_daily')}, weekly: ${scriptText('mobile_weekly')},
+                    monthly: ${scriptText('mobile_monthly')}, annually: ${scriptText('mobile_annually')},
+                };
+                const repeatCap = window.electronAPI.escapeHtml(repeatLabels[t.repeat] || repeatLabels.daily);
                 headerLine.innerHTML = '<span style="color:' + agentCol + ';">@' + window.electronAPI.escapeHtml(t.agent_name) + '</span>' +
                     '<span style="color: var(--brand-yellow);">⏰ ' + window.electronAPI.escapeHtml(t.time_str) + '</span>' +
                     '<span style="color: var(--text-dim); font-size: 0.72rem;">[' + repeatCap + (t.date_str ? ' • ' + window.electronAPI.escapeHtml(t.date_str) : '') + ']</span>' +
@@ -4585,11 +4627,11 @@ const createClientHTML = () => `
             tbody.innerHTML = '';
             lastAllTools.forEach(tool => {
                 const row = tbody.insertRow();
-                row.insertCell().textContent = tool;
+                row.insertCell().textContent = toolDisplayName(tool);
                 const permission = document.createElement('select');
                 permission.className = 'form-control tool-permission';
                 permission.dataset.tool = tool;
-                permission.setAttribute('aria-label', tool);
+                permission.setAttribute('aria-label', toolDisplayName(tool));
                 for (const [value, label] of [
                     ['default', ${scriptText('mobile_lite_tool_default')}],
                     ['safe', ${scriptText('mobile_lite_tool_safe')}],
@@ -4680,18 +4722,20 @@ const createClientHTML = () => `
             api_retry_delay: 'cfg-api-retry-delay',
             quota_retry_delay: 'cfg-quota-retry-delay',
             stream_retry_delay: 'cfg-stream-retry-delay',
+            tool_display: 'cfg-tool-display',
             tool_result_visibility: 'cfg-tool-vis',
             keep_verbatim_count: 'cfg-keep-verbatim-count',
         };
         const globalSave = document.getElementById('btn-save-global');
+        let pendingToolDisplay = null;
 
         function populateGlobalSettingsModal(data) {
             applyUserProfile(data);
             chatContainer.dataset.alignment = data.chat_alignment || 'user_right';
             const width = Number(data.chat_width_percent);
-            chatContainer.style.setProperty('--message-width', (width >= 40 && width <= 100 ? width : 80) + '%');
+            chatContainer.style.setProperty('--message-width', (width >= 20 && width <= 100 ? width : 80) + '%');
             for (const [key, id] of Object.entries(globalSettingFields)) {
-                document.getElementById(id).value = data[key] ?? '';
+                document.getElementById(id).value = key === 'tool_display' ? defaultToolDisplay : data[key] ?? '';
             }
             syncColorPicker('cfg-user-color-picker', 'cfg-user-color', data.user_color);
             globalSave.disabled = false;
@@ -4700,11 +4744,13 @@ const createClientHTML = () => `
         globalSave.onclick = () => {
             const settings = {};
             for (const [key, id] of Object.entries(globalSettingFields)) {
+                if (key === 'tool_display') continue;
                 const input = document.getElementById(id);
                 if (!input.reportValidity()) return;
                 if (input.type === 'number' && !Number.isFinite(input.valueAsNumber)) continue;
                 settings[key] = input.type === 'number' ? input.valueAsNumber : input.value.trim();
             }
+            pendingToolDisplay = document.getElementById(globalSettingFields.tool_display).value;
             globalSave.disabled = true;
             sendToBridge({ action: 'save_global_settings', settings });
         };
@@ -4757,7 +4803,7 @@ const createClientHTML = () => `
                     options.appendChild(button);
                 });
             } else {
-                title.innerText = formatMobileText(${scriptText("mobile_tool_authorization_tool_agent")}, { tool: msg.tool_name, agent: msg.agent_name });
+                title.innerText = formatMobileText(${scriptText("mobile_tool_authorization_tool_agent")}, { tool: toolDisplayName(msg.tool_name), agent: msg.agent_name });
                 description.innerText = ${scriptText("mobile_the_agent_has_requested_execution_of_the_following")};
                 approve.innerText = ${scriptText("mobile_approve")};
             }
@@ -4892,6 +4938,7 @@ const createClientHTML = () => `
         ${terminalView()}
         ${chatActivity()}
         ${innerLifeView()}
+        ${ideView()}
         ${liteCommands()}
     </script>
 </body>
@@ -4936,6 +4983,7 @@ export default function App() {
   const webQueue = useRef([]);
   const temporaryShares = useRef(new Map());
   const fullAutoAuthorized = useRef(false);
+  const ideVisible = useRef(false);
 
   // Catch unhandled JS errors and show them on-screen
   useEffect(() => {
@@ -5006,7 +5054,10 @@ export default function App() {
       return;
     }
     let mounted = true;
-    Notifications.requestPermissionsAsync().catch(() => {});
+    configureAgentNotifications()
+      .catch(() => {})
+      .then(() => Notifications.requestPermissionsAsync())
+      .catch(() => {});
 
     const logSub = termuxEmitter?.addListener('onTermuxLog', (event) => {
       const message = event.key ? uiText(event.key, event.values) : event.message || '';
@@ -5015,6 +5066,7 @@ export default function App() {
     const messageSub = termuxEmitter?.addListener('onLiteMessage', ({ raw }) => {
       try {
         const message = JSON.parse(raw);
+        if (message.detail && message.ok !== true) addTermuxLog(message.detail, 'error');
         if (message.type === 'ready') {
           if (message.protocol !== PROTOCOL_VERSION) {
             setInitStatus(uiText('mobile_lite_protocol_mismatch'));
@@ -5050,6 +5102,7 @@ export default function App() {
             sendRequest({ action: 'get_global_settings' }).catch(() => {});
           } else if (message.code === 'authentication_required' || message.code === 'authentication_failed') {
             passwordRef.current = '';
+            ideVisible.current = false;
             setIsLocked(true);
             setAuthError(bridgeError(message.code));
             return;
@@ -5058,7 +5111,9 @@ export default function App() {
               setUILanguage(message.data?.ui_language)) {
             refreshChatForLocale.current = true;
             webViewReady.current = false;
+            ideVisible.current = false;
             setClientHTML(createClientHTML());
+            configureAgentNotifications().catch(() => {});
           }
           if (message.action === 'prepare_share' && message.ok) {
             Sharing.shareAsync(`file://${message.path}`, {
@@ -5088,6 +5143,7 @@ export default function App() {
     });
     const exitSub = termuxEmitter?.addListener('onLiteExit', ({ code }) => {
       passwordRef.current = '';
+      ideVisible.current = false;
       pendingUnlock.current = null;
       setAuthPending(false);
       setIsLocked(true);
@@ -5122,6 +5178,10 @@ export default function App() {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
       if (showTermuxModal) {
         setShowTermuxModal(false);
+        return true;
+      }
+      if (ideVisible.current) {
+        webViewRef.current?.injectJavaScript('handleIDEBack(); true;');
         return true;
       }
       webViewRef.current?.injectJavaScript(`
@@ -5185,6 +5245,11 @@ export default function App() {
       const rawData = event.nativeEvent.data;
       const parsed = JSON.parse(rawData);
       if (!passwordRef.current) return;
+
+      if (parsed.type === '_ide_visibility') {
+        ideVisible.current = parsed.visible === true;
+        return;
+      }
 
       if (parsed.type === '_request_full_auto_auth') {
         try {

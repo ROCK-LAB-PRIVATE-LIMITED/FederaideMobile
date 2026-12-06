@@ -1,12 +1,12 @@
 import { scriptText, scriptTextMap } from './uiText';
 
 export const chatActivity = () => `
-        const pendingToolCards = new Map();
-        const agentShellCards = new Map();
+        const pendingToolRows = new Map();
+        const agentShellRows = new Map();
         const isTerminalTool = name => name === 'run_terminal_command' || name === 'resume_terminal_command';
 
-        const workerRefinements = new Map();
-        let workerRefinementSequence = 0;
+        const toolOutputRequests = new Map();
+        let toolOutputSequence = 0;
         let chatSessionID = '';
         let turnStatusTimer;
         const turnQueue = document.getElementById('turn-queue');
@@ -80,20 +80,32 @@ export const chatActivity = () => `
             return rows;
         }
 
-        function appendDiff(parent, change, open = false) {
-            const rows = diffRows(change.before, change.after);
-            const added = rows.filter(row => row[0] === '+').length;
-            const removed = rows.filter(row => row[0] === '-').length;
-            if (!added && !removed) return false;
-            const details = document.createElement('details');
-            details.className = 'diff-file';
-            const summary = activityText(details, change.path, 'summary');
+        function appendDiffSummary(parent, label, added, removed, inline) {
+            const summary = document.createElement(inline ? 'div' : 'summary');
+            parent.appendChild(summary);
+            if (inline) {
+                summary.className = 'tool-diff-summary';
+                activityText(summary, label, 'span').className = 'tool-diff-path';
+            } else {
+                summary.textContent = label;
+            }
             const stats = activityText(summary, '', 'span');
             stats.className = 'diff-stats';
             activityText(stats, '+' + added, 'span').className = 'diff-added';
             activityText(stats, ' −' + removed, 'span').className = 'diff-removed';
+        }
+
+        function appendDiff(parent, change, open = false, inline = false) {
+            const rows = diffRows(change.before, change.after);
+            const added = rows.filter(row => row[0] === '+').length;
+            const removed = rows.filter(row => row[0] === '-').length;
+            if (!added && !removed) return false;
+            const details = document.createElement(inline ? 'div' : 'details');
+            details.className = inline ? 'tool-diff' : 'diff-file';
+            const marker = !change.before ? '+ ' : !change.after ? '− ' : '~ ';
+            appendDiffSummary(details, inline ? marker + change.path : change.path, added, removed, inline);
             function expand() {
-                if (!details.open || details.querySelector('.diff-lines')) return;
+                if ((!inline && !details.open) || details.querySelector('.diff-lines')) return;
                 const body = document.createElement('div');
                 body.className = 'diff-lines';
                 const visible = new Set();
@@ -102,11 +114,11 @@ export const chatActivity = () => `
                 });
                 let skipped = false;
                 for (let index = 0; index < rows.length; index++) {
-                    if (body.childElementCount >= 500) {
+                    if (!inline && body.childElementCount >= 500) {
                         activityText(body, ${scriptText('mobile_lite_diff_more')});
                         break;
                     }
-                    if (!visible.has(index)) {
+                    if (!inline && !visible.has(index)) {
                         if (!skipped) activityText(body, '⋯');
                         skipped = true;
                         continue;
@@ -115,6 +127,7 @@ export const chatActivity = () => `
                     const [kind, oldLine, newLine, code] = rows[index];
                     const line = document.createElement('div');
                     line.className = 'diff-line';
+                    if (inline && rows.length > 12 && index >= 10) line.classList.add('tool-full-only');
                     line.dataset.kind = kind;
                     activityText(line, oldLine, 'span').className = 'diff-number';
                     activityText(line, newLine, 'span').className = 'diff-number';
@@ -122,30 +135,39 @@ export const chatActivity = () => `
                     activityText(line, code, 'code');
                     body.appendChild(line);
                 }
+                if (inline && rows.length > 12) appendMoreLines(body, rows.length - 10);
                 details.appendChild(body);
             }
-            details.addEventListener('toggle', expand);
+            if (!inline) details.addEventListener('toggle', expand);
             parent.appendChild(details);
             details.open = open;
             expand();
             return true;
         }
 
-        function showWorkspaceDiff(parent, changes) {
+        function showWorkspaceDiff(parent, changes, inline = false) {
             const opened = new Set(Array.from(parent.querySelectorAll('.diff-file[open] summary'), row => row.firstChild?.textContent));
             parent.replaceChildren();
             if (!changes?.length) return;
-            activityText(parent, ${scriptText('mobile_lite_workspace_changes')}, 'small');
-            for (const change of changes) appendDiff(parent, change, opened.has(change.path));
+            activityText(parent, ${scriptText('mobile_lite_workspace_changes')}, 'small').className = 'tool-detail';
+            for (const change of changes) appendDiff(parent, change, opened.has(change.path), inline);
         }
 
-        function renderEditPreview(parent, name, args = {}, before, open = false) {
+        function renderEditPreview(parent, name, args = {}, before, open = false, inline = false) {
             if (name === 'edit_file' && (args.search || args.replace)) {
-                return appendDiff(parent, { path: args.filepath || '', before: args.search || '', after: args.replace || '' }, open);
+                return appendDiff(parent, { path: args.filepath || '', before: args.search || '', after: args.replace || '' }, open, inline);
             }
             if (name === 'save_file' && typeof args.content === 'string') {
                 if (typeof before === 'string') {
-                    return appendDiff(parent, { path: args.filepath || '', before, after: args.content }, open);
+                    return appendDiff(parent, { path: args.filepath || '', before, after: args.content }, open, inline);
+                }
+                if (inline) {
+                    const added = args.content ? args.content.replace(/\\n$/, '').split('\\n').length : 0;
+                    appendDiffSummary(parent, '+ ' + (args.filepath || ''), added, 0, true);
+                    const detail = activityText(parent, '');
+                    detail.className = 'tool-detail';
+                    showToolOutput(detail, args.content, 8, true);
+                    return true;
                 }
                 if (open) return appendDiff(parent, { path: args.filepath || '', before: '', after: args.content }, open);
                 activityText(parent, args.content.slice(0, 12000), 'pre');
@@ -156,44 +178,208 @@ export const chatActivity = () => `
 
         const toolLabels = ${scriptTextMap('mobile_lite_tool_label_')};
 
-        function makeToolCard(msg, card) {
-            const args = msg.arguments || {};
-            if (!card) {
-                hideWelcomeHero();
-                card = document.createElement('section');
-                card.className = 'lite-activity-card';
-                card.style.setProperty('--activity-accent', getAgentColor(msg.agent));
-                chatContainer.appendChild(card);
-            }
-            const frame = document.createElement('div');
-            frame.className = 'tool-frame';
-            const title = document.createElement('div');
-            title.className = 'tool-heading';
-            activityText(title, msg.tool_name === 'dispatch_subagent' ?
-                ${scriptText('mobile_lite_workers')} : (toolLabels[msg.tool_name] || msg.tool_name), 'strong');
-            const status = activityText(title, ${scriptText('mobile_lite_tool_pending')}, 'small');
-            status.className = 'tool-status';
-            frame.appendChild(title);
-            activityText(frame, msg.agent, 'small').className = 'tool-agent';
-
-            const target = args.filepath || args.command || args.session_id || args.url || args.query;
-            if (typeof target === 'string' && target) activityText(frame, target, 'div').className = 'tool-target';
-
-            const output = activityText(frame, '');
-            const diff = activityText(frame, '');
-            const changes = activityText(frame, '');
-            card.appendChild(frame);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
-            return { card, status, args, output, diff, changes };
+        function toolDisplayName(name) {
+            return Object.hasOwn(toolLabels, name) ? toolLabels[name] : name;
         }
 
-        function beginToolCard(msg) {
+        const inlineToolLabels = {
+            read: ${scriptText('read')}, run_terminal_command: ${scriptText('bash')},
+            edit_file: ${scriptText('edit')}, save_file: ${scriptText('write')},
+            renderpdf: ${scriptText('render_pdf')}, fetch_url: ${scriptText('fetch')},
+            search_web: ${scriptText('search')}, dispatch_subagent: ${scriptText('private_subagent')},
+            send_team_dispatch: ${scriptText('cross_team_dispatch')}, update_core_memory: ${scriptText('core_memory')},
+            search_episodic_memory: ${scriptText('search_memory')}, retrieve_episodic_memory: ${scriptText('recall_session')},
+            get_toolresult: ${scriptText('read_tool_result')}, set_toolresult: ${scriptText('toggle_visibility')},
+            get_user_clarification: ${scriptText('clarify')}, resume_terminal_command: ${scriptText('mobile_lite_tool_label_resume_terminal_command')},
+        };
+
+        const toolRowEntries = new WeakMap();
+        const toolDisplayPreference = 'federaide-tool-display';
+        let defaultToolDisplay = 'compact';
+        try {
+            if (localStorage.getItem(toolDisplayPreference) === 'preview') defaultToolDisplay = 'preview';
+        } catch (_) {}
+
+        function setDefaultToolDisplay(value) {
+            defaultToolDisplay = value === 'preview' ? 'preview' : 'compact';
+            try { localStorage.setItem(toolDisplayPreference, defaultToolDisplay); } catch (_) {}
+            for (const row of chatContainer.querySelectorAll('.tool-activity')) {
+                const entry = toolRowEntries.get(row);
+                if (!entry.overridden) setToolLevel(entry, defaultToolDisplay);
+            }
+        }
+
+        const toolLevels = ['compact', 'preview', 'full'];
+        const toolLevelActions = {
+            compact: ${scriptText('mobile_lite_tool_show_preview')}, preview: ${scriptText('mobile_lite_tool_show_full')},
+            full: ${scriptText('mobile_lite_tool_collapse')},
+        };
+
+        const toolParamScroll = new WeakMap();
+        const toolMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+        const toolParamResize = typeof ResizeObserver === 'function' ? new ResizeObserver(records => {
+            for (const { target } of records) {
+                updateToolParamScroll(toolParamScroll.get(target) || toolParamScroll.get(target.parentElement));
+            }
+        }) : null;
+        const toolParamVisibility = typeof IntersectionObserver === 'function' ? new IntersectionObserver(records => {
+            for (const { target, isIntersecting } of records) {
+                const entry = toolParamScroll.get(target);
+                if (!entry) continue;
+                entry.visible = isIntersecting;
+                updateToolParamScroll(entry);
+            }
+        }, { root: chatContainer }) : null;
+        toolMotion?.addEventListener('change', () => {
+            for (const row of chatContainer.querySelectorAll('.tool-activity')) {
+                updateToolParamScroll(toolRowEntries.get(row));
+            }
+        });
+
+        function updateToolParamScroll(entry) {
+            if (!entry) return;
+            const { params, track, row } = entry;
+            const distance = entry.visible && !toolMotion?.matches && row.dataset.level !== 'full' && params.clientWidth > 0
+                ? track.scrollWidth - params.clientWidth : 0;
+            const overflow = distance > 1 ? distance : 0;
+            if (overflow === entry.scrollDistance) return;
+            entry.scrollDistance = overflow;
+            entry.scrollAnimation?.cancel();
+            entry.scrollAnimation = null;
+            if (!overflow) return;
+
+            const column = parseFloat(getComputedStyle(track).fontSize) * 0.6;
+            const steps = Math.max(1, Math.round(overflow / column));
+            // Fedlite's default start, column step, and repeat delays.
+            const startDelay = 1000, stepTime = 300, repeatDelay = 5000;
+            const end = startDelay + steps * stepTime;
+            const duration = end + repeatDelay;
+            const shifted = 'translateX(' + -overflow + 'px)';
+            entry.scrollAnimation = track.animate([
+                { transform: 'translateX(0)', offset: 0 },
+                { transform: 'translateX(0)', offset: startDelay / duration, easing: 'steps(' + steps + ', end)' },
+                { transform: shifted, offset: end / duration },
+                { transform: shifted, offset: 1 },
+            ], { duration, iterations: Infinity });
+        }
+
+        function setToolLevel(entry, level) {
+            entry.row.dataset.level = level;
+            entry.heading.setAttribute('aria-expanded', String(level !== 'compact'));
+            entry.heading.title = toolLevelActions[level];
+            updateToolParamScroll(entry);
+            if (level === 'full') requestFullToolOutput(entry);
+        }
+
+        function toolParams(args) {
+            const primary = ['filepath', 'path', 'command', 'query', 'url', 'target_team', 'skill_name', 'section', 'session_id']
+                .find(key => args[key] != null && args[key] !== '');
+            const omit = new Set([primary, 'content', 'search', 'replace', 'input']);
+            const display = value => (typeof value === 'object' ? JSON.stringify(value) : String(value))
+                .replace(/\\s+/g, ' ').trim();
+            const extra = Object.keys(args).sort()
+                .filter(key => !omit.has(key) && !/(password|secret|token|api[_-]?key|credential|authorization)/i.test(key))
+                .map(key => key + '=' + display(args[key]));
+            return [primary ? display(args[primary]) : '', extra.length ? '(' + extra.join(', ') + ')' : '']
+                .filter(Boolean).join(' ');
+        }
+
+        function appendMoreLines(parent, count) {
+            const hint = formatMobileText(${scriptText('mobile_lite_tool_more_lines')}, { count });
+            activityText(parent, hint, 'div').className = 'tool-more-lines tool-preview-only';
+        }
+
+        function showToolOutput(parent, text, maxLines = 10, numbered = false) {
+            if (!text?.trim()) return;
+            if (!numbered) {
+                try {
+                    text = JSON.stringify(JSON.parse(text), null, 2);
+                    numbered = true;
+                } catch (_) {}
+            }
+            const lines = text.replace(/\\r\\n/g, '\\n').replace(/\\n$/, '').split('\\n');
+            const previewLimit = lines.length > maxLines + 1 ? maxLines : lines.length;
+            const preview = activityText(parent, '');
+            preview.className = 'tool-preview-only';
+            for (let index = 0; index < previewLimit; index++) {
+                const line = activityText(preview, lines[index] || ' ');
+                line.className = 'tool-output-line';
+                if (numbered) line.dataset.line = index + 1;
+            }
+            if (lines.length > previewLimit) appendMoreLines(preview, lines.length - previewLimit);
+            const full = activityText(parent, text, 'pre');
+            full.className = 'tool-full-only tool-output-full';
+        }
+
+        function makeToolRow(msg) {
+            const args = msg.arguments || {};
+            hideWelcomeHero();
+            const row = document.createElement('section');
+            row.className = 'tool-activity';
+            row.style.setProperty('--activity-accent', /^#[a-f0-9]{6}$/i.test(msg.color) ? msg.color : getAgentColor(msg.agent));
+            const heading = activityText(row, '', 'button');
+            heading.type = 'button';
+            heading.className = 'tool-heading';
+            const icon = activityText(heading, '', 'span');
+            icon.className = 'tool-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            activityText(heading, msg.agent || '', 'span').className = 'tool-agent';
+            const arrow = activityText(heading, '→', 'span');
+            arrow.className = 'tool-arrow';
+            arrow.setAttribute('aria-hidden', 'true');
+            activityText(heading, (Object.hasOwn(inlineToolLabels, msg.tool_name) && inlineToolLabels[msg.tool_name]) ||
+                toolDisplayName(msg.tool_name), 'strong').className = 'tool-name';
+            const params = toolParams(args);
+            const paramsViewport = activityText(heading, '', 'span');
+            paramsViewport.className = 'tool-params';
+            const paramsTrack = params ? activityText(paramsViewport, params, 'span') : null;
+            const status = activityText(heading, '', 'span');
+            status.className = 'tool-status-caption';
+            const body = activityText(row, '');
+            body.className = 'tool-body';
+            const tail = activityText(body, '');
+            tail.className = 'tool-tail';
+            if (params) activityText(body, params).className = 'tool-full-only tool-full-params';
+            const activity = activityText(body, '');
+            activity.className = 'tool-activity-status tool-detail';
+            const diff = activityText(body, '');
+            const output = activityText(body, '');
+            output.className = 'tool-detail';
+            const changes = activityText(body, '');
+            const changeLog = activityText(body, '');
+            const entry = { row, heading, icon, tail, status, activity, output, diff, changes, changeLog,
+                params: paramsViewport, track: paramsTrack, scrollDistance: 0 };
+            toolRowEntries.set(row, entry);
+            setToolLevel(entry, defaultToolDisplay);
+            heading.onclick = () => {
+                entry.overridden = true;
+                const next = (toolLevels.indexOf(row.dataset.level) + 1) % toolLevels.length;
+                setToolLevel(entry, toolLevels[next]);
+            };
+            body.onclick = () => {
+                if (!window.getSelection()?.toString()) heading.click();
+            };
+            const follow = isChatFollowing();
+            chatContainer.appendChild(row);
+            if (paramsTrack && toolParamVisibility && toolParamResize && typeof paramsTrack.animate === 'function') {
+                paramsTrack.className = 'tool-params-track';
+                toolParamScroll.set(paramsViewport, entry);
+                toolParamResize.observe(paramsViewport);
+                toolParamResize.observe(paramsTrack);
+                toolParamVisibility.observe(paramsViewport);
+            }
+            if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
+            return entry;
+        }
+
+        function beginToolRow(msg) {
             const name = msg.tool_name;
             const args = msg.arguments || {};
             const key = JSON.stringify([msg.agent, name]);
-            const queue = pendingToolCards.get(key) || [];
-            const entry = makeToolCard(msg, isTerminalTool(name) ? agentShellCards.get(args.session_id) : null);
-            if (isTerminalTool(name) && args.session_id) agentShellCards.set(args.session_id, entry.card);
+            const queue = pendingToolRows.get(key) || [];
+            const entry = makeToolRow(msg);
+            markToolRunning(entry);
+            if (isTerminalTool(name) && args.session_id) agentShellRows.set(args.session_id, entry.row);
             if (name === 'dispatch_subagent') {
                 const tasks = Array.isArray(args.tasks) ? args.tasks : [args];
                 for (const task of tasks) {
@@ -201,70 +387,61 @@ export const chatActivity = () => `
                     if (task?.stop_criteria) activityText(entry.output, task.stop_criteria, 'small');
                 }
             }
-            renderEditPreview(entry.diff, name, args, msg.before);
+            renderEditPreview(entry.diff, name, args, msg.before, false, true);
+            entry.hasEditPreview = entry.diff.hasChildNodes();
             queue.push(entry);
-            pendingToolCards.set(key, queue);
+            pendingToolRows.set(key, queue);
         }
 
-        function terminalCardOutput(entry, text, lastLine = '') {
-            if (!entry.transcript) {
-                const panel = document.createElement('details');
-                panel.className = 'terminal-transcript';
-                const summary = activityText(panel, ${scriptText('mobile_lite_terminal_output')}, 'summary');
-                const tail = activityText(summary, '', 'span');
-                tail.className = 'terminal-tail';
-                const body = activityText(panel, '', 'pre');
-                entry.output.appendChild(panel);
-                entry.transcript = { body, tail };
-            }
-            const { body, tail } = entry.transcript;
-            const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 32;
-            body.textContent = text;
-            tail.textContent = lastLine || text.trimEnd().split('\\n').pop() || '';
-            tail.hidden = !tail.textContent;
-            if (follow) body.scrollTop = body.scrollHeight;
+        function showTerminalOutput(entry, text, lastLine = '') {
+            const follow = isChatFollowing();
+            entry.output.replaceChildren();
+            showToolOutput(entry.output, text);
+            entry.tail.textContent = lastLine || text.trimEnd().split(/[\\r\\n]+/).pop() || '';
+            if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function setToolStatus(entry, state, text) {
+            entry.row.dataset.state = state;
+            entry.icon.textContent = { success: '✓', error: '×', waiting: '●', paused: '●', interrupted: '○', running: '●' }[state];
+            entry.status.textContent = text;
+            entry.activity.textContent = state === 'success' ? '' : text;
         }
 
         function markToolRunning(entry) {
-            entry.status.dataset.state = 'running';
-            entry.status.textContent = ${scriptText('mobile_lite_tool_running')};
+            setToolStatus(entry, 'running', ${scriptText('mobile_lite_tool_running')});
         }
 
         function routeTerminalLog(msg) {
-            const entry = pendingToolCards.get(JSON.stringify([msg.agent, 'run_terminal_command']))?.[0] ||
-                pendingToolCards.get(JSON.stringify([msg.agent, 'resume_terminal_command']))?.[0];
+            const entry = pendingToolRows.get(JSON.stringify([msg.agent, 'run_terminal_command']))?.[0] ||
+                pendingToolRows.get(JSON.stringify([msg.agent, 'resume_terminal_command']))?.[0];
             if (!entry) return false;
             const text = msg.content || '';
-            if (text.startsWith('Running command: ') || text.startsWith('[TERM_WAIT]')) {
-                entry.terminalRunning = true;
+            if (text.startsWith('[TERM_WAIT]') || /^(?:Running command: |Resuming term_\\d+ |Waiting on term_\\d+ |Sending EOF \\(Ctrl\\+D\\) to term_\\d+)/.test(text)) {
                 markToolRunning(entry);
                 const seconds = text.startsWith('[TERM_WAIT]') ? text.slice('[TERM_WAIT]'.length).trim() : '';
                 if (seconds && !entry.streamText) {
-                    terminalCardOutput(entry, '', formatMobileText(${scriptText('mobile_lite_terminal_wait_countdown')}, { seconds }));
+                    showTerminalOutput(entry, '', formatMobileText(${scriptText('mobile_lite_terminal_wait_countdown')}, { seconds }));
                 }
                 return true;
             }
-            if (!entry.terminalRunning) return false;
+            if (entry.row.dataset.state !== 'running') return false;
             entry.streamText = ((entry.streamText || '') + text + '\\n').slice(-16000);
-            terminalCardOutput(entry, entry.streamText);
+            showTerminalOutput(entry, entry.streamText);
             return true;
         }
 
         function toolWaiting(msg) {
-            const entry = pendingToolCards.get(JSON.stringify([msg.agent_name, msg.tool_name]))?.[0];
+            const entry = pendingToolRows.get(JSON.stringify([msg.agent_name, msg.tool_name]))?.[0];
             if (!entry) return;
-            entry.status.dataset.state = 'waiting';
-            entry.status.textContent = ${scriptText('mobile_lite_tool_approval')};
+            setToolStatus(entry, 'waiting', ${scriptText('mobile_lite_tool_approval')});
         }
 
         function toolDecision(msg, approved) {
-            const entry = pendingToolCards.get(JSON.stringify([msg.agent_name, msg.tool_name]))?.[0];
+            const entry = pendingToolRows.get(JSON.stringify([msg.agent_name, msg.tool_name]))?.[0];
             if (!entry) return;
             if (approved) markToolRunning(entry);
-            else {
-                entry.status.dataset.state = 'error';
-                entry.status.textContent = ${scriptText('mobile_lite_tool_rejected')};
-            }
+            else setToolStatus(entry, 'error', ${scriptText('mobile_lite_tool_rejected')});
         }
 
         function terminalResultText(output, paused) {
@@ -278,22 +455,36 @@ export const chatActivity = () => `
                 if (msg.session_id === shellID) showWorkspaceDiff(document.getElementById('terminal-changes'), msg.changes);
                 return;
             }
-            const entry = pendingToolCards.get(JSON.stringify([msg.agent, msg.tool_name]))?.[0];
-            if (entry) showWorkspaceDiff(entry.changes, msg.changes);
+            const entry = pendingToolRows.get(JSON.stringify([msg.agent, msg.tool_name]))?.[0];
+            if (entry) {
+                const follow = isChatFollowing();
+                showWorkspaceDiff(entry.changes, msg.changes, true);
+                entry.workspaceChangePaths = new Set((msg.changes || []).map(change => change.path));
+                renderTerminalSummaries(entry);
+                if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
+            }
         }
 
         function appendTerminalSummary(msg) {
-            const entry = pendingToolCards.get(JSON.stringify([msg.agent, msg.tool_name]))?.[0];
-            if (entry) appendOutput(entry.output, msg.content, ${scriptText('mobile_lite_workspace_changes')});
+            const entry = pendingToolRows.get(JSON.stringify([msg.agent, msg.tool_name]))?.[0];
+            if (entry) {
+                entry.gitChangeSummary = msg.content;
+                renderTerminalSummaries(entry);
+            }
         }
 
-        function appendOutput(parent, output, title, open = false) {
-            if (!output) return;
-            const details = document.createElement('details');
-            details.open = open;
-            activityText(details, title, 'summary');
-            activityText(details, output, 'pre');
-            parent.appendChild(details);
+        function renderTerminalSummaries(entry) {
+            entry.changeLog.replaceChildren();
+            if (!entry.gitChangeSummary) return;
+            for (const line of entry.gitChangeSummary.split('\\n')) {
+                const quotedPath = line.match(/^[^"]*("(?:\\\\.|[^"\\\\])*")/)?.[1];
+                if (quotedPath && entry.workspaceChangePaths) {
+                    try {
+                        if (entry.workspaceChangePaths.has(JSON.parse(quotedPath))) continue;
+                    } catch (_) {}
+                }
+                if (line) activityText(entry.changeLog, line).className = 'tool-diff-summary';
+            }
         }
 
         function renderWorkerReports(parent, raw) {
@@ -302,8 +493,8 @@ export const chatActivity = () => `
             if (!Array.isArray(reports)) return false;
             for (const report of reports) {
                 if (!report?.worker_id) continue;
-                const details = document.createElement('details');
-                activityText(details, report.worker_id + (report.error ? ' · ' + ${scriptText('mobile_lite_worker_failed')} : ''), 'summary');
+                const details = activityText(parent, '');
+                activityText(details, report.worker_id + (report.error ? ' · ' + ${scriptText('mobile_lite_worker_failed')} : ''), 'strong');
                 for (const [label, value] of [
                     [${scriptText('mobile_lite_worker_report')}, report.report || report.error],
                     [${scriptText('mobile_lite_worker_criteria')}, report.stop_criteria_assessment],
@@ -312,106 +503,121 @@ export const chatActivity = () => `
                 ]) {
                     if (!value) continue;
                     activityText(details, label, 'strong');
-                    activityText(details, value, 'pre');
+                    activityText(details, value, 'pre').className = 'tool-output-full';
                 }
-                parent.appendChild(details);
             }
             return true;
         }
 
-        function retryWorkerReport(id, session, agent, prefix, parent, printed) {
-            if (!session) return;
-            workerRefinements.set(id, { session, agent, prefix, parent, printed, remaining: 10 });
+        function requestFullToolOutput(entry) {
+            const result = entry.result;
+            if (!result?.truncated || entry.outputRequest || !result.session) return;
+            const id = String(++toolOutputSequence);
+            entry.outputRequest = id;
+            toolOutputRequests.set(id, { entry, attempts: 0 });
+            pollToolOutput(id);
         }
 
-        function pollWorkerReport(id) {
-            const report = workerRefinements.get(id);
-            if (!report || report.remaining-- <= 0) {
-                workerRefinements.delete(id);
+        function pollToolOutput(id) {
+            const request = toolOutputRequests.get(id);
+            if (!request) return;
+            const { entry } = request;
+            if (entry.row.dataset.level !== 'full' || request.attempts >= 10) {
+                toolOutputRequests.delete(id);
+                entry.outputRequest = null;
                 return;
             }
-            setTimeout(() => {
-                if (!workerRefinements.has(id)) return;
-                sendToBridge({ action: 'get_worker_report', value: id, session_id: report.session,
-                    name: report.agent, text: report.prefix });
-            }, 1200);
+            request.attempts++;
+            const result = entry.result;
+            sendToBridge({ action: 'get_tool_output', value: id, session_id: result.session,
+                name: result.agent, operation: result.name, text: result.prefix });
         }
 
-        function receiveWorkerReport(msg) {
-            const report = workerRefinements.get(msg.value);
-            if (!report) return;
+        function receiveToolOutput(msg) {
+            const request = toolOutputRequests.get(msg.value);
+            if (!request) return;
             if (!msg.content) {
-                pollWorkerReport(msg.value);
+                setTimeout(() => pollToolOutput(msg.value), 1200);
                 return;
             }
-            report.printed.remove();
-            renderWorkerReports(report.parent, msg.content);
-            workerRefinements.delete(msg.value);
+            toolOutputRequests.delete(msg.value);
+            const { entry } = request;
+            entry.outputRequest = null;
+            entry.result.truncated = false;
+            renderToolResult(entry, msg.content);
         }
 
-        function finishToolCard(msg) {
+        function renderToolResult(entry, output) {
+            const { name, paused, truncated, failed } = entry.result;
+            entry.output.replaceChildren();
+            if (isTerminalTool(name)) {
+                const transcript = terminalResultText(output, paused);
+                const exit = transcript.trimEnd().match(/(?:^|\\n)EXIT_ERROR:\\s*([^\\n]*)$/);
+                const summary = exit ? transcript.slice(0, exit.index) : transcript;
+                const streamed = entry.streamText || '';
+                if (summary || streamed) showTerminalOutput(entry, truncated && streamed ? streamed : summary || streamed);
+                if (exit?.[1]) {
+                    const error = formatMobileText(${scriptText('mobile_lite_tool_exit_error')}, { detail: exit[1] });
+                    activityText(entry.output, error).className = 'tool-exit-error';
+                }
+            } else if (!entry.hasEditPreview || failed) {
+                showToolOutput(entry.output, output);
+                if (name === 'dispatch_subagent') {
+                    const reports = activityText(entry.output, '');
+                    if (renderWorkerReports(reports, output)) {
+                        entry.output.querySelector('.tool-output-full')?.remove();
+                        reports.className = 'tool-full-only tool-worker-reports';
+                    } else reports.remove();
+                }
+            }
+        }
+
+        function finishToolRow(msg) {
             const name = msg.tool_name;
             const key = JSON.stringify([msg.agent, name]);
-            const queue = pendingToolCards.get(key);
-            const entry = queue?.shift() || makeToolCard(msg);
-            if (!queue?.length) pendingToolCards.delete(key);
+            const queue = pendingToolRows.get(key);
+            const entry = queue?.shift() || makeToolRow(msg);
+            if (!queue?.length) pendingToolRows.delete(key);
             const output = msg.summary || '';
-            const failed = msg.type === 'tool_error' || /^Error:|^MCP Error:|^MCP Tool Execution Failed:|EXIT_ERROR:/.test(output);
+            const failed = msg.type === 'tool_error' || /^(?:Error[: ]|MCP Error:|MCP Tool Execution Failed:)/.test(output) ||
+                (isTerminalTool(name) && /(?:^|\\n)EXIT_ERROR:[^\\n]*$/.test(output.trimEnd()));
             const rejected = output.includes('was rejected by the user');
             const paused = isTerminalTool(name) && output.startsWith('[TERMINAL PAUSED');
-            entry.status.dataset.state = failed || rejected ? 'error' : paused ? 'waiting' : 'success';
-            entry.status.textContent = rejected ? ${scriptText('mobile_lite_tool_rejected')} :
-                failed ? ${scriptText('mobile_lite_tool_error')} :
-                paused ? ${scriptText('mobile_lite_tool_paused')} : ${scriptText('mobile_done')};
-
-            if (isTerminalTool(name)) {
-                const sessionID = output.match(/^Session ID:\\s*(term_\\d+)\\s*$/m)?.[1];
-                if (sessionID && !msg.silent) agentShellCards.set(sessionID, entry.card);
-                const summary = terminalResultText(output, paused);
-                const streamed = entry.streamText || '';
-                const truncated = output.length > 4000 && output.endsWith('...');
-                if (summary || streamed) terminalCardOutput(entry, truncated && streamed ? streamed : summary || streamed);
-            } else if (name === 'dispatch_subagent') {
-                if (!renderWorkerReports(entry.output, output)) {
-                    const fallback = activityText(entry.output, '');
-                    appendOutput(fallback, output, ${scriptText('mobile_lite_worker_report')});
-                    if (output.endsWith('...') && !msg.silent) {
-                        retryWorkerReport(String(++workerRefinementSequence), chatSessionID, msg.agent,
-                            output.slice(0, 2000), entry.output, fallback);
-                    }
-                }
-            } else {
-                appendOutput(entry.output, output, ${scriptText('mobile_lite_tool_output')}, failed || rejected);
-            }
+            setToolStatus(entry, failed || rejected ? 'error' : paused ? 'paused' : 'success',
+                rejected ? ${scriptText('mobile_lite_tool_rejected')} : failed ? ${scriptText('mobile_lite_tool_error')} :
+                paused ? ${scriptText('mobile_lite_tool_paused')} : ${scriptText('mobile_done')});
+            const sessionID = isTerminalTool(name) && output.match(/^Session ID:\\s*(term_\\d+)\\s*$/m)?.[1];
+            if (sessionID && !msg.silent) agentShellRows.set(sessionID, entry.row);
+            if (failed || rejected) entry.diff.replaceChildren();
+            const bytes = !msg.silent && output.endsWith('...') ? new TextEncoder().encode(output).length : 0;
+            // A UTF-8 character split at Fedlite's cutoff may become a replacement character.
+            const truncated = bytes >= 4003 && bytes <= 4005;
+            entry.result = { name, paused, failed: failed || rejected, agent: msg.agent, session: chatSessionID, truncated,
+                prefix: truncated ? output.slice(0, -3).replace(/\uFFFD$/, '') : '' };
+            renderToolResult(entry, output);
+            if (entry.row.dataset.level === 'full') requestFullToolOutput(entry);
         }
 
-        function clearPendingToolCards(agent) {
-            for (const [id, report] of workerRefinements) {
-                if (report.agent === agent && !report.started) {
-                    report.started = true;
-                    pollWorkerReport(id);
-                }
-            }
-            for (const [key, queue] of pendingToolCards) {
+        function clearPendingToolRows(agent) {
+            for (const [key, queue] of pendingToolRows) {
                 if (JSON.parse(key)[0] !== agent) continue;
-                for (const entry of queue) entry.status.textContent = ${scriptText('mobile_lite_tool_interrupted')};
-                pendingToolCards.delete(key);
+                for (const entry of queue) setToolStatus(entry, 'interrupted', ${scriptText('mobile_lite_tool_interrupted')});
+                pendingToolRows.delete(key);
             }
         }
 
         const terminalPrompts = new Map();
         function showTerminalPrompt(msg) {
-            const entry = pendingToolCards.get(JSON.stringify([msg.agent, 'resume_terminal_command']))?.[0];
-            if (entry) {
-                entry.status.dataset.state = 'waiting';
-                entry.status.textContent = ${scriptText('mobile_lite_terminal_waiting')};
-            }
-            const card = agentShellCards.get(msg.session_id) ||
-                makeToolCard({ ...msg, tool_name: 'resume_terminal_command' }).card;
-            agentShellCards.set(msg.session_id, card);
+            const entry = pendingToolRows.get(JSON.stringify([msg.agent, 'resume_terminal_command']))?.[0];
+            const fallback = agentShellRows.get(msg.session_id);
+            const active = entry || (fallback && toolRowEntries.get(fallback)) || makeToolRow({
+                ...msg, tool_name: 'resume_terminal_command', arguments: { session_id: msg.session_id, command: msg.command },
+            });
+            setToolStatus(active, 'waiting', ${scriptText('mobile_lite_terminal_waiting')});
+            const card = active.row;
+            agentShellRows.set(msg.session_id, card);
             const form = document.createElement('form');
             form.className = 'terminal-prompt';
-            if (!card.querySelector('pre') && msg.command) activityText(card, msg.command, 'pre');
             activityText(form, msg.session_id + ' · ' + ${scriptText('mobile_lite_terminal_waiting')}, 'strong');
             if (msg.prompt) activityText(form, msg.prompt, 'pre');
             const input = document.createElement('input');
@@ -437,7 +643,7 @@ export const chatActivity = () => `
                 if (!terminalPrompts.has(msg.call_id)) return;
                 const response = operation === 'input' ? input.value : '';
                 sendToBridge({ action: 'tool_response', call_id: msg.call_id, approved: operation !== 'abort', operation, response });
-                if (entry && operation === 'input') markToolRunning(entry);
+                if (operation === 'input') markToolRunning(active);
                 cancelTerminalPrompt(msg.call_id);
             }
             terminalPrompts.set(msg.call_id, form);
@@ -452,11 +658,16 @@ export const chatActivity = () => `
 
         function clearLiteActivity() {
             hideTerminal();
+            for (const row of chatContainer.querySelectorAll('.tool-activity')) {
+                toolRowEntries.get(row)?.scrollAnimation?.cancel();
+            }
+            toolParamVisibility?.disconnect();
+            toolParamResize?.disconnect();
             for (const form of terminalPrompts.values()) form.remove();
             terminalPrompts.clear();
-            pendingToolCards.clear();
-            agentShellCards.clear();
-            workerRefinements.clear();
+            pendingToolRows.clear();
+            agentShellRows.clear();
+            toolOutputRequests.clear();
             chatSessionID = '';
         }
 

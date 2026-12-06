@@ -54,7 +54,8 @@ export const liteCommands = () => `
                 else return false;
             }],
             [['/onboarding'], ${scriptText('mobile_lite_agent_setup')}, () => showOnboardingModal()],
-            [['/ide'], ${scriptText('mobile_workspace_files')}, arg => openWorkspaceModal(arg)],
+            [['/ide'], ${scriptText('mobile_ide_title')}, arg => openMobileIDE(arg)],
+            [['/runsettings'], ${scriptText('mobile_ide_settings')}, arg => openIDERunSettings(arg)],
             [['/delete_agent'], ${scriptText('mobile_lite_delete_agent_command')}, arg => {
                 const agent = cachedAgents.find(item => item.name.toLowerCase() === arg.toLowerCase());
                 if (!agent) return false;
@@ -306,6 +307,8 @@ export const liteCommands = () => `
                     ]);
                 case '/mcp':
                     return mcpSuggestions(prefix, arg);
+                case '/runsettings':
+                    return ideRunnerSuggestions(prefix, arg);
                 case '/terminal':
                     return choices(prefix, arg, [
                         ['inline', ${scriptText('mobile_lite_terminal_inline')}],
@@ -414,8 +417,17 @@ export const liteCommands = () => `
                 return setLanguage(value);
             }
             if (!Object.hasOwn(globalSettingFields, key)) return false;
+            if (key === 'tool_display' && !value) {
+                openGlobalSettings();
+                return;
+            }
             const result = parseSettingValue(globalSettingFields[key], value);
             if (result === undefined) return false;
+            if (key === 'tool_display') {
+                setDefaultToolDisplay(result);
+                showNotice(document.querySelector('#cfg-tool-display option[value="' + result + '"]').text);
+                return;
+            }
             sendToBridge({ action: 'save_global_settings', settings: { [key]: result } });
         }
 

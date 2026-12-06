@@ -48,6 +48,8 @@ type request struct {
 	Settings   json.RawMessage     `json:"settings"`
 	Value      string              `json:"value"`
 	SessionID  string              `json:"session_id"`
+	Workspace  string              `json:"workspace"`
+	Revision   string              `json:"revision"`
 	Cols       int                 `json:"cols"`
 	Rows       int                 `json:"rows"`
 	Purge      bool                `json:"purge"`
@@ -75,6 +77,9 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 	defer func() {
 		cancel()
 		stopTerminal(backend.terminal)
+		for _, run := range backend.ideRuns {
+			stopTerminal(run)
+		}
 		if backend.engine != nil {
 			_ = backend.engine.Close()
 			_ = backend.lock.Close()
@@ -137,6 +142,7 @@ type bridge struct {
 	oauthPending     atomic.Bool
 	terminal         *mobileTerminal
 	terminalSequence uint64
+	ideRuns          map[string]*mobileTerminal
 	compressPending  atomic.Bool
 	compressCancel   context.CancelFunc
 }
@@ -183,6 +189,10 @@ func (b *bridge) handle(req request) event {
 		return event{"ok": true, "status": b.status()}
 	case "terminal_open", "terminal_write", "terminal_resize", "terminal_close":
 		return b.handleTerminal(req)
+	case "ide_open", "ide_save", "ide_copy", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
+		result := b.ide(req)
+		result["value"] = req.Value
+		return result
 	case "abort":
 		if b.compressCancel != nil {
 			b.compressCancel()
@@ -301,12 +311,13 @@ func (b *bridge) handle(req request) event {
 		return failure("switch_team_failed", nil)
 	case "get_inner_life":
 		return b.innerLife(req)
-	case "get_worker_report":
-		return b.workerReport(req)
+	case "get_tool_output":
+		return b.toolOutput(req)
 	case "get_skills":
-		return event{"ok": true, "content": memory.ListSkills(engine.Paths, engine.ActiveAgent().Name)}
+		name := engine.ActiveAgent().Name
+		return event{"ok": true, "agent": name, "skills": memory.ListPassiveSkillNames(engine.Paths, name)}
 	case "get_memory":
-		return event{"ok": true, "content": memory.FormatPromptSections(engine.Paths, engine.ActiveAgent().Name, engine.Sessions.IsNoMemory())}
+		return b.memorySnapshot()
 	case "compress":
 		if engine.IsBusy() || !b.compressPending.CompareAndSwap(false, true) {
 			return failure("engine_busy", nil)

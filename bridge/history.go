@@ -1,17 +1,44 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/session"
 )
+
+func (b *bridge) memorySnapshot() event {
+	engine := b.engine
+	name := engine.ActiveAgent().Name
+	result := event{"ok": true, "skills": memory.ListPassiveSkillNames(engine.Paths, name),
+		"is_nomem": engine.Sessions.IsNoMemory()}
+	if engine.Sessions.IsNoMemory() {
+		return result
+	}
+
+	dir := filepath.Join(engine.Paths.AgentsDir(), "memory", config.SafeAgentName(name))
+	for key, filename := range map[string]string{"facts": "MEMORY.json", "preferences": "USER.json"} {
+		var items []memory.Memorylet
+		if raw, err := os.ReadFile(filepath.Join(dir, filename)); err == nil {
+			if json.Unmarshal(raw, &items) == nil {
+				result[key] = items
+			}
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "QUAGMIRES.md")); err == nil {
+		result["quagmires"] = strings.TrimSpace(string(raw))
+	}
+	return result
+}
 
 type savedSession struct {
 	ID       string `json:"id"`
@@ -95,12 +122,12 @@ func (b *bridge) currentChat() event {
 				safe := make(map[string]any)
 				args := calls[output.ToolCallID]
 				// Omit terminal replies and credentials from historical cards.
-				for _, key := range []string{"command", "session_id", "tasks", "task_description", "stop_criteria", "worker_id", "filepath", "search", "replace", "content", "query", "url"} {
+				for _, key := range []string{"command", "session_id", "tasks", "task_description", "stop_criteria", "worker_id", "filepath", "path", "search", "replace", "content", "query", "url", "target_team", "skill_name", "section", "wait_only", "send_eof", "terminate", "ask_user"} {
 					if value, ok := args[key]; ok {
 						safe[key] = value
 					}
 				}
-				messages = append(messages, event{"type": "tool_call", "agent": agent.Name, "tool_name": output.Name, "arguments": safe})
+				messages = append(messages, event{"type": "tool_call", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "arguments": safe})
 				content := output.Content
 				if content == "" {
 					content = output.CompressedContent
@@ -188,25 +215,44 @@ func (b *bridge) suggestions(value string) event {
 	return event{"ok": true, "prefix": value[:offset], "matches": matches, "value": value}
 }
 
-// Fedlite hooks cap live summaries. Recover an exact matching report after
-// the orchestrator has committed the full tool result to this conversation.
-func (b *bridge) workerReport(req request) event {
-	if req.SessionID != b.engine.Sessions.CurrentSessionID() || req.Text == "" {
-		return failure("worker_report_unavailable", nil)
+var toolOutputImages = regexp.MustCompile(`\[ImageBase64:\s*[^\]]+\]`)
+var toolOutputDataURLs = regexp.MustCompile(`data:image/[a-zA-Z]+;base64,[A-Za-z0-9+/=\s]{20,}`)
+
+// Match the live hook's sanitized prefix once Fedlite has saved the result.
+func (b *bridge) toolOutput(req request) event {
+	result := event{"ok": true, "value": req.Value}
+	if req.SessionID == "" || req.SessionID != b.engine.Sessions.CurrentSessionID() || req.Text == "" ||
+		req.Operation == "" || session.PrivateInternalTools[req.Operation] {
+		return result
 	}
 	history := b.engine.Sessions.GetHistory(req.Name)
+	var match string
 	for index := len(history) - 1; index >= 0; index-- {
 		message := history[index]
 		if message.Role != "ai" {
 			continue
 		}
 		for _, output := range message.ToolOutputs {
-			if output.Name == "dispatch_subagent" && strings.HasPrefix(output.Content, req.Text) {
-				return event{"ok": true, "value": req.Value, "content": output.Content}
+			if output.Name != req.Operation {
+				continue
 			}
+			content := output.Content
+			if output.CompressedContent != "" {
+				content = output.CompressedContent
+			}
+			content = toolOutputImages.ReplaceAllString(content, "[ImageBase64: <data_transmitted>]")
+			content = toolOutputDataURLs.ReplaceAllString(content, "<base64_data_omitted>")
+			if !strings.HasPrefix(content, req.Text) {
+				continue
+			}
+			if match != "" && match != content {
+				return result
+			}
+			match = content
 		}
-		// Only resolve results from the most recent assistant turn.
-		break
 	}
-	return event{"ok": true, "value": req.Value}
+	if match != "" {
+		result["content"] = match
+	}
+	return result
 }

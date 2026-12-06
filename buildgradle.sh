@@ -20,11 +20,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 android_env
-printf 'Project: %s\nAndroid SDK: %s\nJava: %s\n' "$root" "$ANDROID_HOME" "$JAVA_HOME"
+build_project=$(android_build_project "$root")
+printf 'Source: %s\nBuild project: %s\nAndroid SDK: %s\nJava: %s\n' "$root" "$build_project" "$ANDROID_HOME" "$JAVA_HOME"
 if node_path=$(command -v node) && [[ -x "${node_path%/*}/npm" ]]; then
     export PATH="${node_path%/*}:$PATH"
 fi
-for tool in node go; do
+for tool in node go rsync; do
     if ! command -v "$tool" >/dev/null; then
         echo "Required build tool missing: $tool" >&2
         exit 1
@@ -39,20 +40,10 @@ case "$FEDERAIDE_ANDROID_ABI" in
 esac
 bash scripts/build-lite-bridge.sh --check-toolchain
 
-if [[ ! -x node_modules/.bin/expo ]]; then
-    if ! command -v npm >/dev/null; then
-        echo "Required dependency installer missing: npm" >&2
-        exit 1
-    fi
-    echo "Installing Expo and app dependencies"
-    npm install --legacy-peer-deps
-fi
-if [[ ! -x node_modules/.bin/expo ]]; then
-    echo "The Expo CLI is missing after dependency installation." >&2
-    exit 1
-fi
-
-if [[ -z "${FEDLITE_SOURCE_REPO:-}" ]]; then
+if [[ -n "${FEDLITE_SOURCE_REPO:-}" ]]; then
+    FEDLITE_SOURCE_REPO=$(cd "$FEDLITE_SOURCE_REPO" && pwd)
+    export FEDLITE_SOURCE_REPO
+else
     lite_commit=$(<"$root/bridge/federaide-lite.commit")
     if [[ -d "$root/../federaide-lite" ]] &&
         git -C "$root/../federaide-lite" cat-file -e "$lite_commit^{commit}" 2>/dev/null; then
@@ -60,10 +51,31 @@ if [[ -z "${FEDLITE_SOURCE_REPO:-}" ]]; then
     fi
 fi
 
+android_sync_build_source "$root" "$build_project"
+cd "$build_project"
+
+dependency_key=$(git hash-object package.json package-lock.json)
+dependency_stamp=node_modules/.federaide-dependencies
+if [[ ! -x node_modules/.bin/expo || ! -f "$dependency_stamp" ||
+      "$(cat "$dependency_stamp")" != "$dependency_key" ]]; then
+    if ! command -v npm >/dev/null; then
+        echo "Required dependency installer missing: npm" >&2
+        exit 1
+    fi
+    echo "Installing Expo and app dependencies"
+    npm ci --legacy-peer-deps
+    if [[ ! -x node_modules/.bin/expo ]]; then
+        echo "The Expo CLI is missing after dependency installation." >&2
+        exit 1
+    fi
+    printf '%s\n' "$dependency_key" > "$dependency_stamp"
+fi
+
 native_key=$(
     {
         printf '%s\n' "$FEDERAIDE_ANDROID_ABI" "$ANDROID_HOME" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_CC:-}"
-        git hash-object app.json package.json package-lock.json plugins/*.js bridge/* \
+        git hash-object app.json app.config.js package.json package-lock.json plugins/*.js bridge/* \
+            scripts/parseCatalog.js assets/ui_text_mobile.csv \
             scripts/build-lite-bridge.sh scripts/bundle-chat-renderer.sh scripts/fetch-emulator-bootstrap.sh \
             scripts/termux-x86_64.sha256 assets/bootstrap-aarch64.zip \
             modules/termux-native/package.json modules/termux-native/expo-module.config.json \
@@ -97,7 +109,7 @@ fi
 echo "Assembling the release APK"
 (cd android && ./gradlew assembleRelease --no-daemon)
 
-apk="$root/android/app/build/outputs/apk/release/app-release.apk"
+apk=$(android_release_apk "$root")
 if [[ "$launch" == true ]]; then
     bash "$root/teststudio.sh" --device --apk "$apk"
 else

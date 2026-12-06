@@ -12,16 +12,23 @@ libraries so Android can launch it from the installed app's executable
 directory. The phone uses the existing Termux bootstrap, with the engine
 already packaged in the APK.
 
-The build machine needs Git, curl, Go 1.27.4, and Android NDK r27d
+The build machine needs Git, rsync, Node.js, curl, Go 1.27.4, and Android NDK r27d
 (`27.3.13750724`). The CI APK workflow installs Go and the NDK. For a local
 build with an existing upstream clone, set `FEDLITE_SOURCE_REPO` to its
-directory before running `npx expo prebuild --platform android --clean`.
+directory before running `./buildgradle.sh --build-only`.
 Update the pinned commit deliberately when taking an upstream change. Mobile
 owns `assets/ui_text_mobile.csv` independently of the upstream catalog.
 
 Build and verify an ARM64 release APK with `./buildgradle.sh --build-only`.
 The scripts honor `ANDROID_HOME` and `JAVA_HOME` and can use the Java runtime
 in `ANDROID_STUDIO_HOME`.
+
+The build scripts mirror the working source tree into `../FederaideMobile-build/project`.
+Expo, Gradle, and npm write their project files there. The release APK is at
+`../FederaideMobile-build/project/android/app/build/outputs/apk/release/app-release.apk`.
+The test launcher writes `../FederaideMobile-build/android-build.log`.
+To reclaim the build space, remove the sibling `FederaideMobile-build` directory
+after stopping any active build or live test. The next build recreates it.
 
 ### Emulator and phone testing
 
@@ -49,10 +56,12 @@ release separately when you need its APK.
 - Type `/` to browse commands and complete their arguments. Address named agents with
   `@Agent` or `@@Agent` for sequential or parallel work. Agent activity and
   subagent reports appear alongside the conversation.
-- Tool cards show status, expandable output, edit previews, and file diffs
-  observed during terminal work. Collapsed terminal output shows its latest line.
-  Terminal diffs cover bounded text snapshots
-  inside the workspace. Built-in edit previews replay with saved chats.
+- Tool activity starts as a compact line. Tap a tool to preview its output or diff,
+  tap again for the full view, and tap once more to collapse it. Use
+  `/settings tool_display preview` or `/settings tool_display compact` to set the
+  default. Compact terminal activity shows the latest output line as it arrives.
+  Per-file diff summaries stay visible at every level. Terminal diffs cover bounded
+  workspace snapshots, and built-in edit previews replay with saved chats.
 - The read-only Inner Life inspector uses Fedlite's effective values, groups dormant
   emotions, and shows drives, relationships, desires, and sentiments.
 - Android UI copy lives in `assets/ui_text_mobile.csv`. Mobile selects a catalog
@@ -60,6 +69,20 @@ release separately when you need its APK.
   Use `/settings language` to pick a language or `/settings language hi` to switch
   directly. The preference is saved in Fedlite settings.
   Tool responses, shell output, and user-defined labels render as data.
+
+## Mobile IDE
+
+Use `/ide` or the workspace button to browse files, and `/ide path` to open a
+file or directory directly. Editor tabs retain their own drafts while you work.
+Use **CSV grid** to edit cells, rows, and columns, or switch back to the source.
+**Changes** shows a diff against the version opened in the editor or the latest
+detected version on disk.
+
+**Run** saves the file and opens an interactive execution tab in its directory.
+Each tab has its own terminal and remains available after the program returns.
+Use `/runsettings` or `/runsettings language` to configure the executable and
+arguments. Runners use interpreters and compilers installed in Termux. The editor
+bundles Highlight.js grammars and supports UTF-8 text files up to 1 MiB.
 
 ## Bridge authentication
 

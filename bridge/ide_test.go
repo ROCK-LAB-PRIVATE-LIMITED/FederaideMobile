@@ -1,0 +1,147 @@
+package main
+
+import (
+	"encoding/base64"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/orchestrator"
+)
+
+func TestIDEFileSaveUsesRevision(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	path := "notes.csv"
+	original := "a,\"b,c\"\r\n"
+	if err := saveIDEFile(root, path, original, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveIDEFile(root, path, "second tab", ""); !errors.Is(err, errIDEConflict) {
+		t.Fatalf("create should refuse to overwrite, got %v", err)
+	}
+	saved, _, err := readIDEFile(root, path)
+	if err != nil || string(saved) != original {
+		t.Fatalf("read = %q, %v", saved, err)
+	}
+	if err := saveIDEFile(root, path, "edited", ideRevision(saved)); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveIDEFile(root, path, "stale tab", ideRevision(saved)); !errors.Is(err, errIDEConflict) {
+		t.Fatalf("stale revision should refuse to overwrite, got %v", err)
+	}
+	if final, err := os.ReadFile(filepath.Join(dir, path)); err != nil || string(final) != "edited" {
+		t.Fatalf("stale tab modified file: %q, %v", final, err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "outside"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readIDEFile(root, "link"); !errors.Is(err, errIDEUnsupported) {
+		t.Fatalf("symlink should not be opened as a file, got %v", err)
+	}
+	if _, err := ideWorkspacePath(dir, "../outside"); err == nil {
+		t.Fatal("parent traversal accepted")
+	}
+}
+
+func TestIDEFlagsKeepFilenameOutOfShellSyntax(t *testing.T) {
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("test requires a POSIX shell")
+	}
+	name := "a 'quoted' $(false) name.csv"
+	for _, flags := range []string{"{file}", "\"{file}\"", "'{file}'"} {
+		cmd := exec.Command(shell, "-c", "printf %s "+expandIDEFlags(flags))
+		cmd.Env = append(os.Environ(), "FEDLITE_IDE_FILE="+name)
+		if output, err := cmd.CombinedOutput(); err != nil || string(output) != name {
+			t.Fatalf("flags %q expanded to %q (%v)", flags, output, err)
+		}
+	}
+}
+
+func TestIDEExecutionTabsHaveIndependentPTYs(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	paths := config.NewPaths(dir)
+	workspace := filepath.Join(dir, "workspace")
+	if err := os.MkdirAll(workspace, 0755); err != nil {
+		t.Fatal(err)
+	}
+	paths.SetWorkspaceDir(workspace)
+	events := make(chan event, 64)
+	b := bridge{
+		ctx: t.Context(), engine: &orchestrator.Orchestrator{Paths: paths},
+		hooks: &bridgeHooks{emit: func(message event) {
+			select {
+			case events <- message:
+			case <-t.Context().Done():
+			}
+		}},
+	}
+	source := "printf 'ready\\n'; IFS= read -r input; printf 'received:%s\\n' \"$input\"\n"
+	for _, name := range []string{"first", "second"} {
+		file := name + " file.sh"
+		if err := os.WriteFile(filepath.Join(workspace, file), []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+		result := b.ide(request{Action: "ide_run", SessionID: "ide-" + name, Workspace: workspace, Path: file,
+			Revision: ideRevision([]byte(source)), Cols: 80, Rows: 24})
+		if result["ok"] != true {
+			t.Fatalf("could not start %s: %v", name, result)
+		}
+		t.Cleanup(func() { stopTerminal(b.ideRuns["ide-"+name]) })
+	}
+	for _, name := range []string{"first", "second"} {
+		if result := b.ide(request{Action: "ide_write", SessionID: "ide-" + name, Text: name + "\n"}); result["ok"] != true {
+			t.Fatalf("write to %s: %v", name, result)
+		}
+	}
+	output := map[string]string{}
+	finished := map[string]bool{}
+	exited := map[string]bool{}
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for len(exited) < 2 {
+		select {
+		case message := <-events:
+			id := message["session_id"].(string)
+			switch message["type"] {
+			case "terminal_output":
+				data, err := base64.StdEncoding.DecodeString(message["data"].(string))
+				if err != nil {
+					t.Fatal(err)
+				}
+				output[id] += string(data)
+				name := strings.TrimPrefix(id, "ide-")
+				if !finished[id] && strings.Contains(output[id], "received:"+name) {
+					finished[id] = true
+					if result := b.ide(request{Action: "ide_write", SessionID: id, Text: "exit\n"}); result["ok"] != true {
+						t.Fatalf("execution shell closed with the program: %v", result)
+					}
+				}
+			case "terminal_exited":
+				exited[id] = true
+				if message["ok"] != true {
+					t.Fatalf("run %s failed: %q", id, output[id])
+				}
+			}
+		case <-timer.C:
+			t.Fatalf("execution tabs did not finish: %v", output)
+		}
+	}
+	for _, name := range []string{"first", "second"} {
+		if !strings.Contains(output["ide-"+name], "received:"+name) {
+			t.Fatalf("incorrect output for %s: %q", name, output["ide-"+name])
+		}
+	}
+}

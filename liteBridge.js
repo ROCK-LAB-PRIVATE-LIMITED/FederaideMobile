@@ -4,7 +4,7 @@ export const PROTOCOL_VERSION = 1;
 export const KEYSTORE_PASSWORD_KEY = 'fedlite_mobile_keystore_password';
 export const SECURE_STORE_OPTIONS = { requireAuthentication: true };
 
-export function bridgeError(code, detail) {
+export function bridgeError(code) {
   switch (code) {
     case 'authentication_failed':
     case 'authentication_required':
@@ -30,16 +30,79 @@ export function bridgeError(code, detail) {
     case 'terminal_session_closed':
       return uiText('mobile_lite_terminal_exited');
     case 'terminal_open_failed':
-      return detail || uiText('mobile_lite_terminal_unavailable');
+      return uiText('mobile_lite_terminal_open_failed');
     case 'terminal_input_busy':
       return uiText('mobile_lite_terminal_input_busy');
     case 'terminal_input_too_large':
       return uiText('mobile_lite_terminal_input_large');
+    case 'invalid_terminal_input':
+      return uiText('mobile_lite_terminal_input_invalid');
+    case 'invalid_terminal_size':
+    case 'terminal_resize_failed':
+      return uiText('mobile_lite_terminal_resize_failed');
+    case 'save_settings_failed':
+    case 'invalid_settings':
+      return uiText('mobile_lite_settings_save_failed');
+    case 'session_load_failed':
+      return uiText('mobile_lite_session_load_failed');
+    case 'mcp_config_failed':
+    case 'mcp_init_failed':
+      return uiText('mobile_lite_mcp_config_failed');
+    case 'invalid_workspace':
+    case 'workspace_failed':
+      return uiText('mobile_lite_workspace_failed');
+    case 'share_file_failed':
+    case 'attachment_failed':
+      return uiText('mobile_lite_attachment_failed');
+    case 'agent_rename_unsupported':
+      return uiText('mobile_lite_agent_rename_unsupported');
+    case 'save_agent_failed':
+    case 'invalid_agent':
+      return uiText('mobile_lite_check_agent_connection');
     case 'unknown_action':
       return uiText('mobile_lite_action_unavailable');
+    case 'ide_settings_failed':
+      return uiText('mobile_ide_settings_failed');
+    case 'ide_workspace_changed':
+      return uiText('mobile_ide_workspace_changed');
+    case 'ide_file_unsupported':
+      return uiText('mobile_ide_file_unsupported');
+    case 'ide_open_failed':
+      return uiText('mobile_ide_open_failed');
+    case 'ide_file_conflict':
+      return uiText('mobile_ide_file_conflict');
+    case 'ide_save_failed':
+      return uiText('mobile_ide_save_failed');
+    case 'ide_run_failed':
+      return uiText('mobile_ide_run_failed');
+    case 'ide_no_runner':
+      return uiText('mobile_ide_no_runner');
+    case 'ide_run_limit':
+      return uiText('mobile_ide_run_limit');
+    case 'ide_copy_failed':
+      return uiText('mobile_ide_copy_failed');
     default:
-      return detail || uiText('mobile_lite_action_failed');
+      return uiText('mobile_lite_action_failed');
   }
+}
+
+function describeMemory(message) {
+  const memorySection = (title, messages, empty) => [
+    title,
+    messages?.length
+      ? messages.map(item => item.subject
+        ? uiText('mobile_lite_memory_record', { id: item.id, subject: item.subject, content: item.content })
+        : uiText('mobile_lite_memory_record_plain', { id: item.id, content: item.content })).join('\n\n')
+      : empty,
+  ].join('\n');
+  const skills = message.skills?.length ? message.skills.join('\n') : uiText('mobile_lite_no_skills');
+  const sections = message.is_nomem ? [] : [
+    memorySection(uiText('mobile_lite_memory_facts'), message.facts, uiText('mobile_lite_memory_no_facts')),
+    memorySection(uiText('mobile_lite_memory_preferences'), message.preferences, uiText('mobile_lite_memory_no_preferences')),
+    [uiText('mobile_lite_memory_quagmires'), message.quagmires || uiText('mobile_lite_memory_no_quagmires')].join('\n'),
+  ];
+  sections.push([uiText('mobile_lite_skills'), skills].join('\n'));
+  return sections.join('\n\n');
 }
 
 export function requestForWebView(message) {
@@ -71,7 +134,8 @@ export function requestForWebView(message) {
 export function webEvents(message) {
   if (message.type === 'response') {
     const { action, ok } = message;
-    const error = ok ? '' : bridgeError(message.code, message.detail);
+    const error = ok ? '' : bridgeError(message.code);
+    if (action?.startsWith('ide_')) return [{ ...message, type: 'ide_response', error }];
     switch (action) {
       case 'save_agent_data':
         return [
@@ -102,17 +166,19 @@ export function webEvents(message) {
         return ok ? [{ type: 'inner_life_data', data: message.data }] : [{ type: 'inner_life_error', error }];
       case 'save_global_settings':
         return [{ type: 'global_settings_saved', ok, data: message.data, error }];
-      case 'get_worker_report':
-        return ok ? [{ type: 'worker_report_data', value: message.value, content: message.content }] : [];
+      case 'get_tool_output':
+        return [{ type: 'tool_output_data', value: message.value, content: message.content }];
       case 'get_memory':
+        return ok ? [{ type: 'command_output', title: uiText('mobile_lite_memory'), content: describeMemory(message) }]
+          : [{ type: 'notice', content: error }];
       case 'get_skills':
+        return ok ? [{ type: 'command_output', title: uiText('mobile_lite_skill_library', { agent: message.agent }),
+          content: message.skills?.join('\n') || uiText('mobile_lite_no_skills') }]
+          : [{ type: 'notice', content: error }];
       case 'list_mcp_tools':
-      case 'reload_mcp': {
-        if (!ok) return [{ type: 'notice', content: error }];
-        const title = action === 'get_memory' ? 'mobile_lite_memory' :
-          action === 'get_skills' ? 'mobile_lite_skills' : 'mobile_lite_mcp';
-        return [{ type: 'command_output', title: uiText(title), content: message.content }];
-      }
+      case 'reload_mcp':
+        return ok ? [{ type: 'command_output', title: uiText('mobile_lite_mcp'), content: message.content }]
+          : [{ type: 'notice', content: error }];
       case 'set_ui_language':
         return ok ? [{ type: 'global_settings_data', data: message.data }] : [{ type: 'notice', content: error }];
       case 'terminal_open':
@@ -168,9 +234,9 @@ export function webEvents(message) {
         message: uiText('mobile_lite_oauth_code', { code: message.user_code }) }];
     case 'oauth_result':
       if (message.in_chat) return [{ type: 'log', content: message.ok
-        ? uiText('mobile_authenticated_with_chatgpt') : bridgeError('', message.detail) }];
+        ? uiText('mobile_authenticated_with_chatgpt') : uiText('mobile_lite_oauth_failed') }];
       return [{ type: 'chatgpt_oauth_status', status: message.ok ? 'success' : 'failed',
-        message: message.ok ? uiText('mobile_authenticated_with_chatgpt') : bridgeError('', message.detail) }];
+        message: uiText(message.ok ? 'mobile_authenticated_with_chatgpt' : 'mobile_lite_oauth_failed') }];
     case 'clarification':
       return [{ ...message, type: 'confirm_tool', tool_name: 'get_user_clarification', agent_name: message.agent, arguments: { options: message.options } }];
     case 'confirm_tool':
@@ -179,7 +245,7 @@ export function webEvents(message) {
       return [{ ...message, type: 'confirm_tool', agent_name: message.sender, tool_name: 'team_dispatch', arguments: { instruction: message.instruction, attachments: message.attachments } }];
     case 'error':
     case 'warning':
-      return [{ type: 'log', content: bridgeError(message.code, message.detail) }];
+      return [{ type: 'log', content: bridgeError(message.code) }];
     default:
       return [message];
   }
