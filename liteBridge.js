@@ -181,7 +181,7 @@ export function webEvents(message) {
       case 'get_mcp_config':
         return ok ? [{ type: 'mcp_config_data', config: message.config }] : [{ type: 'log', content: error }];
       case 'get_inner_life':
-        return ok ? [{ type: 'inner_life_data', data: message.data }] : [{ type: 'inner_life_error', error }];
+        return ok ? [{ type: 'inner_life_data', data: message.data }] : [{ type: 'inner_life_error', error, value: message.value }];
       case 'save_global_settings':
         return [{ type: 'global_settings_saved', ok, data: message.data, error }];
       case 'get_tool_output':
@@ -238,11 +238,14 @@ export function webEvents(message) {
       return [{ type: 'mount_ai_box', agent_name: message.agent, color: message.color }];
     case 'ai_delta':
       return [{ type: 'update_ai_box', agent: message.agent, content: message.content }];
-    case 'oauth_prompt':
-      if (message.in_chat) return [{ type: 'oauth_code', url: message.url,
-        message: uiText('mobile_lite_oauth_code', { code: message.user_code }) }];
-      return [{ type: 'chatgpt_oauth_status', status: 'pending', url: message.url, user_code: message.user_code,
-        message: uiText('mobile_lite_oauth_code', { code: message.user_code }) }];
+    case 'oauth_prompt': {
+      const code = message.user_code;
+      const instructions = code ? uiText('mobile_lite_oauth_code', { code })
+        : uiText('mobile_please_complete_sign_in_in_your_browser');
+      return [message.in_chat
+        ? { type: code ? 'oauth_code' : 'oauth_browser', url: message.url, message: instructions }
+        : { type: 'chatgpt_oauth_status', status: 'pending', url: message.url, message: instructions }];
+    }
     case 'oauth_result':
       if (message.in_chat) return [{ type: 'log', content: message.ok
         ? uiText('mobile_authenticated_with_chatgpt') : uiText('mobile_lite_oauth_failed') }];

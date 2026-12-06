@@ -38,6 +38,7 @@ type request struct {
 	CallID     string              `json:"call_id"`
 	Approved   bool                `json:"approved"`
 	Operation  string              `json:"operation"`
+	OAuthMode  string              `json:"oauth_mode,omitempty"`
 	Agent      json.RawMessage     `json:"agent"`
 	IsNew      bool                `json:"is_new"`
 	OldName    string              `json:"old_name"`
@@ -198,7 +199,7 @@ func (b *bridge) handle(req request) event {
 	switch req.Action {
 	case "get_status", "get_turn_status", "ui_ready", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
-	case "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":
+	case "appearance_list_fonts", "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":
 		result := b.appearance(req)
 		result["value"] = req.Value
 		return result
@@ -302,7 +303,7 @@ func (b *bridge) handle(req request) event {
 		if !b.oauthPending.CompareAndSwap(false, true) {
 			return failure("oauth_in_progress", nil)
 		}
-		go b.runOAuth(req.Operation == "chat")
+		go b.runOAuth(req.OAuthMode, req.Operation == "chat")
 	case "get_sessions":
 		return event{"ok": true, "sessions": b.sessions()}
 	case "load_session":
@@ -331,7 +332,9 @@ func (b *bridge) handle(req request) event {
 		}
 		return failure("switch_team_failed", nil)
 	case "get_inner_life":
-		return b.innerLife(req)
+		result := b.innerLife(req)
+		result["value"] = req.Value
+		return result
 	case "get_tool_output":
 		return b.toolOutput(req)
 	case "get_skills":

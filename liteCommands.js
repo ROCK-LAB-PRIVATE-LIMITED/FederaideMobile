@@ -66,8 +66,8 @@ export const liteCommands = () => `
                 sendToBridge({ action: 'reindex_memory', operation: arg });
             }],
             [['/oauth'], ${scriptText('mobile_authenticate_with_chatgpt_oauth')}, arg => {
-                if (arg && arg !== 'device') return false;
-                sendToBridge({ action: 'start_chatgpt_oauth', operation: 'chat' });
+                if (arg && !['local', 'device'].includes(arg)) return false;
+                sendToBridge({ action: 'start_chatgpt_oauth', operation: 'chat', oauth_mode: arg });
             }],
         ];
 
@@ -212,7 +212,8 @@ export const liteCommands = () => `
 
         function fieldLabel(id) {
             const input = document.getElementById(id);
-            return input?.closest('.form-group, .checkbox-group')?.querySelector('label')?.textContent.trim() || '';
+            const label = input?.labels?.[0] || input?.closest('.form-group, .checkbox-group')?.querySelector('label');
+            return label?.textContent.trim() || '';
         }
 
         function fieldChoices(id) {

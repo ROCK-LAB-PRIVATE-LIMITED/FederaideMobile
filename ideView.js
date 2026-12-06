@@ -6,8 +6,10 @@ export const ideMarkup = () => `
     <header class="ide-toolbar">
         <button type="button" id="ide-back"><span aria-hidden="true">←</span><span id="ide-back-label">${htmlText('mobile_ide_back_chat')}</span></button>
         <strong>${htmlText('mobile_ide_title')}</strong>
-        <button type="button" id="ide-files">${htmlText('mobile_ide_files')}</button>
-        <button type="button" id="ide-settings" class="ide-icon" aria-label="${htmlText('mobile_ide_settings')}">⚙</button>
+        <div class="ide-header-actions">
+            <button type="button" id="ide-files">${htmlText('mobile_ide_files')}</button>
+            <button type="button" id="ide-settings" class="ide-icon" aria-label="${htmlText('mobile_ide_settings')}">⚙</button>
+        </div>
     </header>
     <div id="ide-tabs" role="tablist" aria-label="${htmlText('mobile_ide_tabs')}"></div>
     <div id="ide-message" role="status" hidden></div>
@@ -87,8 +89,12 @@ export const ideStyles = `
     #mobile-ide > header {
         position: static; height: auto; mask-image: none; -webkit-mask-image: none; touch-action: auto;
         background: var(--bg-base); padding-block: .18rem; gap: .35rem;
+        display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     }
-    #mobile-ide > header strong { margin-inline-end: auto; font-size: .94rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #mobile-ide > header strong { font-size: .94rem; text-align: center; }
+    #mobile-ide > header #ide-back { justify-self: start; min-width: 0; }
+    .ide-header-actions { display: flex; justify-self: end; min-width: 0; }
+    #ide-back-label, #mobile-ide #ide-files { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     #mobile-ide .form-control { min-width: 0; max-width: 100%; font-size: .82rem; margin: 0; }
     .ide-toolbar .form-control { width: auto; flex: 1 0 7.8rem; }
     #ide-tabs, #ide-breadcrumb {
@@ -116,32 +122,50 @@ export const ideStyles = `
     #ide-run-settings { overflow: auto; padding: .9rem; }
     #ide-run-settings label, #ide-run-settings p { display: block; margin: .6rem 0 .2rem; font-size: .82rem; }
     #ide-run-settings textarea { font-family: var(--font-mono); }
-    #ide-file-list { flex: 1; min-height: 0; overflow: auto; padding: .2rem .7rem; overscroll-behavior: contain; }
-    .ide-file-row { display: flex; align-items: center; gap: .4rem; border-bottom: 1px solid var(--border-subtle); }
+    #ide-file-list {
+        flex: 1; min-height: 0; overflow: auto; padding: .3rem .55rem; overscroll-behavior: contain;
+        --tree-column: 1.45rem; --tree-axis: calc(var(--tree-column) / 2);
+        --tree-line: color-mix(in srgb, var(--text-muted) 68%, transparent);
+    }
+    .ide-file-row { display: flex; align-items: center; min-height: 1.95rem; }
+    .ide-file-row[data-stripe="true"] { background: color-mix(in srgb, var(--bg-base) 32%, var(--bg-card)); }
+    .ide-file-row:focus-within { background: var(--bg-hover); }
     .ide-tree-guides { display: flex; flex: 0 0 auto; align-self: stretch; pointer-events: none; }
-    .ide-tree-guide { position: relative; width: .86rem; }
+    .ide-tree-guide { position: relative; width: var(--tree-column); }
     .ide-tree-guide[data-kind="stem"]::before, .ide-tree-guide[data-kind="joint"]::before {
-        content: ''; position: absolute; inset-block: 0; inset-inline-start: .18rem;
-        border-inline-start: 1px solid var(--text-dim);
+        content: ''; position: absolute; inset-block: 0; inset-inline-start: var(--tree-axis);
+        border-inline-start: 1px solid var(--tree-line);
     }
     .ide-tree-guide[data-kind="joint"]::after, .ide-tree-guide[data-kind="end"]::after {
-        content: ''; position: absolute; inset-inline: .18rem 0; inset-block: 0 50%;
-        border-block-end: 1px solid var(--text-dim);
+        content: ''; position: absolute; inset-inline: var(--tree-axis) -.11rem; inset-block: 0 50%;
+        border-block-end: 1px solid var(--tree-line);
     }
     .ide-tree-guide[data-kind="end"]::after {
-        border-inline-start: 1px solid var(--text-dim); border-end-start-radius: .24rem;
+        border-inline-start: 1px solid var(--tree-line); border-end-start-radius: .25rem;
     }
-    #mobile-ide .ide-tree-toggle, .ide-tree-spacer { flex: 0 0 1.8rem; }
-    #mobile-ide .ide-tree-toggle { min-height: 2.5rem; padding: 0; color: var(--brand-teal); }
-    .ide-tree-message { display: flex; gap: .4rem; align-items: center; min-height: 1.85rem; color: var(--text-muted); font-size: .78rem; }
-    .ide-file-row input { accent-color: var(--brand-teal); flex: 0 0 1rem; width: 1rem; height: 1rem; }
+    #mobile-ide .ide-tree-icon {
+        position: relative; display: grid; place-items: center; align-self: stretch;
+        flex: 0 0 var(--tree-column); padding: 0; min-height: 1.95rem; font-size: .82rem;
+        color: var(--text-muted);
+    }
+    #mobile-ide .ide-tree-icon[aria-expanded] { color: var(--brand-teal); }
+    .ide-tree-icon[aria-expanded="true"]::after, .ide-parent-icon::after {
+        content: ''; position: absolute; inset-inline-start: var(--tree-axis); inset-block: calc(50% + .44rem) 0;
+        border-inline-start: 1px solid var(--tree-line); pointer-events: none;
+    }
+    .ide-tree-glyph-nerd { display: none; font-family: var(--font-mono); font-size: 1rem; }
+    :root[data-nerd-font="true"] .ide-tree-glyph-nerd { display: inline; }
+    :root[data-nerd-font="true"] .ide-tree-glyph-fallback { display: none; }
+    .ide-tree-message { display: flex; gap: .4rem; align-items: center; min-height: 1.95rem; color: var(--text-muted); font-size: .78rem; }
+    .ide-file-row input {
+        accent-color: var(--brand-teal); flex: 0 0 auto; width: .9rem; height: .9rem; margin: 0 .4rem;
+    }
+    #mobile-ide .ide-file-row .ide-icon { flex-basis: 1.95rem; min-height: 1.95rem; }
     #mobile-ide .ide-file-link {
-        flex: 1; min-width: 0; background: transparent; text-align: start; min-height: 2.9rem;
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; font-size: .88rem;
+        flex: 1; min-width: 0; background: transparent; text-align: start; min-height: 1.95rem;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .85rem; padding-inline: .23rem;
     }
-    .ide-file-link[data-kind]::before { display: inline-block; width: 1.2rem; color: var(--text-muted); content: '◇'; }
-    .ide-file-link[data-kind="folder"]::before { color: var(--brand-teal); content: '▸'; }
-    #mobile-ide .ide-parent-folder { width: 100%; color: var(--brand-teal); }
+    #mobile-ide .ide-file-link[data-kind="folder"], #mobile-ide .ide-parent-folder { color: var(--brand-teal); }
     #mobile-ide .ide-ribbon-tabs { padding-block: 0; }
     #mobile-ide .ide-ribbon-tabs button { border-radius: 0; border-bottom: 2px solid transparent; }
     #mobile-ide .ide-ribbon-tabs button[aria-pressed="true"] { border-bottom-color: var(--brand-teal); background: transparent; }
@@ -683,7 +707,12 @@ export const ideView = () => String.raw`
             const position = list.scrollTop;
             list.replaceChildren();
             if (state.path !== '.') {
-                const up = ideButton(list, '↑  ..', () => loadIDEPath(ideParentPath(state.path)));
+                const parentRow = activityText(list, '');
+                parentRow.className = 'ide-file-row';
+                const icon = activityText(parentRow, '↰', 'span');
+                icon.className = 'ide-tree-icon ide-parent-icon';
+                icon.setAttribute('aria-hidden', 'true');
+                const up = ideButton(parentRow, '../', () => loadIDEPath(ideParentPath(state.path)));
                 up.className = 'ide-file-link ide-parent-folder';
                 up.setAttribute('aria-label', ideLabels.parent_folder);
             }
@@ -704,6 +733,13 @@ export const ideView = () => String.raw`
                 }
             }
 
+            let rowIndex = state.path === '.' ? 0 : 1;
+            const fileIcons = {
+                pdf: '', csv: '', xlsx: '', md: '', js: '', ts: '', py: '', go: '',
+                sh: '', json: '', html: '', css: '', zip: '',
+                png: '', jpg: '', jpeg: '', webp: '', svg: '',
+                ttf: '', otf: '', woff: '', woff2: '',
+            };
             function renderBranch(parent, items, directory, ancestry, hasGuides) {
                 const visible = items
                     .map(item => ({ item, path: directory === '.' ? item.name : directory + '/' + item.name }))
@@ -711,11 +747,13 @@ export const ideView = () => String.raw`
                 for (const [index, { item, path }] of visible.entries()) {
                     const row = activityText(parent, '');
                     row.className = 'ide-file-row';
+                    row.dataset.stripe = String(rowIndex++ % 2 === 1);
                     const last = index === visible.length - 1;
                     if (hasGuides) addTreeGuides(row, ancestry, last);
                     const expanded = state.expanded.has(path);
+                    let icon;
                     if (item.is_dir) {
-                        const toggle = ideButton(row, expanded ? '▾' : '▸', () => {
+                        icon = ideButton(row, '', () => {
                             if (state.expanded.has(path)) state.expanded.delete(path);
                             else {
                                 state.expanded.add(path);
@@ -723,13 +761,25 @@ export const ideView = () => String.raw`
                             }
                             renderIDEBrowser();
                         });
-                        toggle.className = 'ide-tree-toggle';
-                        toggle.setAttribute('aria-expanded', String(expanded));
-                        toggle.setAttribute('aria-label', formatMobileText(expanded ? ideLabels.collapse_folder : ideLabels.expand_folder, { file: item.name }));
+                        icon.setAttribute('aria-expanded', String(expanded));
+                        icon.setAttribute('aria-label', formatMobileText(expanded ? ideLabels.collapse_folder : ideLabels.expand_folder, { file: item.name }));
                     } else {
-                        const spacer = activityText(row, '');
-                        spacer.className = 'ide-tree-spacer';
+                        icon = activityText(row, '', 'span');
+                        icon.setAttribute('aria-hidden', 'true');
                     }
+                    icon.className = 'ide-tree-icon';
+                    const fallback = activityText(icon, item.is_dir ? (expanded ? '📂' : '📁') : '📄', 'span');
+                    fallback.className = 'ide-tree-glyph-fallback';
+                    fallback.setAttribute('aria-hidden', 'true');
+                    const extension = item.name.split('.').pop().toLowerCase();
+                    const glyph = item.is_dir ? (expanded ? '' : '') : (fileIcons[extension] || '');
+                    const nerd = activityText(icon, glyph, 'span');
+                    nerd.className = 'ide-tree-glyph-nerd';
+                    nerd.setAttribute('aria-hidden', 'true');
+
+                    const button = ideButton(row, item.name + (item.is_dir ? '/' : ''), () => loadIDEPath(path));
+                    button.className = 'ide-file-link';
+                    button.dataset.kind = item.is_dir ? 'folder' : 'file';
                     const mark = document.createElement('input');
                     mark.type = 'checkbox';
                     mark.checked = state.marked.has(path);
@@ -739,9 +789,6 @@ export const ideView = () => String.raw`
                         document.getElementById('ide-selection').hidden = state.marked.size === 0;
                     };
                     row.appendChild(mark);
-                    const button = ideButton(row, item.name, () => loadIDEPath(path));
-                    button.className = 'ide-file-link';
-                    button.dataset.kind = item.is_dir ? 'folder' : 'file';
                     const menu = ideButton(row, '⋯', () => openIDEFileActions(path, item.is_dir));
                     menu.className = 'ide-icon';
                     menu.setAttribute('aria-label', formatMobileText(ideLabels.file_actions, { file: item.name }));
@@ -752,7 +799,8 @@ export const ideView = () => String.raw`
                         if (children?.length) renderBranch(branch, children, path, childAncestry, true);
                         else {
                             const status = activityText(branch, '');
-                            status.className = 'ide-tree-message';
+                            status.className = 'ide-file-row ide-tree-message';
+                            status.dataset.stripe = String(rowIndex++ % 2 === 1);
                             addTreeGuides(status, childAncestry, true);
                             activityText(status, state.loading.has(path) ? ideLabels.loading : state.errors.get(path) || ideLabels.empty, 'span');
                         }

@@ -6,6 +6,34 @@ export const innerLifeView = () => `
         const innerLifeBody = document.getElementById('inner-life-body');
         const innerLifeRefresh = document.getElementById('inner-life-refresh');
         let innerLifeTarget = '';
+        const headerMood = document.getElementById('header-mood');
+        const headerMoodsByAgent = new Map();
+        let headerMoodRequest = 0;
+        let headerMoodTeam = '';
+        function updateHeaderMoodTeam(team) {
+            if (!team || team === headerMoodTeam) return;
+            headerMoodTeam = team;
+            headerMoodsByAgent.clear();
+            refreshHeaderMood();
+        }
+        headerMood.onclick = () => openInnerLife(activeAgentName);
+
+        function updateHeaderMood() {
+            const label = headerMoodsByAgent.get(activeAgentName) || '';
+            headerMood.hidden = isNoMemorySession || workingAgentsMap.size > 0 || !label;
+            headerMood.textContent = label;
+            headerMood.title = label;
+        }
+
+        function refreshHeaderMood() {
+            updateHeaderMood();
+            clearTimeout(headerMoodRequest);
+            if (!isNoMemorySession && cachedAgents.some(agent => agent.name === activeAgentName)) {
+                headerMoodRequest = setTimeout(() => sendToBridge({
+                    action: 'get_inner_life', name: activeAgentName, value: 'header_mood',
+                }), 150);
+            }
+        }
 
         function openInnerLife(name) {
             if (!cachedAgents.length) {
@@ -81,8 +109,19 @@ export const innerLifeView = () => `
             expressive: ${scriptText('mobile_lite_expressive')},
         };
 
+        function localMoodLabel(data) {
+            return (data.mood_label || '').split(' & ').map(mood => {
+                const axis = [...(data.weather || []), ...(data.dormant || [])]
+                    .find(item => item.label.toLowerCase() === mood);
+                return moodWords[mood] || affectAxisLabels[axis?.id] || mood;
+            }).join(moodWords.join);
+        }
+
         function renderInnerLife(data) {
-            if (data.agent_name !== innerLifeAgent.value) return;
+            const mood = data.enabled ? localMoodLabel(data) : '';
+            headerMoodsByAgent.set(data.agent_name, mood);
+            updateHeaderMood();
+            if (data.agent_name !== innerLifeAgent.value || innerLife.style.display !== 'flex') return;
             const previousScroll = innerLifeBody.scrollTop;
             innerLifeBody.replaceChildren();
             if (!data.enabled) {
@@ -93,12 +132,7 @@ export const innerLifeView = () => `
             const overview = document.createElement('section');
             overview.className = 'affect-overview';
             if (/^#[a-f0-9]{6}$/i.test(data.color)) overview.style.setProperty('--affect-color', data.color);
-            const moodLabel = data.mood_label.split(' & ').map(mood => {
-                const axis = [...(data.weather || []), ...(data.dormant || [])]
-                    .find(item => item.label.toLowerCase() === mood);
-                return moodWords[mood] || affectAxisLabels[axis?.id] || mood;
-            }).join(moodWords.join);
-            activityText(overview, moodLabel, 'h3');
+            activityText(overview, mood, 'h3');
             activityText(overview, formatMobileText(${scriptText('mobile_lite_inner_profile')}, {
                 salience: affectNumber.format(data.salience), tone: emotionTones[data.expressiveness] || data.expressiveness,
                 sensitivity: affectNumber.format(data.sensitivity), resilience: affectNumber.format(data.resilience),

@@ -82,7 +82,7 @@ func (b *bridge) chatMedia(req request) event {
 		case bytes.HasPrefix(data, []byte{0, 1, 0, 0}):
 			mimeType = "font/ttf"
 		}
-		if mimeType == "" || len(data) > 4<<20 {
+		if mimeType == "" {
 			return fail(os.ErrInvalid)
 		}
 		return event{"ok": true, "value": req.Value, "data": "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)}

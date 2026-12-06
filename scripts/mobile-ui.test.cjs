@@ -34,13 +34,15 @@ function surface(...modules) {
                 this.isConnected = true;
             }
             setAttribute(key, value) { this.attributes[key] = value; }
-            appendChild(child) { this.children.push(child); return child; }
+            appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
+            get childElementCount() { return this.children.length; }
             replaceChildren(...children) { this.children = children; }
             querySelector(selector) { return this.children.find(node => node.attributes?.['aria-pressed'] === 'true'); }
             querySelectorAll() { return []; }
             closest() { return scrollBody; }
             add(child) { this.appendChild(child); }
             addEventListener() {}
+            blur() {}
             getBoundingClientRect() { return { top: 10, bottom: 100, left: 120, width: 55, height: 90 }; }
         }
         const nodes = new Map(), scrollBody = new Element(), requests = [], notifications = [], animations = [];
@@ -56,10 +58,14 @@ function surface(...modules) {
         const localStorage = new Map();
         localStorage.getItem = localStorage.get.bind(localStorage);
         localStorage.setItem = localStorage.set.bind(localStorage);
-        const chatInput = { blur() {} }, chatContainer = new Element(), ideExecutions = new Map(), ideRoot = { hidden: true };
-        const ideActive = null;
+        const chatInput = { blur() {} }, chatContainer = new Element();
         const requestAnimationFrame = () => {}, cancelAnimationFrame = () => {};
-        const setTimeout = () => 1, clearTimeout = () => {};
+        const timers = new Map();
+        let timerSequence = 0;
+        const setTimeout = fn => { timers.set(++timerSequence, fn); return timerSequence; };
+        const clearTimeout = id => { timers.delete(id); };
+        const setInterval = setTimeout;
+        const sendUIHaptic = hold => notifications.push({ hold });
         const sendToBridge = request => requests.push(request), showNotice = message => notifications.push(message);
         const closeModals = () => closeAppearance(), hideWelcomeHero = () => {};
         const activityText = (parent, text) => { const element = new Element(); element.textContent = text; return parent.appendChild(element); };
@@ -73,7 +79,7 @@ function surface(...modules) {
 
 test('the original header toggle preserves team accent and reveals brightness in a circle', async () => {
     const evaluate = surface('chatMedia', 'appearanceView');
-    evaluate('let shell; const terminalPanel = { hidden: true };');
+    evaluate('let shell; const terminalPanel = { hidden: true }, ideExecutions = new Map(), ideRoot = { hidden: true }, ideActive = null;');
     evaluate(evaluate('chatMediaView()'));
     evaluate(evaluate('appearanceView()'));
     evaluate(`
@@ -149,4 +155,147 @@ test('terminal mode switches animate and closing waits for the transition', asyn
     await tick();
     evaluate('assert.equal(terminalPanel.hidden, true)');
     assert.match(read('App.js'), /display 240ms allow-discrete/);
+});
+
+
+test('appearance loads workspace and Google search results and saves a square radius', async () => {
+    const evaluate = surface('chatMedia', 'appearanceView');
+    evaluate('let shell; const terminalPanel = { hidden: true }, ideExecutions = new Map(), ideRoot = { hidden: true }, ideActive = null;');
+    evaluate(evaluate('chatMediaView()'));
+    evaluate(evaluate('appearanceView()'));
+    evaluate(`
+        const tone = document.getElementById('btn-theme-toggle');
+        tone.onpointerdown({ isPrimary: true, button: 0, clientX: 50, clientY: 60 });
+        timers.get(toneHold)();
+        assert.equal(appearanceOpen(), true);
+        assert.equal(notifications.some(value => value.hold === true), true);
+        tone.onclick({ currentTarget: tone, detail: 1 });
+        assert.equal(document.documentElement.dataset.theme, 'dark');
+        selectAppearanceTab('fonts');
+
+        const workspaceReply = requests.find(request => request.action === 'appearance_list_fonts');
+        receiveAppearance({ value: workspaceReply.value, ok: true, workspace_fonts: ['assets/NovaNerdFont.ttf'] });
+        receiveGoogleAppearanceFonts([['Nova Mono', true], ['Roboto', false]]);
+        const code = document.getElementById('appearance-code');
+        const choices = document.getElementById('appearance-code-results');
+        code.value = 'nova';
+        code.oninput();
+        assert.equal(code.attributes['aria-expanded'], 'true');
+        assert.equal(choices.children.map(option => option.textContent).join(', '), 'assets/NovaNerdFont.ttf, Nova Mono');
+        choices.children[0].onclick();
+        assert.equal(choices.hidden, true);
+        const request = requests.find(request => request.operation === 'font');
+        assert.equal(request.path, 'assets/NovaNerdFont.ttf');
+        assert.equal(document.documentElement.dataset.nerdFont, 'false');
+        receiveChatMedia({ value: request.value, ok: true, data: 'data:font/ttf;base64,AAEAAA==' });
+
+        const radius = document.getElementById('appearance-radius');
+        radius.value = '0';
+        radius.oninput();
+        assert.equal(document.documentElement.style['--ui-radius'], '0px');
+        document.getElementById('appearance-apply').onclick();
+        const save = requests.at(-1);
+        assert.equal(save.action, 'appearance_set_fonts');
+        assert.equal(save.settings.radius, 0);
+        assert.equal(save.settings.code, 'assets/NovaNerdFont.ttf');
+    `);
+    await tick();
+    evaluate(`assert.equal(document.documentElement.dataset.nerdFont, 'true');`);
+    assert.doesNotMatch(evaluate('appearanceMarkup()'), /<datalist/);
+    for (const locale of ['en', 'bn', 'hi']) {
+        for (const key of ['mobile_appearance_radius', 'mobile_appearance_tone_hint', 'mobile_startup_loading']) {
+            assert.ok(catalog[locale][key]);
+        }
+    }
+});
+
+test('the masthead only shows the active agent mood while idle', () => {
+    const evaluate = surface('innerLifeView');
+    evaluate(`let activeAgentName = 'Rita', isNoMemorySession = false;
+        const workingAgentsMap = new Map(), cachedAgents = [{ name: 'Rita' }, { name: 'Ben' }];`);
+    evaluate(evaluate('innerLifeView()'));
+    evaluate(`
+        const mood = document.getElementById('header-mood');
+        refreshHeaderMood();
+        timers.get(headerMoodRequest)();
+        assert.equal(requests.at(-1).name, 'Rita');
+        renderInnerLife({ agent_name: 'Rita', enabled: true, mood_label: 'curious' });
+        assert.equal(mood.hidden, false);
+        workingAgentsMap.set('Ben', '#112233');
+        updateHeaderMood();
+        assert.equal(mood.hidden, true);
+        workingAgentsMap.clear();
+        updateHeaderMood();
+        assert.equal(mood.hidden, false);
+        activeAgentName = 'Ben';
+        updateHeaderMood();
+        assert.equal(mood.hidden, true);
+        renderInnerLife({ agent_name: 'Ben', enabled: true, mood_label: 'calm' });
+        assert.equal(mood.hidden, false);
+        isNoMemorySession = true;
+        updateHeaderMood();
+        assert.equal(mood.hidden, true);
+    `);
+});
+
+
+test('expanded IDE folders connect nested icons and keep marks beside file actions', () => {
+    const evaluate = surface('ideCsv', 'ideView');
+    evaluate(evaluate('ideView()'));
+    evaluate(`
+        ideWorkspace = '/workspace';
+        const state = {
+            path: '.', items: [{ name: 'fonts', is_dir: true }, { name: 'README.md' }],
+            expanded: new Set(['fonts']), children: new Map([['fonts', [{ name: 'NovaNerdFont.ttf' }]]]),
+            marked: new Set(), loading: new Set(), errors: new Map(),
+        };
+        ideDirectory.set(ideWorkspace, state);
+        renderIDEBrowser();
+        const list = document.getElementById('ide-file-list');
+        const [folder, branch, sibling] = list.children[0].children;
+        const [file] = branch.children;
+        assert.equal(folder.children[0].attributes['aria-expanded'], 'true');
+        assert.equal(folder.children[0].children[0].textContent, '📂');
+        assert.equal(folder.children[0].children[1].className, 'ide-tree-glyph-nerd');
+        assert.equal(file.children[0].children[0].dataset.kind, 'end');
+        assert.equal(folder.dataset.stripe, 'false');
+        assert.equal(file.dataset.stripe, 'true');
+        assert.equal(sibling.dataset.stripe, 'false');
+        const mark = file.children.at(-2);
+        assert.equal(mark.type, 'checkbox');
+        assert.equal(file.children.at(-1).textContent, '⋯');
+        mark.checked = true;
+        mark.onchange();
+        assert.equal(state.marked.has('fonts/NovaNerdFont.ttf'), true);
+        folder.children[0].onclick();
+        assert.equal(state.expanded.has('fonts'), false);
+        assert.equal(list.children[0].children.length, 2);
+    `);
+});
+
+test('browser OAuth opens the loopback URL without asking for a device code', () => {
+    const evaluate = surface('liteBridge');
+    evaluate(`
+        const local = { type: 'oauth_prompt', url: 'http://localhost:1455/login', user_code: '' };
+        const [form] = webEvents(local);
+        assert.equal(form.status, 'pending');
+        assert.equal(form.url, local.url);
+        assert.equal(form.message, uiText('mobile_please_complete_sign_in_in_your_browser'));
+
+        const [chat] = webEvents({ ...local, in_chat: true });
+        assert.equal(chat.type, 'oauth_browser');
+        assert.equal(chat.url, local.url);
+
+        const [device] = webEvents({ ...local, user_code: 'ABCD-1234', in_chat: true });
+        assert.equal(device.type, 'oauth_code');
+        assert.match(device.message, /ABCD-1234/);
+    `);
+});
+
+test('composer holds a fixed send slot and labels nomem through the CSV', () => {
+    const source = read('App.js');
+    assert.match(source, /grid-template-columns: auto minmax\(0, 1fr\) 30px;\s*grid-template-rows: 30px;/);
+    assert.match(source, /id="status-nomem-badge"[^<]+<\/span>\s*<\/div>\s*<button class="send-btn"/);
+    assert.match(source, /#cfg-agent-base-url \{ grid-area: 2 \/ 1; \}\s*#cfg-agent-api-key, #btn-chatgpt-auth \{ grid-area: 2 \/ 2; \}/);
+    for (const locale of ['en', 'bn', 'hi']) assert.equal(catalog[locale].mobile_lite_nomem_pill, 'nomem');
 });

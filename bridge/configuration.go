@@ -239,9 +239,9 @@ func (b *bridge) mcpServerDocument() (map[string]json.RawMessage, map[string]jso
 	return doc, servers, nil
 }
 
-func (b *bridge) runOAuth(inChat bool) {
+func (b *bridge) runOAuth(mode string, inChat bool) {
 	defer b.oauthPending.Store(false)
-	err := b.engine.OAuth.RunDeviceAuth(b.ctx, func(address, code string) {
+	err := b.engine.OAuth.RunAuth(b.ctx, mode, func(address, code string) {
 		b.hooks.emit(event{"type": "oauth_prompt", "url": address, "user_code": code, "in_chat": inChat})
 	})
 	if err != nil {

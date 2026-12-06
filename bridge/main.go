@@ -7,7 +7,6 @@ import (
 	"syscall"
 
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/tools"
 )
@@ -30,7 +29,6 @@ func main() {
 	config.SetDisableOSKeychain(true)
 	config.SetDefaultEmbeddingProvider("disabled")
 	memory.SetLocalEmbeddingsDisabled(true)
-	llm.SetPreferDeviceOAuth(true)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

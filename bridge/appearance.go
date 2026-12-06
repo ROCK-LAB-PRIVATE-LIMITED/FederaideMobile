@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,6 +38,7 @@ type appearanceFonts struct {
 	Header string `json:"header"`
 	Body   string `json:"body"`
 	Code   string `json:"code"`
+	Radius *int   `json:"radius,omitempty"`
 }
 
 type appearanceCustomTheme struct {
@@ -117,16 +119,49 @@ func readAppearanceFonts() (fonts appearanceFonts) {
 
 func (fonts *appearanceFonts) normalize() bool {
 	valid := true
+	if fonts.Radius != nil && (*fonts.Radius < 0 || *fonts.Radius > 40) {
+		fonts.Radius = nil
+		valid = false
+	}
 	for _, field := range []*string{&fonts.Header, &fonts.Body, &fonts.Code} {
 		*field = strings.TrimSpace(*field)
 		isFontFile := appearanceFontPath.MatchString(*field) && filepath.IsLocal(*field) &&
-			!strings.ContainsAny(*field, "\x00\r\n") && len(*field) <= 80
+			!strings.ContainsAny(*field, "\x00\r\n") && len(*field) <= 512
 		if *field != "" && !isFontFile && !appearanceFamily.MatchString(*field) {
 			*field = ""
 			valid = false
 		}
 	}
 	return valid
+}
+
+func appearanceWorkspaceFonts(workspace string) []string {
+	fonts := []string{}
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return fonts
+	}
+	defer root.Close()
+	visited := 0
+	_ = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		visited++
+		if visited > 25000 || len(fonts) >= 512 {
+			return fs.SkipAll
+		}
+		if err != nil {
+			return nil
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", "node_modules", ".venv":
+				return fs.SkipDir
+			}
+		} else if entry.Type().IsRegular() && appearanceFontPath.MatchString(path) && len(path) <= 512 {
+			fonts = append(fonts, path)
+		}
+		return nil
+	})
+	return fonts
 }
 
 func (b *bridge) appearance(req request) event {
@@ -136,6 +171,12 @@ func (b *bridge) appearance(req request) event {
 		return failure("appearance_team_changed", nil)
 	}
 	switch req.Action {
+	case "appearance_list_fonts":
+		workspace := paths.WorkspaceDir()
+		if req.Workspace != "" && req.Workspace != workspace {
+			return failure("appearance_team_changed", nil)
+		}
+		return event{"ok": true, "workspace_fonts": appearanceWorkspaceFonts(workspace)}
 	case "appearance_get":
 	case "appearance_set_theme":
 		name := strings.ToLower(strings.TrimSpace(req.Name))

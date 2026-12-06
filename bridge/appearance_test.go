@@ -23,7 +23,7 @@ func TestMobileAppearancePersistsThemesAndFonts(t *testing.T) {
 		t.Fatalf("select built-in: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_set_fonts", Settings: json.RawMessage(
-		`{"header":"Michroma","body":"Noto Sans Thai","code":"JetBrains Mono"}`)}); result["ok"] != true {
+		`{"header":"Michroma","body":"Noto Sans Thai","code":"JetBrains Mono","radius":0}`)}); result["ok"] != true {
 		t.Fatalf("set three fonts: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_save_custom", Name: "test-custom",
@@ -37,9 +37,15 @@ func TestMobileAppearancePersistsThemesAndFonts(t *testing.T) {
 		t.Fatal(err)
 	}
 	paths.SetTeamDir(t.TempDir())
-	if result := b.appearance(request{Action: "appearance_get"}); result["theme"] != "tokyo-night" ||
-		result["fonts"] != (appearanceFonts{"Michroma", "Noto Sans Thai", "JetBrains Mono"}) {
-		t.Fatalf("team theme and global fonts: %v", result)
+	result := b.appearance(request{Action: "appearance_get"})
+	fonts := result["fonts"].(appearanceFonts)
+	if result["theme"] != "tokyo-night" || fonts.Header != "Michroma" || fonts.Body != "Noto Sans Thai" ||
+		fonts.Code != "JetBrains Mono" || fonts.Radius == nil || *fonts.Radius != 0 {
+		t.Fatalf("team theme and global appearance: %v", result)
+	}
+	if result := b.appearance(request{Action: "appearance_set_fonts", Settings: json.RawMessage(
+		`{"radius":41}`)}); result["ok"] != false {
+		t.Fatalf("accepted invalid corner radius: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_set_theme", Path: firstTeam, Name: "default-light"}); result["code"] != "appearance_team_changed" {
 		t.Fatalf("stale team request accepted: %v", result)
@@ -51,5 +57,24 @@ func TestMobileAppearancePersistsThemesAndFonts(t *testing.T) {
 	if result := b.appearance(request{Action: "appearance_save_custom", Name: "../unsafe",
 		Text: `{"background":"#101010","foreground":"#eeeeee","accent":"#89abcd"}`}); result["ok"] != false {
 		t.Fatalf("accepted invalid theme path: %v", result)
+	}
+}
+
+func TestMobileAppearanceListsWorkspaceFonts(t *testing.T) {
+	workspace := t.TempDir()
+	if err := os.Mkdir(filepath.Join(workspace, "fonts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"fonts/CustomNerdFont.ttf", "fonts/heading.WOFF2", "fonts/draft.md"} {
+		if err := os.WriteFile(filepath.Join(workspace, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(workspace, "external.ttf")); err != nil {
+		t.Fatal(err)
+	}
+	fonts := appearanceWorkspaceFonts(workspace)
+	if len(fonts) != 2 || fonts[0] != "fonts/CustomNerdFont.ttf" || fonts[1] != "fonts/heading.WOFF2" {
+		t.Fatalf("workspace fonts: %v", fonts)
 	}
 }

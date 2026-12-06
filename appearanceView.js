@@ -16,14 +16,17 @@ export const appearanceMarkup = () => `
                     <div id="appearance-list"></div>
                 </div>
                 <div data-appearance-panel="fonts" hidden>
-                    <label for="appearance-header">${htmlText('mobile_appearance_header_font')}</label>
-                    <input id="appearance-header" list="appearance-font-list" class="form-control" maxlength="80" autocomplete="off">
-                    <label for="appearance-body">${htmlText('mobile_appearance_body_font')}</label>
-                    <input id="appearance-body" list="appearance-font-list" class="form-control" maxlength="80" autocomplete="off">
-                    <label for="appearance-code">${htmlText('mobile_appearance_code_font')}</label>
-                    <input id="appearance-code" list="appearance-code-font-list" class="form-control" maxlength="80" autocomplete="off">
-                    <datalist id="appearance-font-list"></datalist>
-                    <datalist id="appearance-code-font-list"></datalist>
+                    ${['header', 'body', 'code'].map(role => `
+                        <div class="appearance-font-picker">
+                            <label id="appearance-${role}-label" for="appearance-${role}">${htmlText('mobile_appearance_' + role + '_font')}</label>
+                            <input id="appearance-${role}" class="form-control" maxlength="512" autocomplete="off"
+                                autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="appearance-${role}-results" aria-expanded="false">
+                            <div id="appearance-${role}-results" class="appearance-font-results" role="listbox" aria-labelledby="appearance-${role}-label" hidden></div>
+                        </div>`).join('')}
+                    <label class="appearance-radius" for="appearance-radius">
+                        ${htmlText('mobile_appearance_radius')}
+                        <input id="appearance-radius" type="number" inputmode="numeric" min="0" max="40" step="1" class="form-control">
+                    </label>
                     <p class="appearance-hint">${htmlText('mobile_appearance_font_hint')}</p>
                     <div class="appearance-font-sample">
                         <strong>${htmlText('mobile_appearance_header_font')}</strong>
@@ -82,6 +85,30 @@ export const appearanceStyles = `
     .appearance-hint, #appearance-notice { color: var(--text-muted); font-size: .8rem; margin: .45rem 0; }
     #appearance-notice[data-error="true"] { color: var(--brand-red); }
     #appearance-custom-json { font-family: var(--font-mono); }
+    .appearance-font-picker { margin-bottom: .4rem; }
+    .appearance-font-results {
+        display: grid; max-height: 9.5rem; overflow: auto; overscroll-behavior: contain;
+        background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--ui-radius);
+        margin-top: .15rem; scrollbar-width: thin;
+    }
+    .appearance-font-results button {
+        border: 0; background: transparent; color: var(--text-main); font: inherit;
+        padding: .45rem .6rem; text-align: start; min-height: 2.1rem; overflow-wrap: anywhere;
+    }
+    .appearance-font-results button:is(:hover, :focus-visible) { background: var(--bg-hover); color: var(--brand-teal); }
+    .appearance-radius { display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
+    #appearance-radius { width: 5rem; margin: 0; }
+    :root { --ui-radius: 12px; }
+    :is(button, [role="button"], .btn, .chat-bubble, .input-capsule, .modal-dialog, .form-control,
+        .appearance-font-sample, .model-selector-pill, .badge-pill, .tool-approval-box, .ide-csv-wrap,
+        #terminal-panel, #suggestions-popup, #header-agent-dropdown, #team-dropdown, .tool-result-box,
+        .hero-suggestion-card, pre, .code-block-wrapper, .table-container, .attachment-chip,
+        .chat-media-image, .ide-tab, #ide-actions > div, #ide-confirm > div) { border-radius: var(--ui-radius) !important; }
+    button, [role="button"] { touch-action: manipulation; }
+    @media (prefers-reduced-motion: no-preference) {
+        button:active:not(:disabled), [role="button"]:active { scale: .96; }
+        button, [role="button"] { transition: scale 180ms cubic-bezier(.2,.75,.25,1); }
+    }
     .appearance-font-sample { display: grid; gap: .4rem; padding: .7rem; background: var(--code-block-bg); border-radius: .45rem; }
     .appearance-font-sample strong, .modal-dialog h2 { font-family: var(--font-display); }
     .appearance-font-sample code { font-family: var(--font-mono); }
@@ -120,6 +147,11 @@ export const appearanceView = () => String.raw`
         let appearanceWorkspace = '';
         const appearanceLocalFonts = new Map();
         let appearanceFontSequence = 0;
+        const appearanceNerdFaces = new Set();
+        function updateNerdIcons(code) {
+            document.documentElement.dataset.nerdFont = String(
+                appearanceNerdFaces.has(JSON.stringify([appearanceWorkspace, code?.trim()])));
+        }
         let appearanceEpoch = 0;
         let appearanceSequence = 0;
         const appearancePending = new Map();
@@ -130,7 +162,13 @@ export const appearanceView = () => String.raw`
         let previewThemeName = savedThemeName;
         let savedAppearanceFonts = {};
         let appearanceTone = 'dark';
-        try { if (localStorage.getItem('federaide-theme') === 'light') appearanceTone = 'light'; } catch (_) {}
+        try {
+            if (localStorage.getItem('federaide-theme') === 'light') appearanceTone = 'light';
+            const radius = localStorage.getItem('federaide-corner-radius');
+            if (typeof radius === 'string' && /^\d+$/.test(radius) && Number(radius) <= 40) {
+                savedAppearanceFonts.radius = Number(radius);
+            }
+        } catch (_) {}
         const appearanceToneBase = {
             dark: ['#060709', '#0e1015', '#151821', '#1f2330', '#303340', '#f0f2f5', '#8b92a5', '#5c6275'],
             light: ['#f8f9fa', '#ffffff', '#f0f4f9', '#e3e7ed', '#d4dae2', '#1f1f1f', '#444746', '#747775'],
@@ -199,7 +237,10 @@ export const appearanceView = () => String.raw`
             const changedWorkspace = appearanceWorkspace !== workspace;
             appearanceWorkspace = workspace;
             if (!team || team === appearanceTeam) {
-                if (changedWorkspace) applyAppearance(selectedAppearancePalette, activeAppearanceFonts);
+                if (changedWorkspace) {
+                    applyAppearance(selectedAppearancePalette, activeAppearanceFonts);
+                    if (appearanceOpen() && appearanceTab === 'fonts') requestAppearanceFontLists();
+                }
                 return;
             }
             appearanceTeam = team;
@@ -207,6 +248,7 @@ export const appearanceView = () => String.raw`
             appearancePending.clear();
             appearanceApplyButton.disabled = false;
             refreshAppearance(true);
+            if (appearanceOpen() && appearanceTab === 'fonts') requestAppearanceFontLists();
         }
 
         function refreshAppearance(resetPreview = false) {
@@ -225,6 +267,7 @@ export const appearanceView = () => String.raw`
             appearanceInvalid = message.invalid || [];
             savedThemeName = message.theme || 'tokyo-night';
             savedAppearanceFonts = message.fonts || {};
+            try { localStorage.setItem('federaide-corner-radius', String(savedAppearanceFonts.radius ?? 12)); } catch (_) {}
         }
 
         function restoreAppearance() {
@@ -264,6 +307,8 @@ export const appearanceView = () => String.raw`
             const light = appearanceTone === 'light';
             const root = document.documentElement;
             root.dataset.theme = appearanceTone;
+            root.style.setProperty('--ui-radius', (fonts.radius ?? 12) + 'px');
+            updateNerdIcons(fonts.code);
             document.getElementById('theme-sun-icon').style.display = light ? 'none' : 'block';
             document.getElementById('theme-moon-icon').style.display = light ? 'block' : 'none';
             const colors = {
@@ -284,7 +329,7 @@ export const appearanceView = () => String.raw`
             });
             activeCodeFont = stacks[2];
             updateAppearanceTerminals();
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: bg, light }));
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: bg, light, radius: fonts.radius ?? 12 }));
         }
 
         function appearanceFontStack(choice, family, index) {
@@ -300,6 +345,15 @@ export const appearanceView = () => String.raw`
                         }
                         const face = await new FontFace(alias, 'url("' + result.data + '")').load();
                         document.fonts.add(face);
+                        if (/nerd[ _-]*font|[ _-]nf(?:m|p)?(?=[ ._-])/i.test(choice)) appearanceNerdFaces.add(key);
+                        const context = document.createElement('canvas').getContext?.('2d');
+                        if (context && !appearanceNerdFaces.has(key)) {
+                            context.font = '24px sans-serif';
+                            const fallbackWidth = context.measureText('').width;
+                            context.font = '24px ' + alias + ', sans-serif';
+                            if (Math.abs(context.measureText('').width - fallbackWidth) > .1) appearanceNerdFaces.add(key);
+                        }
+                        updateNerdIcons(activeAppearanceFonts.code);
                         refitAppearanceTerminals();
                     }).catch(() => {
                         appearanceLocalFonts.delete(key);
@@ -376,11 +430,16 @@ export const appearanceView = () => String.raw`
         }
 
         function readAppearanceInputs() {
-            return Object.fromEntries(appearanceFields.map(field =>
+            const fonts = Object.fromEntries(appearanceFields.map(field =>
                 [field, document.getElementById('appearance-' + field).value.trim()]));
+            const radius = document.getElementById('appearance-radius').value;
+            if (radius !== '') fonts.radius = Math.round(Math.min(40, Math.max(0, Number(radius))));
+            return fonts;
         }
 
         function showAppearanceFonts(fonts) {
+            document.getElementById('appearance-radius').value = fonts.radius ?? 12;
+            closeFontPicker();
             for (const field of appearanceFields) {
                 const input = document.getElementById('appearance-' + field);
                 input.value = fonts[field] || '';
@@ -456,6 +515,7 @@ export const appearanceView = () => String.raw`
             showAppearanceNotice();
             refreshAppearancePicker();
             if (tab === 'custom') setCustomAppearanceEditor();
+            if (tab === 'fonts') requestAppearanceFontLists();
         }
 
         function openAppearance(tab = 'themes') {
@@ -470,6 +530,7 @@ export const appearanceView = () => String.raw`
 
         function closeAppearance() {
             if (!appearanceOpen()) return;
+            closeFontPicker();
             appearanceForm.style.display = 'none';
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_visibility', visible: false }));
             restoreAppearance();
@@ -511,17 +572,93 @@ export const appearanceView = () => String.raw`
             'Inter', 'Michroma', 'Noto Sans', 'Noto Sans Bengali', 'Noto Sans Devanagari', 'Roboto', 'Space Grotesk'];
         const codeSuggestions = ['Cousine', 'Fira Code', 'Geist Mono', 'IBM Plex Mono', 'JetBrains Mono',
             'Roboto Mono', 'Source Code Pro', 'Space Mono'];
-        for (const [id, names] of [['appearance-font-list', fontSuggestions], ['appearance-code-font-list', codeSuggestions]]) {
-            const list = document.getElementById(id);
-            for (const font of names) list.appendChild(new Option(font, font));
+        let googleAppearanceFonts = [];
+        let workspaceAppearanceFonts = [];
+        let activeFontPicker = '';
+        let googleFontsRequested = false;
+
+        function receiveGoogleAppearanceFonts(families) {
+            googleFontsRequested = Array.isArray(families);
+            googleAppearanceFonts = families || [];
+            if (activeFontPicker) renderFontPicker(activeFontPicker);
         }
+
+        function requestAppearanceFontLists() {
+            if (!googleFontsRequested) {
+                googleFontsRequested = true;
+                window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_google_fonts' }));
+            }
+            workspaceAppearanceFonts = [];
+            requestAppearance('list_fonts', { workspace: appearanceWorkspace }, message => {
+                workspaceAppearanceFonts = message.workspace_fonts || [];
+                if (activeFontPicker) renderFontPicker(activeFontPicker);
+            });
+        }
+
+        function closeFontPicker() {
+            if (!activeFontPicker) return;
+            document.getElementById('appearance-' + activeFontPicker + '-results').hidden = true;
+            document.getElementById('appearance-' + activeFontPicker).setAttribute('aria-expanded', 'false');
+            activeFontPicker = '';
+        }
+
+        function renderFontPicker(field, currentValue = true) {
+            if (activeFontPicker !== field) closeFontPicker();
+            const input = document.getElementById('appearance-' + field);
+            const results = document.getElementById('appearance-' + field + '-results');
+            const query = currentValue ? input.value.toLowerCase().trim().split(/\s+/).filter(Boolean) : [];
+            const matches = choices => choices.filter(name => query.every(word => name.toLowerCase().includes(word)));
+            const known = field === 'code' ? codeSuggestions : fontSuggestions;
+            const google = field === 'code'
+                ? [...googleAppearanceFonts.filter(font => font[1]), ...googleAppearanceFonts.filter(font => !font[1])]
+                : googleAppearanceFonts;
+            const online = matches([...new Set([...known, ...google.map(font => font[0])])]);
+            const workspace = matches(workspaceAppearanceFonts);
+            const choices = [...workspace.slice(0, 6), ...online.slice(0, workspace.length ? 10 : 16)];
+            results.replaceChildren();
+            for (const font of choices) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.setAttribute('role', 'option');
+                button.setAttribute('aria-selected', String(font === input.value));
+                button.textContent = font;
+                button.onclick = () => {
+                    input.value = font;
+                    closeFontPicker();
+                    input.blur();
+                    applyAppearance(selectedAppearancePalette, readAppearanceInputs());
+                };
+                results.appendChild(button);
+            }
+            activeFontPicker = field;
+            results.hidden = choices.length === 0;
+            input.setAttribute('aria-expanded', String(choices.length > 0));
+        }
+
         for (const button of appearanceForm.querySelectorAll('[data-appearance-tab]')) {
             button.onclick = () => selectAppearanceTab(button.dataset.appearanceTab);
         }
         for (const field of appearanceFields) {
-            document.getElementById('appearance-' + field).onchange = () =>
-                applyAppearance(selectedAppearancePalette, readAppearanceInputs());
+            const input = document.getElementById('appearance-' + field);
+            input.onfocus = () => renderFontPicker(field, false);
+            input.oninput = () => renderFontPicker(field);
+            input.onkeydown = event => {
+                if (event.key === 'ArrowDown') {
+                    const result = document.getElementById('appearance-' + field + '-results').firstElementChild;
+                    if (result) { event.preventDefault(); result.focus(); }
+                } else if (event.key === 'Enter') {
+                    event.preventDefault();
+                    closeFontPicker();
+                    input.blur();
+                    applyAppearance(selectedAppearancePalette, readAppearanceInputs());
+                }
+            };
+            input.onchange = () => applyAppearance(selectedAppearancePalette, readAppearanceInputs());
         }
+        const appearanceRadius = document.getElementById('appearance-radius');
+        appearanceRadius.oninput = () => {
+            applyAppearance(selectedAppearancePalette, readAppearanceInputs());
+        };
         appearanceFilter.oninput = () => fillAppearanceThemes();
         appearanceCustomSelect.onchange = () => setCustomAppearanceEditor(appearanceCustomSelect.value);
         appearancePreviewButton.onclick = previewCustomAppearance;
@@ -539,8 +676,44 @@ export const appearanceView = () => String.raw`
             } else setAppearanceTheme(previewThemeName);
         };
         document.getElementById('appearance-close').onclick = closeAppearance;
-        appearanceForm.onclick = event => { if (event.target === appearanceForm) closeAppearance(); };
-        appearanceForm.addEventListener('keydown', event => { if (event.key === 'Escape') closeAppearance(); });
-        document.getElementById('btn-theme-toggle').onclick = toggleAppearanceTone;
+        appearanceForm.onclick = event => {
+            if (event.target === appearanceForm) closeAppearance();
+            else if (!event.target.closest('.appearance-font-picker')) closeFontPicker();
+        };
+        appearanceForm.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                if (activeFontPicker) closeFontPicker();
+                else closeAppearance();
+            }
+        });
+        const toneButton = document.getElementById('btn-theme-toggle');
+        let toneHold = 0;
+        let toneOrigin;
+        let toneHeld = false;
+        const stopToneHold = () => clearTimeout(toneHold);
+        toneButton.onpointerdown = event => {
+            if (!event.isPrimary || event.button !== 0) return;
+            toneHeld = false;
+            toneOrigin = [event.clientX, event.clientY];
+            toneHold = setTimeout(() => {
+                toneHeld = true;
+                sendUIHaptic(true);
+                openAppearance();
+            }, 470);
+        };
+        toneButton.onpointermove = event => {
+            if (toneOrigin && Math.hypot(event.clientX - toneOrigin[0], event.clientY - toneOrigin[1]) > 9) stopToneHold();
+        };
+        toneButton.onpointerup = toneButton.onpointercancel = toneButton.onpointerleave = stopToneHold;
+        toneButton.oncontextmenu = event => {
+            event.preventDefault();
+            if (toneHeld) return;
+            stopToneHold();
+            toneHeld = true;
+            sendUIHaptic(true);
+            openAppearance();
+        };
+        toneButton.onclick = event => { if (!toneHeld || event.detail === 0) toggleAppearanceTone(event); };
+
         restoreAppearance();
 `;
