@@ -6,6 +6,16 @@ export const SECURE_STORE_OPTIONS = { requireAuthentication: true };
 
 export function bridgeError(code) {
   switch (code) {
+    case 'appearance_team_changed':
+      return uiText('mobile_appearance_team_changed');
+    case 'appearance_unknown_theme':
+      return uiText('mobile_appearance_unknown_theme');
+    case 'appearance_invalid_fonts':
+      return uiText('mobile_appearance_invalid_fonts');
+    case 'appearance_invalid_theme':
+      return uiText('mobile_appearance_invalid_theme');
+    case 'appearance_save_failed':
+      return uiText('mobile_appearance_save_failed');
     case 'authentication_failed':
     case 'authentication_required':
       return uiText('mobile_lite_unlock_failed');
@@ -138,6 +148,7 @@ export function webEvents(message) {
   if (message.type === 'response') {
     const { action, ok } = message;
     const error = ok ? '' : bridgeError(message.code);
+    if (action?.startsWith('appearance_')) return [{ ...message, type: 'appearance_reply', error }];
     if (action?.startsWith('ide_')) return [{ ...message, type: 'ide_response', error }];
     if (action === 'chat_media') return [{
       type: 'chat_media_data', value: message.value, ok, data: message.data,

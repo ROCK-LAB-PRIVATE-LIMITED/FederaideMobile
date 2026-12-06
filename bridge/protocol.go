@@ -198,6 +198,10 @@ func (b *bridge) handle(req request) event {
 	switch req.Action {
 	case "get_status", "get_turn_status", "ui_ready", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
+	case "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":
+		result := b.appearance(req)
+		result["value"] = req.Value
+		return result
 	case "chat_media":
 		return b.chatMedia(req)
 	case "terminal_open", "terminal_write", "terminal_resize", "terminal_close":

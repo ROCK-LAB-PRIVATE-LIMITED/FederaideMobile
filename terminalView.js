@@ -51,10 +51,9 @@ export const terminalView = () => `
                 window.Terminal.strings.promptLabel = ${scriptText('mobile_lite_terminal_input_label')};
                 window.Terminal.strings.tooMuchOutput = ${scriptText('mobile_lite_terminal_accessible_output')};
                 shell = new window.Terminal({
-                    fontFamily: 'monospace', fontSize: 13, lineHeight: 1.17,
+                    fontFamily: activeCodeFont, fontSize: 13, lineHeight: 1.17,
                     scrollback: 3000, cursorBlink: true, allowProposedApi: false,
-                    theme: { background: '#10151c', foreground: '#e6edf3', cursor: '#4adbd0',
-                        selectionBackground: '#31505b' },
+                    theme: appearanceTerminalTheme(),
                 });
                 shellFit = new window.FitAddon.FitAddon();
                 shell.loadAddon(shellFit);

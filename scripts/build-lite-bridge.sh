@@ -49,7 +49,7 @@ fi
 
 # Put the Mobile-owned endpoint under the upstream module for its internal Go packages.
 mkdir "$source/cmd/mobile"
-cp "$app_root"/bridge/*.go "$source/cmd/mobile/"
+cp "$app_root"/bridge/*.go "$app_root/bridge/theme-palettes.json" "$source/cmd/mobile/"
 (
     cd "$source"
     GOOS=android GOARCH="$go_arch" CGO_ENABLED=1 CC="$compiler" GOWORK=off \

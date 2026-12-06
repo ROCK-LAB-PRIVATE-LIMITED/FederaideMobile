@@ -221,7 +221,7 @@ export const ideStyles = `
     .ide-media > img { display: block; max-width: 100%; margin-inline: auto; }
     .ide-media > img:not([src]) { display: none; }
     .ide-media .chat-pdf { max-width: 100%; margin: 0 auto; }
-    .ide-run-terminal { flex: 1; min-height: 0; padding: .35rem; background: #10151c; }
+    .ide-run-terminal { flex: 1; min-height: 0; padding: .35rem; background: var(--code-block-bg); }
     #ide-confirm, #ide-actions { position: absolute; inset: 0; display: grid; place-items: center; background: #0009; z-index: 8; }
     #ide-confirm > div, #ide-actions > div { width: min(92%, 26rem); padding: .85rem 1rem; background: var(--bg-surface); border-radius: .8rem; overflow-wrap: anywhere; }
     #ide-confirm p, #ide-actions h2 { margin-bottom: .6rem; }
@@ -1219,7 +1219,9 @@ export const ideView = () => String.raw`
                     const row = activityText(content, '');
                     row.className = 'ide-source-diff-row ' + ideChangeClass(sign);
                     activityText(row, (sign === '-' ? '−' : sign) + (next || old), 'span');
-                    renderIDESyntax(activityText(row, '', 'code'), text, file.syntax.value);
+                    const code = activityText(row, '', 'code');
+                    code.className = 'hljs';
+                    renderIDESyntax(code, text, file.syntax.value);
                 }
                 [surface.scrollLeft, surface.scrollTop] = position;
             }
@@ -1315,8 +1317,8 @@ export const ideView = () => String.raw`
             const terminalNode = activityText(node, '');
             terminalNode.className = 'ide-run-terminal';
             tab.term = new window.Terminal({
-                fontFamily: 'monospace', fontSize: 13, scrollback: 3000, cursorBlink: true,
-                theme: { background: '#10151c', foreground: '#e6edf3', cursor: '#4adbd0' },
+                fontFamily: activeCodeFont, fontSize: 13, scrollback: 3000, cursorBlink: true,
+                theme: appearanceTerminalTheme(),
             });
             tab.fit = new window.FitAddon.FitAddon();
             tab.term.loadAddon(tab.fit);

@@ -48,11 +48,7 @@ export const liteCommands = () => `
             [['/mode'], ${scriptText('mobile_lite_set_mode')}, setModeFromCommand],
             [['/safe'], ${scriptText('mobile_lite_mode_safe')}, () => sendToBridge({ action: 'set_mode', mode: 'PLAN' })],
             [['/arm'], ${scriptText('mobile_lite_set_mode')}, () => statusMode.click()],
-            [['/theme'], ${scriptText('mobile_toggle_light_dark_mode')}, arg => {
-                if (!arg) document.getElementById('btn-theme-toggle').click();
-                else if (arg === 'light' || arg === 'dark') applyTheme(arg);
-                else return false;
-            }],
+            [['/theme'], ${scriptText('mobile_appearance_themes')}, setAppearanceTheme],
             [['/onboarding'], ${scriptText('mobile_lite_agent_setup')}, () => showOnboardingModal()],
             [['/ide'], ${scriptText('mobile_ide_title')}, arg => openMobileIDE(arg)],
             [['/runsettings'], ${scriptText('mobile_ide_settings')}, arg => openIDERunSettings(arg)],
@@ -271,6 +267,8 @@ export const liteCommands = () => `
             switch (typed.toLowerCase()) {
                 case '/settings':
                     return settingsSuggestions(prefix, arg, globalSettingFields, [
+                        ['appearance', ${scriptText('mobile_appearance_title')}],
+                        ['fonts', ${scriptText('mobile_appearance_fonts')}],
                         ['language', ${scriptText('mobile_lite_language')}],
                         ['languages', ${scriptText('mobile_lite_language')}],
                     ]);
@@ -324,6 +322,7 @@ export const liteCommands = () => `
                     return choices(prefix, arg, fieldChoices('cfg-chat-width'));
                 case '/theme':
                     return choices(prefix, arg, [
+                        ...appearanceThemeNames().map(name => [name, '']),
                         ['light', ${scriptText('mobile_lite_theme_light')}],
                         ['dark', ${scriptText('mobile_lite_theme_dark')}],
                     ]);
@@ -407,6 +406,10 @@ export const liteCommands = () => `
         }
 
         function applySlashSetting(arg) {
+            if (arg === 'appearance' || arg === 'fonts') {
+                openAppearance(arg === 'fonts' ? 'fonts' : 'themes');
+                return;
+            }
             if (!arg || arg === 'list') {
                 openGlobalSettings();
                 return;

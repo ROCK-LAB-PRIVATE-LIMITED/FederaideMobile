@@ -31,6 +31,7 @@ import { chatActivity } from './chatActivity';
 import { chatMediaView } from './chatMedia';
 import { innerLifeView } from './innerLifeView';
 import { ideMarkup, ideStyles, ideView } from './ideView';
+import { appearanceMarkup, appearanceStyles, appearanceView } from './appearanceView';
 import rendererScripts from './rendererBundle.generated';
 import { PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
 
@@ -149,41 +150,24 @@ const createClientHTML = () => `
 
     <style>
         ${ideStyles}
-        :root[data-theme="dark"] {
-            --bg-base: #060709;
-            --bg-surface: #0e1015;
-            --bg-card: #151821;
-            --bg-hover: #1f2330;
-            --border-subtle: rgba(255, 255, 255, 0.08);
-            --border-focus: #3ddbd9;
-            --text-main: #f0f2f5;
-            --text-muted: #8b92a5;
-            --text-dim: #5c6275;
-            --user-bubble-bg: #151821;
-            --code-block-bg: #090a0d;
-        }
-
-        :root[data-theme="light"] {
-            --bg-base: #f8f9fa;
-            --bg-surface: #ffffff;
-            --bg-card: #f0f4f9;
-            --bg-hover: #e3e7ed;
-            --border-subtle: rgba(0, 0, 0, 0.09);
-            --border-focus: #3ddbd9;
-            --text-main: #1f1f1f;
-            --text-muted: #444746;
-            --text-dim: #747775;
-            --user-bubble-bg: #e5ebf5;
-            --code-block-bg: #eef1f6;
-        }
-
         :root {
-            --brand-primary: #3ddbd9;
-            --brand-teal: #3ddbd9;
-            --brand-green: #8cc84b;
-            --brand-yellow: #f2a813;
-            --brand-orange: #e98435;
-            --brand-red: #da6057;
+            --bg-base: #1a1b26;
+            --bg-surface: #1f2335;
+            --bg-card: #24283b;
+            --bg-hover: #3b4261;
+            --border-subtle: #292e42;
+            --border-focus: #7aa2f7;
+            --text-main: #c0caf5;
+            --text-muted: #787c99;
+            --text-dim: #565f89;
+            --user-bubble-bg: var(--bg-card);
+            --code-block-bg: var(--bg-base);
+            --brand-primary: #7aa2f7;
+            --brand-teal: #7dcfff;
+            --brand-green: #9ece6a;
+            --brand-yellow: #e0af68;
+            --brand-orange: #ff9e64;
+            --brand-red: #db4b4b;
             --font-display: 'Michroma', sans-serif;
             --font-sans: 'Space Grotesk', -apple-system, sans-serif;
             --font-mono: 'Space Mono', monospace;
@@ -1193,7 +1177,7 @@ const createClientHTML = () => `
             border: none;
             cursor: pointer;
         }
-        .btn-primary { background: var(--brand-primary); color: #000; }
+        .btn-primary { background: var(--brand-primary); color: var(--theme-on-primary, #000); }
         .btn-secondary { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-subtle); }
         .btn-danger { background: var(--brand-red); color: #fff; }
 
@@ -1239,11 +1223,12 @@ const createClientHTML = () => `
             background: var(--bg-hover) !important;
             border-color: var(--brand-teal) !important;
             color: var(--brand-teal) !important;
-            box-shadow: 0 0 12px rgba(61, 219, 217, 0.3) !important;
+            box-shadow: 0 0 12px color-mix(in srgb, var(--brand-teal) 30%, transparent) !important;
             opacity: 0.85;
             pointer-events: none;
         }
         ${mobileSurfaces}
+        ${appearanceStyles}
     </style>
 </head>
 <body>
@@ -1332,9 +1317,8 @@ const createClientHTML = () => `
             </div>
 
             <div class="header-center">
-                <button class="icon-btn" id="btn-theme-toggle" title="${htmlText("mobile_toggle_light_dark_mode")}">
-                    <svg id="theme-moon-icon" viewBox="0 0 24 24" style="display: none;"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"/></svg>
-                    <svg id="theme-sun-icon" viewBox="0 0 24 24"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z"/></svg>
+                <button class="icon-btn" id="btn-theme-toggle" title="${htmlText('mobile_appearance_title')}" aria-label="${htmlText('mobile_appearance_title')}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.2a2.2 2.2 0 0 0 1.7-3.6c-.5-.6-.1-1.4.6-1.4H17a4 4 0 0 0 4-4 9 9 0 0 0-9-9ZM7 12a1.25 1.25 0 1 1 0-2.5A1.25 1.25 0 0 1 7 12Zm2.5-4a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm5 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm2.5 4a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"/></svg>
                 </button>
             </div>
 
@@ -1734,10 +1718,12 @@ const createClientHTML = () => `
     </div>
 
     <!-- GLOBAL HARNESS SETTINGS MODAL [F3] -->
+    ${appearanceMarkup()}
     <div id="global-settings-modal" class="modal-overlay">
         <div class="modal-dialog">
             <h2>${htmlText("global_harness_settings")}</h2>
             <div class="modal-body">
+                <button type="button" class="modal-btn btn-secondary" onclick="openAppearance()">${htmlText('mobile_appearance_title')}</button>
                 <div class="section-header">${htmlText("mobile_user_identity")}</div>
                 <div class="form-row">
                     <div class="form-group">
@@ -2613,6 +2599,7 @@ const createClientHTML = () => `
         }
 
         function closeModals() {
+            closeAppearance();
             document.querySelectorAll('.modal-overlay:not(#tool-modal)').forEach(m => m.style.display = 'none');
             headerAgentDropdown.classList.remove('open');
             resetScheduleForm();
@@ -2905,42 +2892,7 @@ const createClientHTML = () => `
             }
         });
 
-        // Theme Toggle & Persistence
-        function applyTheme(theme) {
-            document.documentElement.setAttribute('data-theme', theme);
-            try { localStorage.setItem('federaide-theme', theme); } catch(e) {}
-            const sunIcon = document.getElementById('theme-sun-icon');
-            const moonIcon = document.getElementById('theme-moon-icon');
-            if (theme === 'light') {
-                sunIcon.style.display = 'none';
-                moonIcon.style.display = 'block';
-            } else {
-                sunIcon.style.display = 'block';
-                moonIcon.style.display = 'none';
-            }
-        }
 
-        function initTheme() {
-            let savedTheme = 'dark';
-            try { savedTheme = localStorage.getItem('federaide-theme') || 'dark'; } catch(e) {}
-            applyTheme(savedTheme);
-        }
-
-        document.getElementById('btn-theme-toggle').onclick = () => {
-            const current = document.documentElement.getAttribute('data-theme') || 'dark';
-            const nextTheme = current === 'dark' ? 'light' : 'dark';
-
-            if (!document.startViewTransition) {
-                applyTheme(nextTheme);
-                return;
-            }
-
-            document.startViewTransition(() => {
-                applyTheme(nextTheme);
-            });
-        };
-
-        initTheme();
 
         function updateSendButtonState() {
             const btn = document.getElementById('btn-send');
@@ -3248,7 +3200,7 @@ const createClientHTML = () => `
 
             teams.forEach(t => {
                 const card = document.createElement('div');
-                card.style.cssText = 'background: var(--bg-card); border: 1.5px solid ' + (t.is_active ? 'var(--brand-teal)' : 'var(--border-subtle)') + '; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; box-shadow: ' + (t.is_active ? '0 0 16px rgba(61, 219, 217, 0.12)' : 'none') + ';';
+                card.style.cssText = 'background: var(--bg-card); border: 1.5px solid ' + (t.is_active ? 'var(--brand-teal)' : 'var(--border-subtle)') + '; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; box-shadow: ' + (t.is_active ? '0 0 16px color-mix(in srgb, var(--brand-teal) 12%, transparent)' : 'none') + ';';
 
                 // Line 1: Team Name + Action Buttons
                 const line1 = document.createElement('div');
@@ -3645,6 +3597,7 @@ const createClientHTML = () => `
                         updateIDEWorkspace(msg.workspace || msg.cwd);
                         renderTurnQueue(msg);
                         if (msg.team !== lastMcpTeam) invalidateMcpOptions(msg.team);
+                        updateAppearanceTeam(msg.team);
                         break;
 
                     case "clear_chat":
@@ -3711,6 +3664,10 @@ const createClientHTML = () => `
                         }
                         break;
                     }
+
+                    case "appearance_reply":
+                        receiveAppearance(msg);
+                        break;
 
                     case "global_settings_saved":
                         globalSave.disabled = false;
@@ -4809,6 +4766,7 @@ const createClientHTML = () => `
         ${chatActivity()}
         ${innerLifeView()}
         ${ideView()}
+        ${appearanceView()}
         ${liteCommands()}
     </script>
 </body>
@@ -4818,6 +4776,7 @@ const createClientHTML = () => `
 export default function App() {
   const { width, height } = useWindowDimensions();
   const [navigationInset, setNavigationInset] = useState(0);
+  const [appearanceSurface, setAppearanceSurface] = useState({ background: '#1a1b26', light: false });
   useEffect(() => {
     if (Platform.OS !== 'android' || !TermuxNative?.getNavigationBarInset) return;
     let active = true;
@@ -4854,6 +4813,7 @@ export default function App() {
   const temporaryShares = useRef(new Map());
   const fullAutoAuthorized = useRef(false);
   const ideVisible = useRef(false);
+  const appearanceVisible = useRef(false);
 
   // Catch unhandled JS errors and show them on-screen
   useEffect(() => {
@@ -5055,6 +5015,7 @@ export default function App() {
           } else if (message.code === 'authentication_required' || message.code === 'authentication_failed') {
             passwordRef.current = '';
             ideVisible.current = false;
+            appearanceVisible.current = false;
             setIsLocked(true);
             setAuthError(bridgeError(message.code));
             return;
@@ -5064,6 +5025,7 @@ export default function App() {
             refreshChatForLocale.current = true;
             webViewReady.current = false;
             ideVisible.current = false;
+            appearanceVisible.current = false;
             setClientHTML(createClientHTML());
             configureAgentNotifications().catch(() => {});
           }
@@ -5136,6 +5098,10 @@ export default function App() {
         setShowTermuxModal(false);
         return true;
       }
+      if (appearanceVisible.current) {
+        webViewRef.current?.injectJavaScript('closeAppearance(); true;');
+        return true;
+      }
       if (ideVisible.current) {
         webViewRef.current?.injectJavaScript('handleIDEBack(); true;');
         return true;
@@ -5200,7 +5166,16 @@ export default function App() {
     try {
       const rawData = event.nativeEvent.data;
       const parsed = JSON.parse(rawData);
+      if (parsed.type === '_appearance_surface' && /^#[a-f0-9]{6}$/i.test(parsed.background)) {
+        setAppearanceSurface({ background: parsed.background, light: parsed.light === true });
+        return;
+      }
       if (!passwordRef.current) return;
+
+      if (parsed.type === '_appearance_visibility') {
+        appearanceVisible.current = parsed.visible === true;
+        return;
+      }
 
       if (parsed.type === '_ide_visibility') {
         ideVisible.current = parsed.visible === true;
@@ -5304,8 +5279,8 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { paddingBottom: navigationInset }]}>
-      <StatusBar barStyle="light-content" backgroundColor="#060709" />
+    <SafeAreaView style={[styles.container, { paddingBottom: navigationInset, backgroundColor: appearanceSurface.background }]}>
+      <StatusBar barStyle={appearanceSurface.light ? 'dark-content' : 'light-content'} backgroundColor={appearanceSurface.background} />
 
       
 
