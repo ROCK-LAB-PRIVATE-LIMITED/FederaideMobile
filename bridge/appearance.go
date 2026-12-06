@@ -171,12 +171,22 @@ func (b *bridge) appearance(req request) event {
 		return failure("appearance_team_changed", nil)
 	}
 	switch req.Action {
+	case "appearance_download_font":
+		go func() {
+			path, err := downloadAppearanceFont(b.ctx, req.Name, req.Text)
+			b.hooks.emit(event{"type": "appearance_reply", "value": req.Value, "font": path, "ok": err == nil})
+		}()
+		return event{"ok": true, "pending": true}
 	case "appearance_list_fonts":
 		workspace := paths.WorkspaceDir()
 		if req.Workspace != "" && req.Workspace != workspace {
 			return failure("appearance_team_changed", nil)
 		}
-		return event{"ok": true, "workspace_fonts": appearanceWorkspaceFonts(workspace)}
+		fonts := appearanceWorkspaceFonts(workspace)
+		for _, path := range appearanceWorkspaceFonts(fontLibrary()) {
+			fonts = append(fonts, "@fonts/"+path)
+		}
+		return event{"ok": true, "workspace_fonts": fonts}
 	case "appearance_get":
 	case "appearance_set_theme":
 		name := strings.ToLower(strings.TrimSpace(req.Name))

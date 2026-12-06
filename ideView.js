@@ -79,7 +79,7 @@ export const ideStyles = `
     #mobile-ide button:active, #mobile-ide button[aria-pressed="true"] { background: var(--bg-surface); color: var(--brand-teal); }
     #mobile-ide button[disabled] { opacity: .4; }
     #mobile-ide #ide-back { display: inline-flex; align-items: center; gap: .35rem; }
-    #mobile-ide #ide-back > span:first-child { font-size: 1.18rem; }
+    #mobile-ide #ide-back > span:first-child { display: grid; place-items: center; line-height: 1; font-family: system-ui; }
     #mobile-ide .ide-icon { flex: 0 0 2.65rem; padding: 0; min-height: 2.65rem; font-size: 1.18rem; }
     #mobile-ide .ide-toolbar {
         display: flex; gap: .18rem; align-items: center; padding: .22rem .55rem; flex-shrink: 0;
@@ -149,7 +149,7 @@ export const ideStyles = `
         color: var(--text-muted);
     }
     #mobile-ide .ide-tree-icon[aria-expanded] { color: var(--brand-teal); }
-    .ide-tree-icon[aria-expanded="true"]::after, .ide-parent-icon::after {
+    .ide-tree-icon[aria-expanded="true"]::after {
         content: ''; position: absolute; inset-inline-start: var(--tree-axis); inset-block: calc(50% + .44rem) 0;
         border-inline-start: 1px solid var(--tree-line); pointer-events: none;
     }
@@ -643,6 +643,11 @@ export const ideView = () => String.raw`
         function openIDEFileActions(path, directory, inEditor = false) {
             const actions = [[directory ? ideLabels.share_folder : ideLabels.share, () => shareIDEPath(path)]];
             if (!inEditor) actions.unshift([ideLabels.open, () => loadIDEPath(path)]);
+            if (directory && !inEditor) {
+                const state = ideDirectory.get(ideWorkspace);
+                const label = state.expanded.has(path) ? ideLabels.collapse_folder : ideLabels.expand_folder;
+                actions.unshift([formatMobileText(label, { file: path.split('/').pop() }), () => toggleIDEFolder(state, path)]);
+            }
             if (!directory) actions.push([ideLabels.attach, () => attachIDEPaths([path])]);
             if (!inEditor) actions.push([ideLabels.copy_ready_button, () => copyIDEPaths([path])]);
             actions.push([ideLabels.copy_path, () => copyIDEText(path)]);
@@ -691,6 +696,15 @@ export const ideView = () => String.raw`
             });
         }
 
+        function toggleIDEFolder(state, path) {
+            if (state.expanded.has(path)) state.expanded.delete(path);
+            else {
+                state.expanded.add(path);
+                loadIDETreeBranch(state, path);
+            }
+            renderIDEBrowser();
+        }
+
         function renderIDEBrowser() {
             const state = ideDirectory.get(ideWorkspace);
             if (!state) return;
@@ -706,13 +720,13 @@ export const ideView = () => String.raw`
             const list = document.getElementById('ide-file-list');
             const position = list.scrollTop;
             list.replaceChildren();
-            if (state.path !== '.') {
+            {
                 const parentRow = activityText(list, '');
                 parentRow.className = 'ide-file-row';
                 const icon = activityText(parentRow, '↰', 'span');
                 icon.className = 'ide-tree-icon ide-parent-icon';
                 icon.setAttribute('aria-hidden', 'true');
-                const up = ideButton(parentRow, '../', () => loadIDEPath(ideParentPath(state.path)));
+                const up = ideButton(parentRow, '../', () => state.path === '.' ? sendToBridge({ action: 'set_directory', path: '..' }) : loadIDEPath(ideParentPath(state.path)));
                 up.className = 'ide-file-link ide-parent-folder';
                 up.setAttribute('aria-label', ideLabels.parent_folder);
             }
@@ -753,14 +767,7 @@ export const ideView = () => String.raw`
                     const expanded = state.expanded.has(path);
                     let icon;
                     if (item.is_dir) {
-                        icon = ideButton(row, '', () => {
-                            if (state.expanded.has(path)) state.expanded.delete(path);
-                            else {
-                                state.expanded.add(path);
-                                loadIDETreeBranch(state, path);
-                            }
-                            renderIDEBrowser();
-                        });
+                        icon = ideButton(row, '', () => toggleIDEFolder(state, path));
                         icon.setAttribute('aria-expanded', String(expanded));
                         icon.setAttribute('aria-label', formatMobileText(expanded ? ideLabels.collapse_folder : ideLabels.expand_folder, { file: item.name }));
                     } else {
@@ -778,6 +785,20 @@ export const ideView = () => String.raw`
                     nerd.setAttribute('aria-hidden', 'true');
 
                     const button = ideButton(row, item.name + (item.is_dir ? '/' : ''), () => loadIDEPath(path));
+                    if (item.is_dir) {
+                        const toggle = icon.onclick;
+                        for (const target of [icon, button]) {
+                            let timer, held = false;
+                            target.onpointerdown = event => {
+                                if (!event.isPrimary || event.button !== 0) return;
+                                held = false;
+                                timer = setTimeout(() => { held = true; loadIDEPath(path); }, 480);
+                            };
+                            target.onpointercancel = target.onpointerleave = target.onpointerup = () => clearTimeout(timer);
+                            target.oncontextmenu = event => event.preventDefault();
+                            target.onclick = () => { if (!held) toggle(); held = false; };
+                        }
+                    }
                     button.className = 'ide-file-link';
                     button.dataset.kind = item.is_dir ? 'folder' : 'file';
                     const mark = document.createElement('input');
@@ -808,7 +829,7 @@ export const ideView = () => String.raw`
                 }
             }
             const root = activityText(list, '');
-            renderBranch(root, state.items, state.path, [], state.path !== '.');
+            renderBranch(root, state.items, state.path, [], false);
             if (!root.childElementCount) activityText(list, ideLabels.empty);
             list.scrollTop = position;
             document.getElementById('ide-selection').hidden = state.marked.size === 0;

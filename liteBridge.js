@@ -23,6 +23,15 @@ export function bridgeError(code) {
       return uiText('mobile_lite_keyring_exists');
     case 'cannot_delete_last_agent':
       return uiText('cannot_delete_last_agent');
+    case 'team_operation_failed': return uiText('mobile_team_operation_failed');
+    case 'team_repo_missing': return uiText('mobile_team_repo_missing');
+    case 'team_restore_failed': return uiText('mobile_team_restore_failed');
+    case 'team_invalid_url': return uiText('mobile_team_invalid_url');
+    case 'team_git_missing': return uiText('mobile_team_git_missing');
+    case 'team_tag_collision': return uiText('mobile_team_tag_collision');
+    case 'team_conflict': return uiText('mobile_team_conflict');
+    case 'invalid_team': return uiText('mobile_invalid_team');
+    case 'save_team_failed': return uiText('mobile_save_team_failed');
     case 'active_team':
       return uiText('mobile_lite_unregister_active_team');
     case 'oauth_in_progress':
@@ -148,6 +157,7 @@ export function webEvents(message) {
   if (message.type === 'response') {
     const { action, ok } = message;
     const error = ok ? '' : bridgeError(message.code);
+    if (action === 'appearance_download_font' && message.pending) return [];
     if (action?.startsWith('appearance_')) return [{ ...message, type: 'appearance_reply', error }];
     if (action?.startsWith('ide_')) return [{ ...message, type: 'ide_response', error }];
     if (action === 'chat_media') return [{
@@ -208,10 +218,13 @@ export function webEvents(message) {
         return ok ? [{ type: 'global_settings_data', data: message.data }] : [{ type: 'log', content: error }];
       case 'get_sessions':
         return ok ? [{ type: 'sessions_list_data', sessions: message.sessions }] : [{ type: 'log', content: error }];
+      case 'edit_team':
+      case 'team_operation':
+      case 'restore_team':
       case 'get_teams':
       case 'save_team':
       case 'delete_team':
-        return ok ? [{ type: 'teams_data', teams: message.teams, editing_team: message.editing_team }] : [{ type: 'log', content: error }];
+        return [{type:'teams_data', action, teams:message.teams, editing_team:message.editing_team, git_missing:message.code === 'team_git_missing', error}];
       case 'get_suggestions':
         return [{ type: 'suggestions', matches: message.matches || [], prefix: message.prefix, value: message.value }];
       case 'get_current_chat':

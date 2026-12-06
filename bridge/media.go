@@ -63,6 +63,13 @@ func (b *bridge) chatMedia(req request) event {
 		return fail(os.ErrPermission)
 	}
 	if req.Operation == "font" {
+		if strings.HasPrefix(req.Path, "@fonts/") {
+			workspace = fontLibrary()
+			req.Path = strings.TrimPrefix(req.Path, "@fonts/")
+			if !filepath.IsLocal(req.Path) || filepath.Base(req.Path) != req.Path {
+				return fail(os.ErrInvalid)
+			}
+		}
 		path, err := chatMediaPath(workspace, req.Path, false)
 		if err != nil {
 			return fail(err)

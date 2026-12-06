@@ -15,6 +15,7 @@
         "backgroundColor": "#060709"
       },
       "package": "in.rocklab.federaide",
+      "permissions": ["android.permission.VIBRATE"],
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE"

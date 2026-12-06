@@ -393,15 +393,8 @@ const createClientHTML = () => `
             touch-action: none;
         }
         .header-left { display: flex; align-items: center; gap: 8px; position: relative; }
-        .header-center {
-            display: flex; align-items: center; justify-content: center;
-            flex: 1; min-width: 0; gap: 1px;
-        }
-        .header-center .icon-btn { flex: 0 0 34px; }
-        .header-center:has(#header-mood:not([hidden]), #working-indicator[data-active="true"])::after {
-            content: ''; flex: 0 0 34px;
-        }
-        .header-activity { min-width: 0; }
+        .header-center { position: absolute; inset-inline-start: 50%; transform: translateX(-50%); }
+        .composer-activity { position: relative; z-index: 1; display: flex; justify-content: center; }
         #header-mood {
             display: block; color: var(--text-main); background: transparent; border: 0; font: inherit;
             font-size: .77rem; padding: 6px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -472,7 +465,7 @@ const createClientHTML = () => `
         }
 
         :root {
-            --nomem-color: #f2a813; /* <-- ONE-LINER: Change this color to change both button & badge */
+            --nomem-color: var(--brand-teal); /* <-- ONE-LINER: Change this color to change both button & badge */
         }
 
         #btn-header-new-chat.btn-chat-empty {
@@ -487,12 +480,12 @@ const createClientHTML = () => `
         #btn-header-new-chat.btn-chat-nomem {
             border: 1.5px solid var(--nomem-color) !important;
             color: var(--nomem-color) !important;
-            background: rgba(242, 168, 19, 0.15) !important;
-            box-shadow: 0 0 10px rgba(242, 168, 19, 0.35);
+            background: color-mix(in srgb, var(--brand-teal) 15%, transparent) !important;
+            box-shadow: 0 0 10px color-mix(in srgb, var(--brand-teal) 35%, transparent);
         }
         #btn-header-new-chat .nomem-ghost { display: none; }
-        #btn-header-new-chat.btn-chat-nomem .nomem-ghost { display: block; }
-        #btn-header-new-chat.btn-chat-nomem .new-chat-glyph { display: none; }
+        #btn-header-new-chat:is(.btn-chat-empty,.btn-chat-nomem) .nomem-ghost { display: block; }
+        #btn-header-new-chat:is(.btn-chat-empty,.btn-chat-nomem) .new-chat-glyph { display: none; }
 
 
         #header-agent-dropdown, #team-dropdown {
@@ -1138,6 +1131,11 @@ const createClientHTML = () => `
             border-bottom: 1px dashed var(--border-subtle);
             padding-bottom: 2px;
         }
+        #teams-modal textarea { height:auto; min-height:6em; resize:vertical; }
+        #teams-modal label.form-group { font-size:.78rem; font-weight:600; color:var(--text-muted); }
+        #teams-modal .form-row:has(> button) { display:flex; flex-wrap:wrap; }
+        #teams-modal [hidden] { display:none; }
+        #team-feedback { color:var(--brand-teal); }
         .form-row {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -1387,17 +1385,10 @@ const createClientHTML = () => `
                     <svg id="theme-moon-icon" viewBox="0 0 24 24" style="display: none;"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"/></svg>
                     <svg id="theme-sun-icon" viewBox="0 0 24 24"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z"/></svg>
                 </button>
-                <div class="header-activity">
-                    <div id="working-indicator" role="status">
-                        <canvas id="reactor-canvas" width="36" height="36" aria-hidden="true"></canvas>
-                        <span id="working-text"></span>
-                    </div>
-                    <button id="header-mood" hidden></button>
-                </div>
             </div>
 
             <div class="header-right">
-                <button class="icon-btn" id="btn-header-new-chat" title="${htmlText("mobile_new_conversation_2")}">
+                <button class="icon-btn btn-chat-empty" id="btn-header-new-chat" title="${htmlText("mobile_new_conversation_2")}">
                     <svg class="new-chat-glyph" viewBox="0 0 24 24"><path d="M21.99 6c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18zM17 13h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
                     <svg class="nomem-ghost" viewBox="0 0 24 24" aria-hidden="true">
                         <path fill="currentColor" d="M12 2.8c-4.3 0-7.7 3.6-7.7 8.2 0 2.8-.5 4.7-1.6 6.2-.5.7-.2 1.6.5 1.9 1.3.5 2.5-.2 3.5-.9.8-.5 1.4-.3 2 .5 1 1.2 2.3 2.2 3.4 2.2s2.4-1 3.4-2.2c.6-.8 1.2-1 2-.5 1 .7 2.2 1.4 3.5.9.7-.3 1-1.2.5-1.9-1.1-1.5-1.6-3.4-1.6-6.2 0-4.6-3.5-8.2-7.9-8.2Z"/>
@@ -1482,6 +1473,13 @@ const createClientHTML = () => `
             <div id="suggestions-popup"></div>
             <div id="pending-attachments-bar"></div>
 
+                <div class="composer-activity">
+                    <div id="working-indicator" role="status">
+                        <canvas id="reactor-canvas" width="36" height="36" aria-hidden="true"></canvas>
+                        <span id="working-text"></span>
+                    </div>
+                    <button id="header-mood" hidden></button>
+                </div>
             <div class="input-capsule" id="input-capsule-dropzone">
                 <div class="input-text-row">
                     <textarea id="chat-input" rows="1" placeholder='${htmlText("mobile_ask_what_can_you_do_agent_or_command")}' autofocus></textarea>
@@ -2035,14 +2033,55 @@ const createClientHTML = () => `
                     </div>
                 </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; width: 100%; margin: 10px 0 6px 0;">
-                    <button class="modal-btn btn-secondary" id="btn-save-team" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>💾</span> <span id="btn-save-team-label">${htmlText("mobile_save_team")}</span>
-                    </button>
-                    <button class="modal-btn btn-secondary" id="btn-clear-team-form" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>🧹</span> <span>${htmlText("mobile_clear_form")}</span>
-                    </button>
+                <div class="section-header">${htmlText("mobile_team_git")}</div>
+                <label class="form-group">${htmlText("mobile_remote_url")}<input class="form-control" type="password" id="team-Remote" autocomplete="off" autocapitalize="none" spellcheck="false">
+                </label>
+                <div class="form-row">
+                    <label class="form-group">${htmlText("mobile_git_username")}<input class="form-control" type="password" id="team-GitUser" autocomplete="off" autocapitalize="none" spellcheck="false">
+                    </label>
+                    <label class="form-group">${htmlText("mobile_personal_access_token_pat")}<input class="form-control" type="password" id="team-GitPAT" autocomplete="off" autocapitalize="none" spellcheck="false">
+                    </label>
                 </div>
+                <div class="section-header">${htmlText("mobile_team_identity")}</div>
+                <textarea class="form-control" id="team-identity" rows="4" aria-label="${htmlText("mobile_team_identity")}">
+                </textarea>
+                <div class="section-header">${htmlText("mobile_team_channel")}</div>
+                <label class="form-group">${htmlText("https_relay_repo_url")}<input class="form-control" type="password" id="team-Relay" autocomplete="off" autocapitalize="none" spellcheck="false">
+                </label>
+                <div class="form-row">
+                    <label class="form-group">${htmlText("relay_git_username")}<input class="form-control" type="password" id="team-RelayUser" autocomplete="off" autocapitalize="none" spellcheck="false">
+                    </label>
+                    <label class="form-group">${htmlText("relay_personal_access_token")}<input class="form-control" type="password" id="team-RelayPAT" autocomplete="off" autocapitalize="none" spellcheck="false">
+                    </label>
+                </div>
+                <label class="form-group">${htmlText("mobile_team_psk")}<input class="form-control" type="password" id="team-Seed" autocomplete="off" autocapitalize="none" spellcheck="false">
+                </label>
+                <p>${htmlText("mobile_team_retained")}</p>
+                <div class="form-row">
+                    <button class="modal-btn btn-primary" id="btn-save-team">
+                        <span id="btn-save-team-label">${htmlText("mobile_save_team")}</span>
+                    </button>
+                    <button type="button" class="modal-btn btn-secondary" id="btn-team-restore">${htmlText("mobile_restore_clone")}</button>
+                    <button type="button" class="modal-btn btn-secondary" id="btn-clear-team-form">${htmlText("mobile_clear_form")}</button>
+                </div>
+                <div id="team-existing-actions">
+                    <div class="section-header">${htmlText("mobile_team_git")}</div>
+                    <div class="form-row">
+                        <button type="button" class="modal-btn btn-secondary" id="btn-team-pull">${htmlText("mobile_pull")}</button>
+                        <button type="button" class="modal-btn btn-secondary" id="btn-team-push">${htmlText("mobile_push")}</button>
+                        <button type="button" class="modal-btn btn-secondary" id="btn-team-sync">${htmlText("mobile_sync_now")}</button>
+                    </div>
+                    <div class="section-header">${htmlText("mobile_team_peers")}</div>
+                    <p id="team-peer-list" style="white-space:pre-wrap">
+                    </p>
+                    <div class="form-row">
+                        <button type="button" class="modal-btn btn-secondary" id="btn-team-publish">${htmlText("mobile_team_publish")}</button>
+                        <button type="button" class="modal-btn btn-secondary" id="btn-team-peers">${htmlText("sync_list_peer_teams_on")}</button>
+                    </div>
+                </div>
+                <button type="button" class="modal-btn btn-secondary" hidden id="team-install-git">${htmlText("mobile_team_install_git")}</button>
+                <p id="team-feedback" role="status">
+                </p>
 
                 <div class="section-header">${htmlText("mobile_registered_teams")}</div>
                 <div id="teams-list-container" style="display: flex; flex-direction: column; gap: 8px; min-height: 80px;"></div>
@@ -2673,17 +2712,24 @@ const createClientHTML = () => `
         function sendUIHaptic(hold = false) {
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_ui_haptic', hold }));
         }
-        document.addEventListener('click', event => {
-            if (!event.isTrusted) return;
-            const control = event.target.closest?.('button, [role="button"], input[type="checkbox"], summary, .model-selector-pill, #status-mode');
+        function pressFeedback(event) {
+            if (!event.isTrusted || event.isPrimary === false || event.button > 0) return;
+            const control = event.composedPath().find(node => node instanceof Element && (
+                node.matches('button, a[href], summary, select, [role="button"], [role="tab"], [role="option"], label.attach-btn, input:is([type="checkbox"],[type="color"]), .model-selector-pill, #status-mode') ||
+                (typeof node.onclick === 'function' && node.tabIndex >= 0)
+            ));
             if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true') return;
-            if (control.id === 'btn-theme-toggle' && toneHeld && event.detail !== 0) return;
             sendUIHaptic();
-            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                control.animate?.([{ scale: '.96' }, { scale: '1.025', offset: .55 }, { scale: '1' }],
-                    { duration: 260, easing: 'cubic-bezier(.2,.75,.25,1)' });
-            }
-        }, true);
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            const abort = control.id === 'btn-header-abort' || control.classList.contains('btn-abort-mode');
+            const target = abort ? control.querySelector('svg') || control : control;
+            const frames = abort ? [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }]
+                : [{ transform: 'scale(1)' }, { transform: 'scale(.87)', offset: .24 },
+                   { transform: 'scale(1.045)', offset: .68 }, { transform: 'scale(1)' }];
+            target.animate(frames, { duration: abort ? 520 : 300, easing: 'cubic-bezier(.22,.63,.27,1)' });
+        }
+        document.addEventListener('pointerdown', pressFeedback, true);
+        document.addEventListener('click', event => { if (!event.detail) pressFeedback(event); }, true);
 
         function sendToBridge(payload) {
             window.electronAPI.sendToBridge(payload);
@@ -2695,6 +2741,7 @@ const createClientHTML = () => `
         }
 
         function closeModals() {
+            resetTeamSecrets();
             closeAppearance();
             document.querySelectorAll('.modal-overlay:not(#tool-modal)').forEach(m => m.style.display = 'none');
             headerAgentDropdown.classList.remove('open');
@@ -3261,7 +3308,8 @@ const createClientHTML = () => `
         }
 
         function openTeamsModal(targetPath = null) {
-            sendToBridge({ action: "get_teams", path: targetPath });
+            resetTeamSecrets();
+            sendToBridge({ action: "edit_team", path: targetPath || "" });
             document.getElementById('teams-modal').style.display = 'flex';
         }
 
@@ -3275,6 +3323,16 @@ const createClientHTML = () => `
 
             const edit = data.editing_team || {};
             editingTeamPath = edit.path || null;
+            document.getElementById('team-install-git').hidden = !edit.git_missing;
+            const identity = document.getElementById('team-identity');
+            identity.value = edit.identity || '';
+            identity.defaultValue = identity.value;
+            identity.disabled = Boolean(edit.identity_unavailable);
+            document.getElementById('team-folder-input').readOnly = Boolean(edit.path);
+            document.getElementById('team-existing-actions').hidden = !edit.path;
+            document.getElementById('btn-team-restore').hidden = Boolean(edit.path);
+            document.getElementById('team-peer-list').textContent = (edit.peers || []).join('\\n') || ${scriptText("no_peer_teams_detected_on_this_channel")};
+            resetTeamSecrets(edit.configured);
 
             const activeTeam = cachedTeams.find(t => t.is_active) || cachedTeams[0] || { name: ${scriptText('mobile_lite_default_team')} };
             const activeTeamLabel = document.getElementById('active-team-header-pill');
@@ -3300,12 +3358,11 @@ const createClientHTML = () => `
 
                 // Line 1: Team Name + Action Buttons
                 const line1 = document.createElement('div');
-                line1.style.cssText = 'display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 10px;';
+                line1.style.cssText = 'display: flex; flex-wrap:wrap; justify-content: space-between; align-items: center; width: 100%; gap: 10px;';
 
                 const nameWrap = document.createElement('div');
                 nameWrap.style.cssText = 'display: flex; align-items: center; gap: 8px; min-width: 0;';
-                const activeBadge = t.is_active ? '<span style="font-size:0.68rem; padding:2px 7px; border-radius:10px; background:rgba(140,200,75,0.15); border:1px solid var(--brand-green); color:var(--brand-green); font-weight:700;">${htmlText("mobile_active")}</span>' : '';
-                nameWrap.innerHTML = '<span style="font-weight:700; font-size:0.92rem; color:' + (t.is_active ? 'var(--brand-teal)' : 'var(--text-main)') + '; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + window.electronAPI.escapeHtml(t.name) + '</span>' + activeBadge;
+                nameWrap.innerHTML = '<span style="font-weight:700; font-size:0.92rem; color:' + (t.is_active ? 'var(--brand-teal)' : 'var(--text-main)') + '; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + window.electronAPI.escapeHtml(t.name) + '</span>';
 
                 const btnGroup = document.createElement('div');
                 btnGroup.style.cssText = 'display: flex; gap: 6px; align-items: center; flex-shrink: 0;';
@@ -3342,6 +3399,8 @@ const createClientHTML = () => `
                 btnDel.className = 'modal-btn btn-secondary';
                 btnDel.style.cssText = 'padding: 4px 8px; font-size: 0.75rem; border-radius: 6px; color: var(--brand-red);';
                 btnDel.innerText = '🗑️';
+                btnDel.disabled = t.is_active;
+                btnDel.setAttribute('aria-label', ${scriptText('mobile_delete_team_workspace')});
                 btnDel.onclick = () => {
                     pendingDeleteTeam = t;
                     document.getElementById('team-del-prompt-text').innerText = formatMobileText(${scriptText("mobile_are_you_sure_you_want_to_remove_team")}, { team: t.name, path: t.path });
@@ -3359,28 +3418,22 @@ const createClientHTML = () => `
                 line2.innerHTML = '<span style="color: var(--brand-teal);">📁</span> ' + window.electronAPI.escapeHtml(t.path);
                 card.appendChild(line2);
 
-                // Line 3: Full Git Remote Link (Full width, wraps cleanly)
-                if (t.remote_url) {
-                    const line3 = document.createElement('div');
-                    line3.style.cssText = 'font-family: var(--font-mono); font-size: 0.75rem; color: var(--brand-yellow); width: 100%; word-break: break-all; line-height: 1.4;';
-                    line3.innerHTML = '<span style="color: var(--brand-yellow);">🔗</span> ' + window.electronAPI.escapeHtml(t.remote_url);
-                    card.appendChild(line3);
-                }
-
                 listEl.appendChild(card);
             });
         }
 
-        const btnClearTeamForm = document.getElementById('btn-clear-team-form');
-        if (btnClearTeamForm) {
-            btnClearTeamForm.onclick = () => {
-                editingTeamPath = null;
-                document.getElementById('team-form-title').innerText = ${scriptText("mobile_create_new_team_workspace")};
-                document.getElementById('team-name-input').value = '';
-                document.getElementById('team-folder-input').value = '';
-                document.getElementById('btn-save-team-label').innerText = ${scriptText("mobile_save_team")};
-            };
+        const teamFields = {'Remote': 'Remote', 'GitUser': 'git_user_', 'GitPAT': 'git_pat_', 'Relay': 'Relay', 'RelayUser': 'mesh_relay_user_', 'RelayPAT': 'mesh_relay_pat_', 'Seed': 'mesh_seed_'};
+        function resetTeamSecrets(configured = {}) {
+            for (const [field, marker] of Object.entries(teamFields)) {
+                const input = document.getElementById('team-' + field);
+                input.value = '';
+                input.placeholder = configured[marker] ? '********' : '';
+            }
         }
+        document.getElementById('btn-clear-team-form').onclick = () => {
+            renderTeamsUI({teams:cachedTeams});
+            document.getElementById('team-feedback').textContent = '';
+        };
 
         function markButtonBusy(btn, text) {
             if (!btn) return;
@@ -3400,17 +3453,29 @@ const createClientHTML = () => `
             }
         }
 
-        const btnSaveTeam = document.getElementById('btn-save-team');
-        if (btnSaveTeam) {
-            btnSaveTeam.onclick = () => {
-                markButtonBusy(btnSaveTeam);
-                sendToBridge({
-                    action: "save_team",
-                    is_edit: Boolean(editingTeamPath),
-                    path: editingTeamPath || document.getElementById('team-folder-input').value.trim(),
-                    name: document.getElementById('team-name-input').value.trim(),
-                });
-                setTimeout(() => restoreButtonState(btnSaveTeam), 1200);
+        document.getElementById('team-install-git').onclick = function() {
+            this.disabled = true;
+            document.getElementById('team-feedback').textContent = ${scriptText("mobile_team_working")};
+            sendToBridge({type:'_team_install_git'});
+        };
+        function submitTeam(action) {
+            const form = {};
+            for (const field of Object.keys(teamFields)) {
+                const input = document.getElementById('team-' + field);
+                if (input.value) form[field] = input.value;
+            }
+            const identity = document.getElementById('team-identity');
+            if (identity.value !== identity.defaultValue) form.Identity = identity.value;
+            document.getElementById('team-feedback').textContent = ${scriptText("mobile_team_working")};
+            sendToBridge({action, team_form:form, path:editingTeamPath || document.getElementById('team-folder-input').value.trim(), name:document.getElementById('team-name-input').value.trim()});
+            for (const field of Object.keys(teamFields)) document.getElementById('team-' + field).value = '';
+        }
+        document.getElementById('btn-save-team').onclick = () => submitTeam('save_team');
+        document.getElementById('btn-team-restore').onclick = () => submitTeam('restore_team');
+        for (const operation of ['pull','push','sync','publish','peers']) {
+            document.getElementById('btn-team-' + operation).onclick = () => {
+                document.getElementById('team-feedback').textContent = ${scriptText("mobile_team_working")};
+                sendToBridge({action:'team_operation', operation, path:editingTeamPath});
             };
         }
 
@@ -3577,7 +3642,8 @@ const createClientHTML = () => `
                         break;
 
                     case "notice":
-                        showNotice(msg.content);
+                        if (msg.error) showCommandOutput(agentErrorTitle, msg.content);
+                        else showNotice(msg.content);
                         break;
 
                     case "command_output":
@@ -3800,9 +3866,22 @@ const createClientHTML = () => `
                         renderSchedulesList(msg.tasks || []);
                         break;
 
+                    case "team_git_install_result":
+                        document.getElementById('team-install-git').disabled = false;
+                        document.getElementById('team-install-git').hidden = msg.ok;
+                        document.getElementById('team-feedback').textContent = msg.ok ? ${scriptText("mobile_team_done")} : ${scriptText("mobile_team_install_failed")};
+                        break;
                     case "teams_data":
+                        if (msg.error) {
+                            if (msg.git_missing) document.getElementById('team-install-git').hidden = false;
+                            document.getElementById('team-feedback').textContent = msg.error;
+                            break;
+                        }
                         cachedTeams = msg.teams || [];
-                        renderTeamsUI(msg);
+                        if (msg.action !== 'get_teams') {
+                            renderTeamsUI(msg);
+                            document.getElementById('team-feedback').textContent = msg.action === 'edit_team' ? '' : ${scriptText("mobile_team_done")};
+                        }
                         renderTeamDropdown("");
                         break;
 
@@ -3861,6 +3940,7 @@ const createClientHTML = () => `
             return found ? found.color : "var(--brand-teal)";
         }
 
+        const agentErrorTitle = ${scriptText('mobile_lite_action_failed')};
         let noticeTimer;
 
         function showNotice(text) {
@@ -5306,6 +5386,16 @@ export default function App() {
       }
       if (!passwordRef.current) return;
 
+      if (parsed.type === '_team_install_git') {
+        let ok = false;
+        try {
+          const result = await TermuxNative.executeCommand('command -v git >/dev/null || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git)', [], null);
+          ok = result.exitCode === 0;
+        } finally {
+          relayToWeb({ type: 'team_git_install_result', ok });
+        }
+        return;
+      }
       if (parsed.type === '_appearance_google_fonts') {
         if (!googleFontsRequest.current) googleFontsRequest.current = fetchGoogleFontFamilies();
         const families = await googleFontsRequest.current;

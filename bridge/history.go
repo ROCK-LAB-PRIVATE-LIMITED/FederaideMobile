@@ -182,8 +182,7 @@ func (b *bridge) teams() []event {
 	teams := make([]event, 0, len(registered))
 	for _, team := range registered {
 		dir := config.ExpandPath(team.Path)
-		settings := paths.LoadTeamSettingsAt(dir)
-		teams = append(teams, event{"name": team.Name, "path": dir, "remote_url": settings.RemoteURL, "is_active": dir == paths.TeamDir()})
+		teams = append(teams, event{"name": team.Name, "path": dir, "is_active": dir == paths.TeamDir()})
 	}
 	return teams
 }

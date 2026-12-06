@@ -181,8 +181,11 @@ test('appearance loads workspace and Google search results and saves a square ra
         code.value = 'nova';
         code.oninput();
         assert.equal(code.attributes['aria-expanded'], 'true');
-        assert.equal(choices.children.map(option => option.textContent).join(', '), 'assets/NovaNerdFont.ttf, Nova Mono');
-        choices.children[0].onclick();
+        assert.equal(choices.children.map(option => option.textContent).join(', '), 'Default, assets/NovaNerdFont.ttf');
+        onlineFontInput.value = 'Nova';
+        onlineFontInput.oninput();
+        assert.match(document.getElementById('appearance-downloads').children[0].textContent, /Nova Mono/);
+        choices.children[1].onclick();
         assert.equal(choices.hidden, true);
         const request = requests.find(request => request.operation === 'font');
         assert.equal(request.path, 'assets/NovaNerdFont.ttf');
@@ -252,7 +255,7 @@ test('expanded IDE folders connect nested icons and keep marks beside file actio
         ideDirectory.set(ideWorkspace, state);
         renderIDEBrowser();
         const list = document.getElementById('ide-file-list');
-        const [folder, branch, sibling] = list.children[0].children;
+        const [folder, branch, sibling] = list.children[1].children;
         const [file] = branch.children;
         assert.equal(folder.children[0].attributes['aria-expanded'], 'true');
         assert.equal(folder.children[0].children[0].textContent, '📂');
@@ -269,7 +272,7 @@ test('expanded IDE folders connect nested icons and keep marks beside file actio
         assert.equal(state.marked.has('fonts/NovaNerdFont.ttf'), true);
         folder.children[0].onclick();
         assert.equal(state.expanded.has('fonts'), false);
-        assert.equal(list.children[0].children.length, 2);
+        assert.equal(list.children[1].children.length, 2);
     `);
 });
 
@@ -298,4 +301,31 @@ test('composer holds a fixed send slot and labels nomem through the CSV', () => 
     assert.match(source, /id="status-nomem-badge"[^<]+<\/span>\s*<\/div>\s*<button class="send-btn"/);
     assert.match(source, /#cfg-agent-base-url \{ grid-area: 2 \/ 1; \}\s*#cfg-agent-api-key, #btn-chatgpt-auth \{ grid-area: 2 \/ 2; \}/);
     for (const locale of ['en', 'bn', 'hi']) assert.equal(catalog[locale].mobile_lite_nomem_pill, 'nomem');
+});
+
+test('Teams shows presence as a placeholder and only submits newly entered credentials', () => {
+    const evaluate = surface('liteBridge');
+    const app = read('App.js');
+    const editor = app.slice(app.indexOf('        const teamFields ='), app.indexOf('        const btnDelUnregister'));
+    evaluate('let editingTeamPath = "/teams/example";');
+    evaluate(editor.replace(/\$\{scriptText\("([^"]+)"\)\}/g, (_, id) => JSON.stringify(catalog.en[id])));
+    evaluate(`
+        const token = document.getElementById('team-GitPAT');
+        resetTeamSecrets({ git_pat_:true });
+        assert.equal(token.value, '');
+        assert.equal(token.placeholder, '********');
+        document.getElementById('team-name-input').value = 'Example';
+        document.getElementById('team-identity').defaultValue = '';
+        submitTeam('save_team');
+        assert.equal(requests.at(-1).team_form.GitPAT, undefined);
+        token.value = 'replacement-token';
+        submitTeam('save_team');
+        assert.equal(requests.at(-1).team_form.GitPAT, 'replacement-token');
+        assert.equal(token.value, '');
+        const reply = webEvents({type:'response', action:'team_operation',
+            ok:false, code:'team_operation_failed', detail:'replacement-token'});
+        assert.equal(reply[0].type, 'teams_data');
+        assert.ok(reply[0].error);
+        assert.ok(!JSON.stringify(reply).includes('replacement-token'));
+    `);
 });

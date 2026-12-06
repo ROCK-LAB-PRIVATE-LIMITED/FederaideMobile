@@ -19,7 +19,7 @@ export const appearanceMarkup = () => `
                     ${['header', 'body', 'code'].map(role => `
                         <div class="appearance-font-picker">
                             <label id="appearance-${role}-label" for="appearance-${role}">${htmlText('mobile_appearance_' + role + '_font')}</label>
-                            <input id="appearance-${role}" class="form-control" maxlength="512" autocomplete="off"
+                            <input id="appearance-${role}" class="form-control" readonly autocomplete="off"
                                 autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="appearance-${role}-results" aria-expanded="false">
                             <div id="appearance-${role}-results" class="appearance-font-results" role="listbox" aria-labelledby="appearance-${role}-label" hidden></div>
                         </div>`).join('')}
@@ -27,7 +27,9 @@ export const appearanceMarkup = () => `
                         ${htmlText('mobile_appearance_radius')}
                         <input id="appearance-radius" type="number" inputmode="numeric" min="0" max="40" step="1" class="form-control">
                     </label>
-                    <p class="appearance-hint">${htmlText('mobile_appearance_font_hint')}</p>
+                    <label for="appearance-online">${htmlText('mobile_appearance_find_font')}</label>
+                    <input id="appearance-online" class="form-control" type="search" autocomplete="off" placeholder="${htmlText('mobile_appearance_font_query')}">
+                    <div id="appearance-downloads" class="appearance-font-results" hidden></div>
                     <div class="appearance-font-sample">
                         <strong>${htmlText('mobile_appearance_header_font')}</strong>
                         <span>${htmlText('mobile_appearance_body_font')}</span>
@@ -568,10 +570,6 @@ export const appearanceView = () => String.raw`
             return spec;
         }
 
-        const fontSuggestions = ['Atkinson Hyperlegible Next', 'DM Sans', 'Geist', 'IBM Plex Sans', 'Instrument Sans',
-            'Inter', 'Michroma', 'Noto Sans', 'Noto Sans Bengali', 'Noto Sans Devanagari', 'Roboto', 'Space Grotesk'];
-        const codeSuggestions = ['Cousine', 'Fira Code', 'Geist Mono', 'IBM Plex Mono', 'JetBrains Mono',
-            'Roboto Mono', 'Source Code Pro', 'Space Mono'];
         let googleAppearanceFonts = [];
         let workspaceAppearanceFonts = [];
         let activeFontPicker = '';
@@ -580,7 +578,52 @@ export const appearanceView = () => String.raw`
         function receiveGoogleAppearanceFonts(families) {
             googleFontsRequested = Array.isArray(families);
             googleAppearanceFonts = families || [];
+            renderFontDownloads();
+            if (!families && appearanceOpen()) showAppearanceNotice(appearanceText.font_load_failed, true);
             if (activeFontPicker) renderFontPicker(activeFontPicker);
+        }
+
+        const onlineFontInput = document.getElementById('appearance-online');
+        onlineFontInput.oninput = renderFontDownloads;
+        onlineFontInput.onpaste = event => {
+            const url = event.clipboardData?.getData('text/plain').trim();
+            if (!/^https:\/\//i.test(url || '')) return;
+            event.preventDefault();
+            onlineFontInput.value = url;
+            renderFontDownloads();
+            document.getElementById('appearance-downloads').firstElementChild?.click();
+        };
+        onlineFontInput.onkeydown = event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                document.getElementById('appearance-downloads').firstElementChild?.click();
+            }
+        };
+        function renderFontDownloads() {
+            const query = onlineFontInput.value.trim().toLowerCase();
+            const list = document.getElementById('appearance-downloads');
+            list.replaceChildren();
+            const direct = /^https:\/\//i.test(query);
+            const names = direct ? [onlineFontInput.value.trim()] : googleAppearanceFonts.map(item => item[0])
+                .filter(name => query && query.split(/\s+/).every(word => name.toLowerCase().includes(word)))
+                .sort((a,b) => Number(b.toLowerCase().startsWith(query)) - Number(a.toLowerCase().startsWith(query)) || a.localeCompare(b)).slice(0,20);
+            for (const name of names) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = appearanceText.download + ' · ' + name;
+                button.onclick = () => {
+                    button.disabled = true;
+                    requestAppearance('download_font', direct ? {text:name} : {name}, reply => {
+                        button.disabled = false;
+                        if (!reply.ok) { showAppearanceNotice(appearanceText.font_load_failed,true); return; }
+                        if (!workspaceAppearanceFonts.includes(reply.font)) workspaceAppearanceFonts.unshift(reply.font);
+                        showAppearanceNotice(appearanceText.saved);
+                        if (activeFontPicker) renderFontPicker(activeFontPicker,false);
+                    });
+                };
+                list.appendChild(button);
+            }
+            list.hidden = !names.length;
         }
 
         function requestAppearanceFontLists() {
@@ -608,20 +651,14 @@ export const appearanceView = () => String.raw`
             const results = document.getElementById('appearance-' + field + '-results');
             const query = currentValue ? input.value.toLowerCase().trim().split(/\s+/).filter(Boolean) : [];
             const matches = choices => choices.filter(name => query.every(word => name.toLowerCase().includes(word)));
-            const known = field === 'code' ? codeSuggestions : fontSuggestions;
-            const google = field === 'code'
-                ? [...googleAppearanceFonts.filter(font => font[1]), ...googleAppearanceFonts.filter(font => !font[1])]
-                : googleAppearanceFonts;
-            const online = matches([...new Set([...known, ...google.map(font => font[0])])]);
-            const workspace = matches(workspaceAppearanceFonts);
-            const choices = [...workspace.slice(0, 6), ...online.slice(0, workspace.length ? 10 : 16)];
+            const choices = ['', ...matches(workspaceAppearanceFonts)];
             results.replaceChildren();
             for (const font of choices) {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.setAttribute('role', 'option');
                 button.setAttribute('aria-selected', String(font === input.value));
-                button.textContent = font;
+                button.textContent = font ? font.replace(/^@fonts\//, '') : appearanceText.default_font;
                 button.onclick = () => {
                     input.value = font;
                     closeFontPicker();
@@ -640,7 +677,7 @@ export const appearanceView = () => String.raw`
         }
         for (const field of appearanceFields) {
             const input = document.getElementById('appearance-' + field);
-            input.onfocus = () => renderFontPicker(field, false);
+            input.onclick = input.onfocus = () => renderFontPicker(field, false);
             input.oninput = () => renderFontPicker(field);
             input.onkeydown = event => {
                 if (event.key === 'ArrowDown') {

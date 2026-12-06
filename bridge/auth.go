@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 )
 
@@ -73,6 +74,16 @@ func (b *bridge) authenticate(req request) event {
 	if err := engine.Keystore.Unlock(req.Password); err != nil {
 		_ = engine.Close()
 		return failure("authentication_failed", nil)
+	}
+	// Earlier mobile releases discarded the marker required by Fedlite's runner.
+	for _, agent := range engine.Agents.AllAgents() {
+		agent.UseBackup = false
+		if llm.IsChatGPTOAuthAgent(agent) && engine.Keystore.GetAgentAPIKey(agent.Name, false) == "" {
+			if err := engine.Keystore.SetAgentAPIKey(agent.Name, false, llm.ChatGPTOAuthMarkerKey); err != nil {
+				_ = engine.Close()
+				return failure("initialization_failed", err)
+			}
+		}
 	}
 	b.engine = engine
 	b.hooks.paths.Store(engine.Paths)

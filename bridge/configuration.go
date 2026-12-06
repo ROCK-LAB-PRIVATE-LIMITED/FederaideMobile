@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -10,7 +11,9 @@ import (
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mcp"
+	"github.com/rock-lab/fedlite/internal/teamgit"
 )
 
 func (b *bridge) saveAgent(req request) event {
@@ -62,7 +65,17 @@ func (b *bridge) saveAgent(req request) event {
 
 	enableMobileDisplayByDefault(&agent)
 	saveCredentials := func() error {
-		if form.APIKey != "" && form.APIKey != "CHATGPT_OAUTH_ACTIVE" {
+		primary := agent
+		primary.UseBackup = false
+		oauth := llm.IsChatGPTOAuthAgent(primary)
+		if oauth {
+			form.APIKey = llm.ChatGPTOAuthMarkerKey
+		}
+		clearMarker := !oauth && engine.Keystore.GetAgentAPIKey(agent.Name, false) == llm.ChatGPTOAuthMarkerKey
+		if !oauth && form.APIKey == llm.ChatGPTOAuthMarkerKey {
+			form.APIKey = ""
+		}
+		if form.APIKey != "" || clearMarker {
 			if err := engine.Keystore.SetAgentAPIKey(agent.Name, false, form.APIKey); err != nil {
 				return err
 			}
@@ -258,9 +271,9 @@ func (b *bridge) manageTeam(req request) event {
 	settings := config.LoadGlobalSettings()
 	paths := b.engine.Paths
 	dir := req.Path
-	if req.Action == "save_team" {
+	if req.Action == "save_team" || req.Action == "restore_team" {
 		name := strings.TrimSpace(req.Name)
-		if name == "" {
+		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
 			return failure("invalid_team", nil)
 		}
 		if dir == "" {
@@ -273,6 +286,12 @@ func (b *bridge) manageTeam(req request) event {
 			dir = filepath.Join(config.SysDir(), "teams", dir)
 		}
 		dir = config.ExpandPath(dir)
+		if !uniqueTeamTag(settings.RegisteredTeams, dir) {
+			return failure("team_tag_collision", nil)
+		}
+		if req.TeamForm.Identity != nil && len(*req.TeamForm.Identity) > 1<<20 {
+			return failure("save_team_failed", nil)
+		}
 		index := slices.IndexFunc(settings.RegisteredTeams, func(team config.TeamEntry) bool {
 			return config.ExpandPath(team.Path) == dir
 		})
@@ -281,10 +300,39 @@ func (b *bridge) manageTeam(req request) event {
 		} else {
 			settings.RegisteredTeams = append(settings.RegisteredTeams, config.TeamEntry{Name: name, Path: dir})
 		}
+		if !publicGitURL(req.TeamForm.Remote) || !publicGitURL(req.TeamForm.Relay) {
+			return failure("team_invalid_url", nil)
+		}
+		if req.Action == "restore_team" {
+			if _, err := exec.LookPath("git"); err != nil {
+				return failure("team_git_missing", nil)
+			}
+			if req.Path == "" || index >= 0 {
+				return failure("team_restore_failed", nil)
+			}
+			if err := cloneTeam(dir, req.TeamForm); err != nil {
+				return failure("team_restore_failed", nil)
+			}
+		}
 		teamSettings := paths.LoadTeamSettingsAt(dir)
+		if req.TeamForm.Remote != "" {
+			teamSettings.RemoteURL = req.TeamForm.Remote
+		}
+		if req.TeamForm.Relay != "" {
+			teamSettings.MeshRelayURL = req.TeamForm.Relay
+		}
 		teamSettings.TeamName = name
 		if err := paths.SaveTeamSettingsAt(dir, teamSettings); err != nil {
-			return failure("save_team_failed", err)
+			return failure("save_team_failed", nil)
+		}
+		// Update origin through Fedlite without retrieving or replacing any keyring values.
+		if req.TeamForm.Remote != "" {
+			if err := teamgit.SaveTeamGitCredentials(paths, nil, req.TeamForm.Remote, "", "", dir); err != nil {
+				return failure("save_team_failed", nil)
+			}
+		}
+		if err := b.saveTeamDetails(dir, req.TeamForm); err != nil {
+			return failure("save_team_failed", nil)
 		}
 	} else {
 		if dir == "" || req.Purge {
@@ -299,7 +347,15 @@ func (b *bridge) manageTeam(req request) event {
 		})
 	}
 	if err := config.SaveGlobalSettings(settings); err != nil {
-		return failure("save_team_failed", err)
+		return failure("save_team_failed", nil)
 	}
-	return event{"ok": true, "teams": b.teams()}
+	teams := b.teams()
+	if req.Action == "save_team" || req.Action == "restore_team" {
+		for _, team := range teams {
+			if team["path"] == dir {
+				return event{"ok": true, "teams": teams, "editing_team": b.teamDetails(team)}
+			}
+		}
+	}
+	return event{"ok": true, "teams": teams}
 }

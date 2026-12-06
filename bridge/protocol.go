@@ -26,6 +26,7 @@ const protocolVersion = 1
 type event map[string]any
 
 type request struct {
+	TeamForm   teamForm            `json:"team_form"`
 	ID         string              `json:"id"`
 	Action     string              `json:"action"`
 	Text       string              `json:"text"`
@@ -199,7 +200,7 @@ func (b *bridge) handle(req request) event {
 	switch req.Action {
 	case "get_status", "get_turn_status", "ui_ready", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
-	case "appearance_list_fonts", "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":
+	case "appearance_download_font", "appearance_list_fonts", "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":
 		result := b.appearance(req)
 		result["value"] = req.Value
 		return result
@@ -308,15 +309,17 @@ func (b *bridge) handle(req request) event {
 		return event{"ok": true, "sessions": b.sessions()}
 	case "load_session":
 		return b.loadSession(req.Path)
-	case "get_teams":
+	case "get_teams", "edit_team":
 		teams := b.teams()
 		for _, team := range teams {
-			if req.Path != "" && team["path"] == req.Path {
-				return event{"ok": true, "teams": teams, "editing_team": team}
+			if req.Path != "" && team["path"] == req.Path || req.Action == "edit_team" && req.Path == "" && team["is_active"] == true {
+				return event{"ok": true, "teams": teams, "editing_team": b.teamDetails(team)}
 			}
 		}
 		return event{"ok": true, "teams": teams}
-	case "save_team", "delete_team":
+	case "team_operation":
+		return b.teamOperation(req)
+	case "save_team", "restore_team", "delete_team":
 		return b.manageTeam(req)
 	case "get_suggestions":
 		return b.suggestions(req.Value)
@@ -404,17 +407,23 @@ func (b *bridge) handle(req request) event {
 		if err := config.SaveGlobalSettings(settings); err != nil {
 			return failure("save_settings_failed", err)
 		}
+		settings.MeshRelayURL = ""
 		return event{"ok": true, "data": settings}
 	case "get_global_settings":
-		return event{"ok": true, "data": config.LoadGlobalSettings()}
+		settings := config.LoadGlobalSettings()
+		settings.MeshRelayURL = ""
+		return event{"ok": true, "data": settings}
 	case "save_global_settings":
 		settings := config.LoadGlobalSettings()
+		relay := settings.MeshRelayURL
 		if err := json.Unmarshal(req.Settings, &settings); err != nil {
 			return failure("invalid_settings", err)
 		}
+		settings.MeshRelayURL = relay
 		if err := config.SaveGlobalSettings(settings); err != nil {
 			return failure("save_settings_failed", err)
 		}
+		settings.MeshRelayURL = ""
 		return event{"ok": true, "data": settings}
 	case "get_mcp_commands", "mcp_command":
 		return b.mcpCommands(req)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
 )
 
@@ -85,11 +86,34 @@ func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 		t.Fatalf("language preference changed unexpectedly: %q", settings.UILanguage)
 	}
 	send(encoder, decoder, request{Action: "get_current_chat", Password: "test-password"}, "")
+	send(encoder, decoder, request{Action: "save_agent_data", Password: "test-password", IsNew: true,
+		Agent: json.RawMessage(`{"name":"OAuthTest","model":"test-model","base_url":"https://chatgpt.com/backend-api/codex","api_key":"CHATGPT_OAUTH_ACTIVE"}`)}, "")
+
 	stop()
+
+	readKeys := func() *config.Keystore {
+		t.Helper()
+		keys := config.NewKeystore(config.NewPaths(""), false)
+		if err := keys.Unlock("test-password"); err != nil {
+			t.Fatal(err)
+		}
+		return keys
+	}
+	keys := readKeys()
+	if keys.GetAgentAPIKey("OAuthTest", false) != llm.ChatGPTOAuthMarkerKey {
+		t.Fatal("OAuth marker missing after saving agent")
+	}
+	if err := keys.SetAgentAPIKey("OAuthTest", false, ""); err != nil {
+		t.Fatal(err)
+	}
 
 	encoder, decoder, stop = start()
 	send(encoder, decoder, request{Action: "keyring_initialize", Password: "replacement"}, "keyring_exists")
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "wrong"}, "authentication_failed")
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "")
 	stop()
+	if readKeys().GetAgentAPIKey("OAuthTest", false) != llm.ChatGPTOAuthMarkerKey {
+		t.Fatal("unlock did not repair existing OAuth agent")
+	}
+
 }

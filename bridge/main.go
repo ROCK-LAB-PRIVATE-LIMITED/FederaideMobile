@@ -7,11 +7,15 @@ import (
 	"syscall"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/tools"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--git-askpass-client" {
+		os.Exit(gitauth.RunAskpassClient(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--render-pdf" {
 		os.Exit(tools.RunPDFRenderWorker(os.Args[2:]))
 	}

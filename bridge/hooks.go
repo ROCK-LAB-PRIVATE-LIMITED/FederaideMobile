@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
 )
@@ -45,6 +46,11 @@ func (h *bridgeHooks) OnTurnEnd(agent string) {
 }
 
 func (h *bridgeHooks) OnLog(agent, text string) {
+	prefix := i18n.Tf("log_exec_error", "Execution Error (%s): %v", agent, "")
+	if strings.HasPrefix(text, prefix) || text == i18n.Tf("log_oauth_required_for", "ChatGPT OAuth authentication required for %s. Run /oauth first. Task cancelled.", agent) {
+		h.emit(event{"type": "notice", "content": text, "error": true})
+		return
+	}
 	if seconds, ok := strings.CutPrefix(text, "[TERM_WAIT] "); ok {
 		if delay, err := strconv.Atoi(strings.TrimSpace(seconds)); err == nil && delay > 0 {
 			h.emit(event{"type": "tool_wait", "agent": agent, "kind": "terminal", "deadline": time.Now().Add(time.Duration(delay) * time.Second).UnixMilli()})
