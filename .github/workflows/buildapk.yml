@@ -33,6 +33,7 @@ jobs:
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC -Dorg.gradle.daemon=false -Dorg.gradle.parallel=false -Dorg.gradle.workers.max=2"
       # Disable Node 24 experimental type-stripping so node_modules TypeScript files do not crash the CLI
       NODE_OPTIONS: "--max-old-space-size=2048 --no-experimental-strip-types"
+      FEDERAIDE_ANDROID_ABI: "arm64-v8a"
 
     steps:
       - name: Checkout Repository
@@ -104,7 +105,24 @@ jobs:
             echo "should_build=false" >> $GITHUB_OUTPUT
           fi
 
-      # --- REQUIREMENT 3: Cache Android, Gradle, and NPM Build Assets ---
+      # --- Setup Go & Android NDK for libfedlite_mobile.so ---
+      - name: Setup Go (1.27.4)
+        if: steps.version_check.outputs.should_build == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - name: Install Android NDK (27.3.13750724)
+        if: steps.version_check.outputs.should_build == 'true'
+        run: |
+          if [ ! -d "$ANDROID_HOME/ndk/27.3.13750724" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.3.13750724"
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> $GITHUB_ENV
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.3.13750724" >> $GITHUB_ENV
+
+      # --- REQUIREMENT 3: Cache Android, Gradle, Go, and NPM Build Assets ---
       - name: Cache Gradle Dependencies & Wrapper
         if: steps.version_check.outputs.should_build == 'true'
         uses: actions/cache@v4
@@ -115,6 +133,17 @@ jobs:
           key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
+
+      - name: Cache Go Modules
+        if: steps.version_check.outputs.should_build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ hashFiles('**/bridge/federaide-lite.commit') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
 
       - name: Cache NPM Cache
         if: steps.version_check.outputs.should_build == 'true'
@@ -132,51 +161,25 @@ jobs:
         run: |
           npm install --legacy-peer-deps
 
-      # --- Prepare Runner Environment for buildgradle.sh Compatibility ---
-      - name: Prepare buildgradle.sh Environment Shims
+      # --- Configure Gradle Memory Limits ---
+      - name: Configure Gradle Properties
         if: steps.version_check.outputs.should_build == 'true'
         run: |
-          # 1. Symlink $ANDROID_HOME to $HOME/Library/Android/sdk as expected by buildgradle.sh
-          mkdir -p "$HOME/Library/Android"
-          ln -sfn "$ANDROID_HOME" "$HOME/Library/Android/sdk"
-
-          # 2. Create mock /usr/libexec/java_home so buildgradle.sh resolves JAVA_HOME on Linux
-          sudo mkdir -p /usr/libexec
-          sudo tee /usr/libexec/java_home > /dev/null << 'EOF'
-          #!/bin/sh
-          echo "$JAVA_HOME"
-          EOF
-          sudo chmod +x /usr/libexec/java_home
-
-          # Also symlink macOS fallback Java path
-          sudo mkdir -p /Library/Java/JavaVirtualMachines/openjdk-17.jdk/Contents
-          sudo ln -sfn "$JAVA_HOME" /Library/Java/JavaVirtualMachines/openjdk-17.jdk/Contents/Home
-
-          # 3. Create mock adb in platform-tools so step 5 in buildgradle.sh passes without a physical phone
-          sudo mkdir -p "$ANDROID_HOME/platform-tools"
-          sudo tee "$ANDROID_HOME/platform-tools/adb" > /dev/null << 'EOF'
-          #!/bin/sh
-          echo "[CI Mock ADB] Ignoring: $@"
-          exit 0
-          EOF
-          sudo chmod +x "$ANDROID_HOME/platform-tools/adb"
-
-          # 4. REQUIREMENT 5: Cap Gradle memory in ~/.gradle/gradle.properties
           mkdir -p ~/.gradle
-          cat << 'EOF' >> ~/.gradle/gradle.properties
+          cat << 'EOF' > ~/.gradle/gradle.properties
           org.gradle.jvmargs=-Xmx2560m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC
           org.gradle.daemon=false
           org.gradle.parallel=false
           org.gradle.workers.max=2
           EOF
 
-      # --- TRIGGER THE EXACT buildgradle.sh SCRIPT ---
+      # --- TRIGGER THE EXACT buildgradle.sh SCRIPT (Build & Verify Only) ---
       - name: Trigger buildgradle.sh
         if: steps.version_check.outputs.should_build == 'true'
         working-directory: ${{ env.APP_DIR }}
         run: |
           chmod +x buildgradle.sh
-          ./buildgradle.sh
+          ./buildgradle.sh --build-only
 
       # --- Verify APK Output ---
       - name: Locate Generated Release APK
