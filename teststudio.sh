@@ -1,170 +1,138 @@
-#!/bin/bash
-# ==============================================================================
-#                 FEDERaiDE Android Studio Local Emulator Tester
-# ==============================================================================
-set -e
+#!/usr/bin/env bash
+set -euo pipefail
 
-echo "======================================================================"
-echo "          FEDERaiDE Android Studio Local Simulator Tester             "
-echo "======================================================================"
+echo 'FEDERaiDE Android visual test'
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$root/scripts/android-env.sh"
 
-# 1. Locate Android SDK
-if [ -d "$HOME/Library/Android/sdk" ]; then
-    export ANDROID_HOME="$HOME/Library/Android/sdk"
-elif [ -d "$HOME/Android/Sdk" ]; then
-    export ANDROID_HOME="$HOME/Android/Sdk"
-elif [ -n "$ANDROID_SDK_ROOT" ]; then
-    export ANDROID_HOME="$ANDROID_SDK_ROOT"
-else
-    echo "[!] Error: ANDROID_HOME could not be located automatically."
-    exit 1
-fi
-
-# 2. Locate valid Java (Checking Android Studio JBR first)
-if [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then
-    export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-elif [ -d "/Applications/Android Studio.app/Contents/jre/Contents/Home" ]; then
-    export JAVA_HOME="/Applications/Android Studio.app/Contents/jre/Contents/Home"
-else
-    export JAVA_HOME=$(/usr/libexec/java_home -v 17 2>/dev/null || /usr/libexec/java_home 2>/dev/null || echo "")
-fi
-
-if [ -z "$JAVA_HOME" ] || [ ! -d "$JAVA_HOME" ]; then
-    echo "[!] Error: Could not find a valid JDK installation."
-    exit 1
-fi
-
-export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$JAVA_HOME/bin:$PATH"
-
-echo "[*] Using ANDROID_HOME: $ANDROID_HOME"
-echo "[*] Using JAVA_HOME:    $JAVA_HOME"
-
-# 3. Check for running Android Emulator or connected device via ADB
-echo "[*] Checking for connected Android devices or emulators..."
-if ! command -v adb &> /dev/null; then
-    echo "[!] Error: 'adb' tool not found in PATH."
-    exit 1
-fi
-
-RUNNING_DEVICES=$(adb devices | grep -w "device" || true)
-if [ -z "$RUNNING_DEVICES" ]; then
-    echo "[*] No active emulator/device detected. Searching for available AVDs..."
-    if command -v emulator &> /dev/null; then
-        AVAILABLE_AVDS=$(emulator -list-avds || true)
-        if [ -n "$AVAILABLE_AVDS" ]; then
-            FIRST_AVD=$(echo "$AVAILABLE_AVDS" | head -n 1)
-            echo "[*] Booting virtual device: $FIRST_AVD..."
-            emulator -avd "$FIRST_AVD" -no-snapshot-load &
-            echo "[*] Waiting for emulator to boot up..."
-            adb wait-for-device
-            
-            while [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; do
-                sleep 2
-            done
-            echo "[*] Emulator successfully booted and ready."
-        else
-            echo "[!] No Android Virtual Devices (AVDs) found."
-            exit 1
-        fi
-    else
-        echo "[!] 'emulator' binary not found."
-        exit 1
-    fi
-else
-    echo "[*] Active device/emulator found."
-fi
-
-# 4. Create an Isolated Temporary Sandbox (Zero Git Pollution)
-if [ -f "app.json" ] && [ -f "package.json" ]; then
-    REPO_ROOT="$(pwd)"
-    SANDBOX_PARENT="$(mktemp -d)"
-    SANDBOX_DIR="$SANDBOX_PARENT/federaide_sandbox"
-    echo "[*] Creating clean temporary build sandbox at: $SANDBOX_DIR"
-    mkdir -p "$SANDBOX_DIR"
-    
-    rsync -av --exclude 'android' --exclude 'node_modules' --exclude '.git' ./ "$SANDBOX_DIR/"
-    cd "$SANDBOX_DIR"
-else
-    echo "[!] Error: Please run this script from inside the 'FederaideMobile/' directory."
-    exit 1
-fi
-
-trap "rm -rf '$SANDBOX_PARENT'; echo '[*] Cleaned up temporary sandbox directory.'" EXIT
-
-# 5. Install Node modules in sandbox
-echo "[*] Installing Node dependencies in sandbox..."
-npm install --legacy-peer-deps
-
-# 6. Run Expo Prebuild to generate clean native Android folder
-echo "[*] Running expo prebuild for android..."
-npx expo prebuild --platform android --clean
-
-# 6.1 Copy repo's native Android, assets, modules, and plugins folders into sandbox
-for dir in android assets modules plugins; do
-    if [ -d "$REPO_ROOT/$dir" ]; then
-        echo "[*] Syncing repo's $dir directory into sandbox..."
-        rsync -av "$REPO_ROOT/$dir/" "$SANDBOX_DIR/$dir/"
-    fi
+target=emulator
+apk=""
+live=false
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --emulator) target=emulator; shift ;;
+        --device) target=device; shift ;;
+        --live) live=true; shift ;;
+        --apk)
+            if [[ $# -lt 2 ]]; then
+                echo "--apk requires a path." >&2
+                exit 2
+            fi
+            apk=$2
+            shift 2
+            ;;
+        *) echo "Usage: $0 [--emulator | --device] [--apk path | --live]" >&2; exit 2 ;;
+    esac
 done
 
-# Ensure assets (bootstrap, install scripts, python bridge) are present in Android assets
-if [ -d "$REPO_ROOT/assets" ]; then
-    mkdir -p "$SANDBOX_DIR/android/app/src/main/assets"
-    rsync -av "$REPO_ROOT/assets/" "$SANDBOX_DIR/android/app/src/main/assets/"
+if [[ "$live" == true && ( "$target" != emulator || -n "$apk" ) ]]; then
+    echo "--live requires the emulator and builds the project from source." >&2
+    exit 2
 fi
-
-# 7. Bypass Java connection bugs for Gradle wrapper
-echo "[*] Ensuring Gradle distribution is cached locally (bypassing Java network issues)..."
-cd android
-# Extract the original URL
-GRADLE_URL=$(grep "distributionUrl" gradle/wrapper/gradle-wrapper.properties | cut -d= -f2- | sed 's/\\//g' | tr -d '\r')
-GRADLE_ZIP=$(basename "$GRADLE_URL")
-LOCAL_ZIP_PATH="/tmp/$GRADLE_ZIP"
-
-if [ ! -f "$LOCAL_ZIP_PATH" ]; then
-    echo "    -> Downloading $GRADLE_ZIP via curl..."
-    curl -L -o "$LOCAL_ZIP_PATH" "$GRADLE_URL"
-else
-    echo "    -> Using cached $LOCAL_ZIP_PATH"
-fi
-
-# Update properties to point to the locally downloaded file
-sed -i.bak "s|^distributionUrl=.*|distributionUrl=file\\://$LOCAL_ZIP_PATH|" gradle/wrapper/gradle-wrapper.properties
-cd ..
-
-# 8. Configure local.properties for Gradle
-echo "sdk.dir=$ANDROID_HOME" > android/local.properties
-
-# Force Java to prefer IPv4 (fixes many other gradle sync connection issues on Macs)
-export GRADLE_OPTS="-Djava.net.preferIPv4Stack=true -Xmx2560m"
-
-# 9. Build Release APK
-echo "[*] Compiling APK via Gradle (assembleRelease)..."
-cd android
-./gradlew assembleRelease --no-daemon
-cd ..
-
-APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
-if [ ! -f "$APK_PATH" ]; then
-    echo "[!] Build failed: app-release.apk could not be found."
+if [[ -n "$apk" && ! -f "$apk" ]]; then
+    echo "APK missing: $apk. Run the visual test without --apk to build it first." >&2
     exit 1
 fi
-echo "[+] APK successfully built at: $SANDBOX_DIR/$APK_PATH"
 
-# 10. Install and Launch on Emulator
-echo "[*] Wiping previous application data for a fresh install..."
-adb shell pm clear in.rocklab.federaide || true
+android_env
+if ! command -v adb >/dev/null; then
+    echo "ADB missing from the Android SDK platform-tools." >&2
+    exit 1
+fi
 
-echo "[*] Installing APK onto emulator..."
-adb install -r "$APK_PATH"
+echo "Looking for an Android $target"
+if [[ -z "${ANDROID_SERIAL:-}" ]]; then
+    devices=$(adb devices)
+    online=$(awk -v target="$target" '$2 == "device" && (($1 ~ /^emulator-/) == (target == "emulator")) { print $1 }' <<<"$devices")
+    if [[ "$online" == *$'\n'* ]]; then
+        echo "Multiple $target targets are online. Set ANDROID_SERIAL to select one." >&2
+        exit 1
+    fi
+    if [[ -n "$online" ]]; then
+        export ANDROID_SERIAL="$online"
+    fi
+fi
 
-echo "[*] Launching app package 'in.rocklab.federaide'..."
-adb shell monkey -p in.rocklab.federaide -c android.intent.category.LAUNCHER 1
+if [[ -z "${ANDROID_SERIAL:-}" && "$target" == device ]]; then
+    echo "Connect an ARM64 Android phone with ADB enabled." >&2
+    exit 1
+fi
+if [[ -n "${ANDROID_SERIAL:-}" ]]; then
+    case "$target:$ANDROID_SERIAL" in
+        emulator:emulator-*) ;;
+        emulator:*) echo "ANDROID_SERIAL does not select an Android emulator." >&2; exit 1 ;;
+        device:emulator-*) echo "ANDROID_SERIAL selects an emulator. Set it to the phone for --device." >&2; exit 1 ;;
+    esac
+fi
 
-echo "======================================================================"
-echo " 🎉 App is running on your Android simulator!"
-echo " Streaming live Logcat output below (Press Ctrl+C to exit)..."
-echo "======================================================================"
+if [[ -z "${ANDROID_SERIAL:-}" ]]; then
+    if ! command -v emulator >/dev/null; then
+        echo "Android Emulator missing from the Android SDK." >&2
+        exit 1
+    fi
+    avd="${ANDROID_AVD:-}"
+    if [[ -z "$avd" ]]; then
+        avds=$(emulator -list-avds)
+        if [[ "$avds" == *$'\n'* ]]; then
+            echo "Multiple Android Virtual Devices are available. Set ANDROID_AVD to select one." >&2
+            exit 1
+        fi
+        avd="$avds"
+    fi
+    if [[ -z "$avd" ]]; then
+        echo "Create a host-matching Android Virtual Device in Android Studio's Device Manager." >&2
+        exit 1
+    fi
 
-adb logcat -c
-adb logcat -s "ReactNative" "ReactNativeJS" "TermuxNative" "System.out" "AndroidRuntime"
+    acceleration=$(emulator -accel-check 2>&1) || true
+    if ! awk '/^accel:/{getline; if ($0 ~ /^0\r?$/) usable=1} END {exit !usable}' <<<"$acceleration"; then
+        printf 'Android Emulator acceleration is unavailable.\n%s\n' "$acceleration" >&2
+        exit 1
+    fi
+
+    port="${ANDROID_EMULATOR_PORT:-5554}"
+    export ANDROID_SERIAL="emulator-$port"
+    echo "Starting Android Virtual Device $avd"
+    emulator -avd "$avd" -port "$port" &
+    emulator_pid=$!
+    deadline=$((SECONDS + 180))
+    while [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]]; do
+        if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+            echo "Emulator did not finish booting: $avd" >&2
+            exit 1
+        fi
+        sleep 2
+    done
+fi
+
+machine=$(adb shell uname -m | tr -d '\r')
+case "$target:$machine" in
+    *:aarch64|*:arm64) export FEDERAIDE_ANDROID_ABI=arm64-v8a ;;
+    emulator:x86_64) export FEDERAIDE_ANDROID_ABI=x86_64 ;;
+    *) echo "Unsupported $target architecture: $machine" >&2; exit 1 ;;
+esac
+
+if [[ -n "$apk" && "$apk" != /* ]]; then
+    apk="$PWD/$apk"
+fi
+cd "$root"
+if [[ "$live" == true ]]; then
+    avd_name=$(adb emu avd name | awk 'NR == 1 { sub(/\r$/, ""); print }')
+    if [[ -z "$avd_name" || "$avd_name" == KO* || "$avd_name" == *"Connection refused"* ]]; then
+        echo "Could not read the AVD name for $ANDROID_SERIAL." >&2
+        exit 1
+    fi
+    bash "$root/buildgradle.sh" --prepare-only
+    echo "Starting Expo Fast Refresh on $ANDROID_SERIAL"
+    exec "$root/node_modules/.bin/expo" run:android --device "$avd_name"
+fi
+if [[ -z "$apk" ]]; then
+    bash "$root/buildgradle.sh" --build-only --incremental
+    apk="$root/android/app/build/outputs/apk/release/app-release.apk"
+else
+    bash "$root/scripts/verify-apk.sh" "$apk" "$FEDERAIDE_ANDROID_ABI"
+fi
+
+echo "Installing and launching FEDERaiDE on $ANDROID_SERIAL"
+android_launch "$apk"
+echo "FEDERaiDE launched on $ANDROID_SERIAL."

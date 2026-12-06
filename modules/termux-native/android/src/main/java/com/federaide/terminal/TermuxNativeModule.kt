@@ -25,10 +25,12 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.Promise
 import java.io.*
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executors
 
 class TermuxNativeModule : Module() {
-    private var mPythonProcess: Process? = null
-    private var mPythonStdin: BufferedWriter? = null
+    private val bridgeExecutor = Executors.newSingleThreadExecutor()
+    private var bridgeProcess: Process? = null
+    private var bridgeInput: BufferedWriter? = null
 
     private val context: Context
         get() = appContext.reactContext ?: throw IllegalStateException("React context is null")
@@ -36,7 +38,7 @@ class TermuxNativeModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("TermuxNative")
 
-        Events("onTermuxLog", "onPythonMessage")
+        Events("onTermuxLog", "onLiteMessage", "onLiteExit")
 
         AsyncFunction("getLastCrashLog") { promise: Promise ->
             try {
@@ -87,13 +89,6 @@ class TermuxNativeModule : Module() {
 
                         TermuxInstaller.fixPermissionsRecursive(filesDir)
                     }
-
-                    // Unconditionally copy install.sh and mobile_bridge_termux.py into homeDir
-                    val scriptFile = File(homeDir, "mobile_bridge_termux.py")
-                    val installFile = File(homeDir, "install.sh")
-                    copyAssetFile("mobile_bridge_termux.py", scriptFile)
-                    copyAssetFile("install.sh", installFile)
-                    try { android.system.Os.chmod(installFile.absolutePath, 493) /* 0755 */ } catch (e: Exception) {}
 
                     promise.resolve(true)
                 } catch (e: Exception) {
@@ -175,115 +170,73 @@ class TermuxNativeModule : Module() {
             }.start()
         }
 
-        AsyncFunction("startPythonBridge") { promise: Promise ->
-            Thread {
+        AsyncFunction("startLiteBridge") { promise: Promise ->
+            bridgeExecutor.execute {
                 try {
-                    mPythonProcess?.destroy()
-
-                    val filesDir = context.filesDir
-                    val usrDir = File(filesDir, "usr")
-                    val homeDir = File(filesDir, "home")
-                    val linkerBin = File("/system/bin/linker64")
-                    val scriptFile = File(homeDir, "mobile_bridge_termux.py")
-                    val installFile = File(homeDir, "install.sh")
-
-
-                    // Ensure python3 symlink exists if python3.13 was installed
-                    val python3Bin = File(usrDir, "bin/python3")
-                    val python313Bin = File(usrDir, "bin/python3.13")
-                    if (!python3Bin.exists() && python313Bin.exists()) {
-                        try { android.system.Os.symlink("python3.13", python3Bin.absolutePath) } catch (ignored: Exception) {}
+                    if (bridgeProcess?.isAlive == true) {
+                        promise.resolve(true)
+                        return@execute
                     }
-
-                    // Dynamically resolve python binary (tool venv -> python3.13 -> python3)
-                    val uvPython = File(homeDir, ".local/share/uv/tools/federaide/bin/python")
-                    val pythonBin = when {
-                        uvPython.exists() -> uvPython
-                        python313Bin.exists() -> python313Bin
-                        else -> python3Bin
-                    }
-
-                    copyAssetFile("mobile_bridge_termux.py", scriptFile)
-                    copyAssetFile("install.sh", installFile)
-                    try { android.system.Os.chmod(installFile.absolutePath, 493) } catch (e: Exception) {}
-
-                    // Sync local development Python overlay into site-packages/federate/
-                    try {
-                        val sitePackagesDir = File(homeDir, ".local/share/uv/tools/federaide/lib/python3.13/site-packages/federate")
-                        sitePackagesDir.mkdirs()
-                        val assetList = context.assets.list("federate") ?: emptyArray()
-                        for (asset in assetList) {
-                            val targetFile = File(sitePackagesDir, asset)
-                            context.assets.open("federate/$asset").use { input ->
-                                FileOutputStream(targetFile).use { output ->
-                                    input.copyTo(output)
-                                }
-                            }
-                        }
-                        if (assetList.isNotEmpty()) {
-                            this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[BRIDGE] Overlaid ${assetList.size} local development module files onto federate site-packages."))
-                        }
-                    } catch (e: Exception) {
-                        Log.w("TermuxNative", "Could not sync local federate assets: ${e.message}")
-                    }
-
-                    val resolvedPython = if (pythonBin.exists()) pythonBin.canonicalFile else pythonBin
-
-                    val cmdList = mutableListOf(
-                        linkerBin.absolutePath,
-                        resolvedPython.absolutePath,
-                        "-u",
-                        scriptFile.absolutePath
-                    )
-                    val pb = ProcessBuilder(cmdList)
-                    pb.directory(homeDir)
-                    pb.environment().putAll(buildEnvironment(usrDir, homeDir))
-                    pb.redirectErrorStream(false)
-
-                    this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[BRIDGE] Spawning Python stdio IPC bridge..."))
-                    mPythonProcess = pb.start()
-                    mPythonStdin = BufferedWriter(OutputStreamWriter(mPythonProcess!!.outputStream, StandardCharsets.UTF_8))
+                    val usrDir = File(context.filesDir, "usr")
+                    val homeDir = File(context.filesDir, "home")
+                    val keystore = File(homeDir, ".fedlite/keystore.enc.json")
+                    if (keystore.isFile) android.system.Os.chmod(keystore.absolutePath, 384) // 0600
+                    val binary = File(context.applicationInfo.nativeLibraryDir, "libfedlite_mobile.so")
+                    val process = ProcessBuilder(binary.absolutePath)
+                        .directory(homeDir)
+                        .apply { environment().putAll(buildEnvironment(usrDir, homeDir)) }
+                        .start()
+                    bridgeProcess = process
+                    bridgeInput = process.outputStream.bufferedWriter(StandardCharsets.UTF_8)
 
                     Thread {
                         try {
-                            BufferedReader(InputStreamReader(mPythonProcess!!.inputStream, StandardCharsets.UTF_8)).use { reader ->
-                                var line: String?
-                                while (reader.readLine().also { line = it } != null) {
-                                    if (line!!.trim().isNotEmpty()) {
-                                        this@TermuxNativeModule.sendEvent("onPythonMessage", mapOf("raw" to line!!))
-                                    }
-                                }
+                            process.errorStream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
+                                lines.forEach { sendEvent("onTermuxLog", mapOf("message" to "[STDERR] $it")) }
                             }
-                        } catch (ignored: Exception) {}
+                        } catch (_: IOException) {}
                     }.start()
 
                     Thread {
                         try {
-                            BufferedReader(InputStreamReader(mPythonProcess!!.errorStream, StandardCharsets.UTF_8)).use { reader ->
-                                var errLine: String?
-                                while (reader.readLine().also { errLine = it } != null) {
-                                    Log.e("PythonBridgeError", errLine!!)
-                                    this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[STDERR] $errLine"))
-                                }
+                            process.inputStream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
+                                lines.forEach { sendEvent("onLiteMessage", mapOf("raw" to it)) }
                             }
-                        } catch (ignored: Exception) {}
+                        } catch (_: IOException) {
+                        } finally {
+                            val code = process.waitFor()
+                            sendEvent("onLiteExit", mapOf("code" to code))
+                        }
                     }.start()
-
                     promise.resolve(true)
                 } catch (e: Exception) {
-                    this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[STDERR] Bridge Start Error: ${e.message}"))
-                    promise.reject("BRIDGE_START_ERROR", e.message ?: "Bridge failed", e)
+                    promise.reject("BRIDGE_START_ERROR", e.message, e)
                 }
-            }.start()
+            }
         }
 
-        Function("sendToPython") { message: String ->
-            try {
-                mPythonStdin?.write(message + "\n")
-                mPythonStdin?.flush()
-            } catch (e: Exception) {
-                Log.e("TermuxNative", "Failed to write to Python stdin: ${e.message}")
+        AsyncFunction("sendToLite") { message: String, promise: Promise ->
+            bridgeExecutor.execute {
+                try {
+                    val input = bridgeInput ?: throw IOException("Bridge unavailable")
+                    input.write(message)
+                    input.newLine()
+                    input.flush()
+                    promise.resolve(true)
+                } catch (e: IOException) {
+                    promise.reject("BRIDGE_WRITE_ERROR", e.message, e)
+                }
             }
+        }
+
+        OnDestroy {
+            bridgeExecutor.execute {
+                try { bridgeInput?.close() } catch (_: IOException) {}
+                bridgeProcess?.destroy()
+                bridgeInput = null
+                bridgeProcess = null
+            }
+            bridgeExecutor.shutdown()
         }
     }
 
@@ -337,15 +290,4 @@ class TermuxNativeModule : Module() {
         return env
     }
 
-    private fun copyAssetFile(assetName: String, destFile: File) {
-        context.assets.open(assetName).use { input ->
-            FileOutputStream(destFile).use { output ->
-                val buf = ByteArray(4096)
-                var len: Int
-                while (input.read(buf).also { len = it } > 0) {
-                    output.write(buf, 0, len)
-                }
-            }
-        }
-    }
 }

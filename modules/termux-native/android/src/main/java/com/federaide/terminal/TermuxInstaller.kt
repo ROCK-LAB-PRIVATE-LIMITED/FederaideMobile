@@ -68,23 +68,25 @@ object TermuxInstaller {
     fun isInstalled(context: Context): Boolean {
         val filesDir = context.filesDir
         val prefix = File(filesDir, "usr")
+        if (Os.uname().machine == "x86_64") {
+            // An older emulator installation may have unpacked the ARM64 archive.
+            return try {
+                RandomAccessFile(File(prefix, "bin/bash"), "r").use { bash ->
+                    if (bash.readInt() != 0x7F454C46) return false
+                    bash.seek(18)
+                    bash.readUnsignedByte() == 62 && bash.readUnsignedByte() == 0
+                }
+            } catch (_: IOException) {
+                false
+            }
+        }
         return File(prefix, "bin/sh").exists() || File(prefix, "bin/bash").exists()
     }
 
-    private fun findAsset(context: Context, prefix: String, fallback: String): String {
-        try {
-            val assets = context.assets.list("")
-            if (assets != null) {
-                for (asset in assets) {
-                    if (asset.equals(fallback, ignoreCase = true) || asset.startsWith(prefix)) {
-                        return asset
-                    }
-                }
-            }
-        } catch (e: IOException) {
-            Log.e(TAG, "Error listing assets", e)
-        }
-        return fallback
+    private fun bootstrapAssetName(): String = when (val machine = Os.uname().machine) {
+        "aarch64" -> "bootstrap-aarch64.zip"
+        "x86_64" -> "bootstrap-x86_64.zip"
+        else -> throw IOException("Unsupported Termux architecture: $machine")
     }
 
     @JvmStatic
@@ -99,7 +101,7 @@ object TermuxInstaller {
         stagingDir.mkdirs()
         File(stagingDir, "tmp").mkdirs()
 
-        val bootstrapAssetName = findAsset(context, "bootstrap", "bootstrap-aarch64.zip")
+        val bootstrapAssetName = bootstrapAssetName()
         logCb?.onLog("[INSTALLER] Unpacking Termux rootfs from $bootstrapAssetName...")
 
         val buffer = ByteArray(8192)

@@ -1,28 +1,105 @@
-# 1. Ensure Android SDK & Java are in PATH
-export ANDROID_HOME="$HOME/Library/Android/sdk"
-export JAVA_HOME=$(/usr/libexec/java_home -v 17 2>/dev/null || echo "/Library/Java/JavaVirtualMachines/openjdk-17.jdk/Contents/Home")
-export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$JAVA_HOME/bin:$PATH"
+#!/usr/bin/env bash
+set -euo pipefail
 
-# 2. Clean and prebuild
-rm -rf android
-npx expo prebuild --platform android --clean
+printf '%s\n' 'FEDERaiDE Android release build'
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$root"
+source "$root/scripts/android-env.sh"
 
-# Verify permissions in generated AndroidManifest.xml
-echo "--- Generated Permissions in Manifest ---"
-grep "uses-permission" android/app/src/main/AndroidManifest.xml || echo "No permissions declared."
-echo "-----------------------------------------"
+launch=true
+incremental=false
+prepare_only=false
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --build-only) launch=false ;;
+        --incremental) incremental=true ;;
+        --prepare-only) prepare_only=true; incremental=true; launch=false ;;
+        *) echo "Usage: $0 [--build-only] [--incremental] [--prepare-only]" >&2; exit 2 ;;
+    esac
+    shift
+done
 
+android_env
+printf 'Project: %s\nAndroid SDK: %s\nJava: %s\n' "$root" "$ANDROID_HOME" "$JAVA_HOME"
+if node_path=$(command -v node) && [[ -x "${node_path%/*}/npm" ]]; then
+    export PATH="${node_path%/*}:$PATH"
+fi
+for tool in node go; do
+    if ! command -v "$tool" >/dev/null; then
+        echo "Required build tool missing: $tool" >&2
+        exit 1
+    fi
+done
+if [[ ! -x node_modules/.bin/expo ]]; then
+    if ! command -v npm >/dev/null; then
+        echo "Required dependency installer missing: npm" >&2
+        exit 1
+    fi
+    echo "Installing Expo and app dependencies"
+    npm install --legacy-peer-deps
+fi
+if [[ ! -x node_modules/.bin/expo ]]; then
+    echo "The Expo CLI is missing after dependency installation." >&2
+    exit 1
+fi
 
-# Verify it got injected!
-grep -n "TermuxNativePackage" android/app/src/main/java/in/rocklab/federaide/MainApplication.kt
+if [[ -z "${FEDLITE_SOURCE_REPO:-}" ]]; then
+    lite_commit=$(<"$root/bridge/federaide-lite.commit")
+    if [[ -d "$root/../federaide-lite" ]] &&
+        git -C "$root/../federaide-lite" cat-file -e "$lite_commit^{commit}" 2>/dev/null; then
+        export FEDLITE_SOURCE_REPO="$root/../federaide-lite"
+    fi
+fi
 
-# 4. Write local.properties and build Release APK
-echo "sdk.dir=$ANDROID_HOME" > android/local.properties
-cd android
-./gradlew assembleRelease --no-daemon
-cd ..
+export FEDERAIDE_ANDROID_ABI="${FEDERAIDE_ANDROID_ABI:-arm64-v8a}"
+case "$FEDERAIDE_ANDROID_ABI" in
+    arm64-v8a) bootstrap=bootstrap-aarch64.zip ;;
+    x86_64) bootstrap=bootstrap-x86_64.zip ;;
+    *) echo "Unsupported FEDERAIDE_ANDROID_ABI: $FEDERAIDE_ANDROID_ABI" >&2; exit 2 ;;
+esac
 
-# 5. Install & Run on OnePlus
-adb logcat -c
-adb install -r android/app/build/outputs/apk/release/app-release.apk
-adb shell monkey -p in.rocklab.federaide -c android.intent.category.LAUNCHER 1
+native_key=$(
+    {
+        printf '%s\n' "$FEDERAIDE_ANDROID_ABI" "$ANDROID_HOME" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_CC:-}"
+        git hash-object app.json package.json package-lock.json plugins/*.js bridge/* \
+            scripts/build-lite-bridge.sh scripts/bundle-chat-renderer.sh scripts/fetch-emulator-bootstrap.sh \
+            scripts/termux-x86_64.sha256 assets/bootstrap-aarch64.zip \
+            modules/termux-native/package.json modules/termux-native/expo-module.config.json \
+            modules/termux-native/android/build.gradle
+        find modules/termux-native/android/src -type f | LC_ALL=C sort | while IFS= read -r file; do
+            printf '%s\n' "$file"
+            git hash-object "$file"
+        done
+    } | git hash-object --stdin
+)
+stamp=android/.federaide-prebuild
+if [[ "$incremental" == true && -f "$stamp" && "$(cat "$stamp")" == "$native_key" &&
+      -x android/gradlew && -f rendererBundle.generated.js &&
+      -f "android/app/src/main/assets/$bootstrap" &&
+      -f "android/app/src/main/jniLibs/$FEDERAIDE_ANDROID_ABI/libfedlite_mobile.so" ]]; then
+    echo "Reusing the Android project for $FEDERAIDE_ANDROID_ABI"
+else
+    echo "Generating the Android project with Expo for $FEDERAIDE_ANDROID_ABI"
+    ./node_modules/.bin/expo prebuild --platform android --clean --no-install
+    if [[ ! -x android/gradlew ]]; then
+        echo "Expo prebuild returned without generating the Android Gradle wrapper." >&2
+        exit 1
+    fi
+    printf '%s\n' "$native_key" > "$stamp"
+fi
+printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
+
+if [[ "$prepare_only" == true ]]; then
+    exit 0
+fi
+echo "Assembling the release APK"
+(cd android && ./gradlew assembleRelease --no-daemon)
+
+apk="$root/android/app/build/outputs/apk/release/app-release.apk"
+if [[ "$launch" == true ]]; then
+    bash "$root/teststudio.sh" --device --apk "$apk"
+else
+    echo "Verifying APK at $apk"
+    bash "$root/scripts/verify-apk.sh" "$apk" "$FEDERAIDE_ANDROID_ABI"
+    echo "APK: $apk"
+fi

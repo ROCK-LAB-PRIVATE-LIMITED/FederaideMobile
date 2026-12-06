@@ -16,8 +16,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-const { withAppBuildGradle, withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
+const { withAppBuildGradle, withAndroidManifest, withDangerousMod, withGradleProperties } = require('expo/config-plugins');
 const fs = require('fs');
+const { execFileSync } = require('node:child_process');
+const { androidRuntime } = require('./androidRuntime');
 const path = require('path');
 
 const CMAKE_LISTS = `cmake_minimum_required(VERSION 3.13)
@@ -1243,6 +1245,13 @@ int setgroups(size_t size, const gid_t *list) { return 0; }
 `;
 
 module.exports = function withTermuxNative(config) {
+  const runtime = androidRuntime();
+  config = withGradleProperties(config, config => {
+    const property = config.modResults.find(item => item.type === 'property' && item.key === 'reactNativeArchitectures');
+    if (property) property.value = runtime.abi;
+    else config.modResults.push({ type: 'property', key: 'reactNativeArchitectures', value: runtime.abi });
+    return config;
+  });
   config = withDangerousMod(config, [
     'android',
     async (config) => {
@@ -1251,11 +1260,9 @@ module.exports = function withTermuxNative(config) {
       
       const assetsDir = path.join(androidAppDir, 'src', 'main', 'assets');
       const cppDir = path.join(androidAppDir, 'src', 'main', 'cpp');
-      const jniLibsArm64 = path.join(androidAppDir, 'src', 'main', 'jniLibs', 'arm64-v8a');
 
       fs.mkdirSync(assetsDir, { recursive: true });
       fs.mkdirSync(cppDir, { recursive: true });
-      fs.mkdirSync(jniLibsArm64, { recursive: true });
 
       const javaOldDir = path.join(androidAppDir, 'src', 'main', 'java', 'in', 'rocklab', 'federaide', 'terminal');
       if (fs.existsSync(javaOldDir)) {
@@ -1266,29 +1273,10 @@ module.exports = function withTermuxNative(config) {
       fs.writeFileSync(path.join(cppDir, 'termux.c'), TERMUX_C, 'utf8');
       fs.writeFileSync(path.join(cppDir, 'termux-exec.c'), TERMUX_EXEC_C, 'utf8');
 
-      const rootAssets = ['bootstrap-aarch64.zip', 'install.sh', 'mobile_bridge_termux.py'];
-      for (const file of rootAssets) {
-        let src = path.join(projectRoot, 'assets', file);
-        const dest = path.join(assetsDir, file);
-        if (fs.existsSync(src)) {
-          fs.copyFileSync(src, dest);
-          const size = (fs.statSync(dest).size / (1024 * 1024)).toFixed(2);
-          console.log(`[withTermuxNative] Copied asset: ${file} (${size} MB) -> ${dest}`);
-        }
-      }
-
-      // Copy local federate Python module overlay if present
-      const federateSrcDir = path.join(projectRoot, 'assets', 'federate');
-      const federateDestDir = path.join(assetsDir, 'federate');
-      if (fs.existsSync(federateSrcDir)) {
-        fs.mkdirSync(federateDestDir, { recursive: true });
-        for (const file of fs.readdirSync(federateSrcDir)) {
-          if (file.endsWith('.py') || file.endsWith('.json') || file.endsWith('.md')) {
-            fs.copyFileSync(path.join(federateSrcDir, file), path.join(federateDestDir, file));
-          }
-        }
-        console.log(`[withTermuxNative] Bundled local federate module overlay into APK assets.`);
-      }
+      const bootstrap = runtime.abi === 'x86_64'
+        ? execFileSync('bash', [path.join(projectRoot, 'scripts', 'fetch-emulator-bootstrap.sh')], { encoding: 'utf8' }).trim()
+        : path.join(projectRoot, 'assets', runtime.bootstrap);
+      fs.copyFileSync(bootstrap, path.join(assetsDir, runtime.bootstrap));
 
       return config;
     },

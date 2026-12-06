@@ -51,6 +51,7 @@
     "plugins": [
       "./plugins/withCustomNetworkSecurity",
       "./plugins/withTermuxNative",
+      "./plugins/withLiteBridge",
       "expo-notifications",
       "expo-share-intent",
       [

@@ -23,6 +23,9 @@ import { useShareIntent } from 'expo-share-intent';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
+import { htmlText, scriptText, uiText } from './uiText';
+import rendererScripts from './rendererBundle.generated';
+import { PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
 
 // Configure system notification presentation
 Notifications.setNotificationHandler({
@@ -65,8 +68,8 @@ async function triggerBackgroundNotification(title, body) {
   try {
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: title || 'FEDERaiDE Agent Alert',
-        body: sanitizeForNotification(body) || 'Your agent completed a task.',
+        title: title || uiText("mobile_federaide_agent_alert"),
+        body: sanitizeForNotification(body) || uiText("mobile_your_agent_completed_a_task"),
         sound: 'default',
       },
       trigger: null, // deliver immediately
@@ -113,23 +116,18 @@ const COMPLETE_CLIENT_HTML = `
 <html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data:; media-src https: data: blob:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-    <title>FEDERaiDE Mobile</title>
+    <title>${htmlText("mobile_federaide_mobile")}</title>
     <!-- Highlight.js Tokyo Night Theme -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/tokyo-night-dark.min.css">
     <!-- KaTeX Stylesheet for Mathematical Equations -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
     <!-- Typography -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Michroma&family=Space+Grotesk:wght@300;400;500;600;700&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
     
     <!-- Dependencies (KaTeX, Auto-Render, Marked, Marked-KaTeX, Highlight.js) -->
-    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked-katex-extension@5.1.2/lib/index.umd.js"></script>
+    ${rendererScripts.map(source => '<script>' + source + '</script>').join('\n')}
 
     <style>
         :root[data-theme="dark"] {
@@ -1418,51 +1416,51 @@ const COMPLETE_CLIENT_HTML = `
     <!-- SIDEBAR DRAWER -->
     <aside id="sidebar">
         <div class="sidebar-header">
-            <div class="sidebar-brand">FEDERaiDE</div>
-            <button class="icon-btn" id="btn-close-drawer" aria-label="Close menu">
+            <div class="sidebar-brand">${htmlText("mobile_federaide")}</div>
+            <button class="icon-btn" id="btn-close-drawer" aria-label="${htmlText("mobile_close_menu")}">
                 <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
             </button>
         </div>
 
         <button class="btn-new-chat-tray" id="btn-tray-new-chat">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-            <span>New conversation</span>
+            <span>${htmlText("mobile_new_conversation")}</span>
         </button>
 
         <div class="sidebar-scroll">
-            <div class="sidebar-section-title">Recent Conversations</div>
+            <div class="sidebar-section-title">${htmlText("mobile_recent_conversations")}</div>
             <div id="drawer-recents-list" class="recents-list"></div>
-            <button id="btn-toggle-all-sessions" class="btn-toggle-all-chats" style="display: none;">... View all conversations</button>
+            <button id="btn-toggle-all-sessions" class="btn-toggle-all-chats" style="display: none;">${htmlText("mobile_view_all_conversations")}</button>
         </div>
 
         <div class="sidebar-footer">
             <button class="tray-action-btn" id="btn-tray-termux">
                 <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.58-2.59L7.5 9l4 4-4 4z"/></svg>
-                <span>Termux Console</span>
+                <span>${htmlText("mobile_termux_console")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-settings">
                 <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
-                <span>Global Settings</span>
+                <span>${htmlText("mobile_global_settings")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-agent-edit">
                 <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
-                <span>Manage Active Agent</span>
+                <span>${htmlText("mobile_manage_active_agent")}</span>
             </button>
-            <button class="tray-action-btn" id="btn-tray-schedules">
+            <button class="tray-action-btn" id="btn-tray-schedules" style="display: none;">
                 <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
-                <span>Task Schedules</span>
+                <span>${htmlText("mobile_task_schedules")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-teams">
                 <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
-                <span>Team Workspaces</span>
+                <span>${htmlText("mobile_team_workspaces")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-mcp">
                 <svg viewBox="0 0 24 24"><path d="M16 7V3h-2v4h-4V3H8v4H6c-1.1 0-2 .9-2 2v5c0 3.31 2.69 6 6 6v3h4v-3c3.31 0 6-2.69 6-6V9c0-1.1-.9-2-2-2h-2zm0 7c0 2.21-1.79 4-4 4s-4-1.79-4-4V9h8v5z"/></svg>
-                <span>MCP Servers</span>
+                <span>${htmlText("mobile_mcp_servers")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-directory">
                 <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
-                <span id="tray-cwd-label">Workspace Directory</span>
+                <span id="tray-cwd-label">${htmlText("mobile_workspace_directory")}</span>
             </button>
         </div>
     </aside>
@@ -1471,8 +1469,8 @@ const COMPLETE_CLIENT_HTML = `
     <div id="workspace-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 480px; max-height: 80vh;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 0.6rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.4rem;">
-                <h2 style="margin: 0; border: none; padding: 0;">Workspace Files</h2>
-                <button class="modal-btn btn-secondary" style="padding: 4px 10px; font-size: 0.75rem;" id="btn-ws-up">⬆ Up</button>
+                <h2 style="margin: 0; border: none; padding: 0;">${htmlText("mobile_workspace_files")}</h2>
+                <button class="modal-btn btn-secondary" style="padding: 4px 10px; font-size: 0.75rem;" id="btn-ws-up">${htmlText("mobile_up")}</button>
             </div>
             <div id="ws-breadcrumb" style="font-family: var(--font-mono); font-size: 0.78rem; color: var(--brand-teal); margin-bottom: 0.5rem; word-break: break-all;">/</div>
             <div class="modal-body" style="min-height: 200px;">
@@ -1480,9 +1478,9 @@ const COMPLETE_CLIENT_HTML = `
             </div>
             <div class="modal-actions" style="justify-content: space-between;">
                 <button class="modal-btn btn-secondary" id="btn-ws-clear-cache" style="color: var(--brand-yellow); transition: all 0.25s ease;">
-                    <span class="sweep-icon">🧹</span> <span class="btn-text">Clear Cache</span>
+                    <span class="sweep-icon">🧹</span> <span class="btn-text">${htmlText("mobile_clear_cache")}</span>
                 </button>
-                <button class="modal-btn btn-secondary" onclick="closeModals()">Close</button>
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
             </div>
         </div>
     </div>
@@ -1490,15 +1488,15 @@ const COMPLETE_CLIENT_HTML = `
     <!-- DELETE CONFIRMATION MODAL -->
     <div id="delete-confirm-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 380px;">
-            <h2 style="color: var(--brand-red);">Confirm Deletion</h2>
+            <h2 style="color: var(--brand-red);">${htmlText("mobile_confirm_deletion")}</h2>
             <div class="modal-body">
-                <p style="font-size: 0.85rem; color: var(--text-main); margin-bottom: 8px;">Are you sure you want to permanently delete:</p>
+                <p style="font-size: 0.85rem; color: var(--text-main); margin-bottom: 8px;">${htmlText("mobile_are_you_sure_you_want_to_permanently_delete")}</p>
                 <p id="del-item-name" style="font-family: var(--font-mono); font-size: 0.82rem; color: var(--brand-yellow); background: var(--bg-card); padding: 8px; border-radius: 6px; word-break: break-all;"></p>
-                <p style="font-size: 0.78rem; color: var(--text-dim); margin-top: 8px;">This action cannot be undone.</p>
+                <p style="font-size: 0.78rem; color: var(--text-dim); margin-top: 8px;">${htmlText("mobile_this_action_cannot_be_undone")}</p>
             </div>
             <div class="modal-actions">
-                <button class="modal-btn btn-danger" id="btn-confirm-delete">Delete</button>
-                <button class="modal-btn btn-secondary" onclick="document.getElementById('delete-confirm-modal').style.display='none'">Cancel</button>
+                <button class="modal-btn btn-danger" id="btn-confirm-delete">${htmlText("mobile_delete")}</button>
+                <button class="modal-btn btn-secondary" onclick="document.getElementById('delete-confirm-modal').style.display='none'">${htmlText("mobile_cancel")}</button>
             </div>
         </div>
     </div>
@@ -1507,10 +1505,10 @@ const COMPLETE_CLIENT_HTML = `
     <main id="app-main">
         <header>
             <div class="header-left">
-                <button class="icon-btn" id="btn-open-drawer" title="Menu">
+                <button class="icon-btn" id="btn-open-drawer" title="${htmlText("mobile_menu")}">
                     <svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
                 </button>
-                <button class="icon-btn btn-header-stop" id="btn-header-abort" title="Emergency Abort">
+                <button class="icon-btn btn-header-stop" id="btn-header-abort" title="${htmlText("mobile_emergency_abort")}">
                     <svg viewBox="0 0 100 100" style="width: 28px; height: 28px;">
                         <circle cx="50" cy="50" r="48" fill="var(--brand-red, #da6057)"/>
                         <defs>
@@ -1524,17 +1522,17 @@ const COMPLETE_CLIENT_HTML = `
             </div>
 
             <div class="header-center">
-                <button class="icon-btn" id="btn-theme-toggle" title="Toggle Light / Dark Mode">
+                <button class="icon-btn" id="btn-theme-toggle" title="${htmlText("mobile_toggle_light_dark_mode")}">
                     <svg id="theme-moon-icon" viewBox="0 0 24 24" style="display: none;"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"/></svg>
                     <svg id="theme-sun-icon" viewBox="0 0 24 24"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 0 0-1.41 0 .996.996 0 0 0 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 0 0 0-1.41.996.996 0 0 0-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z"/></svg>
                 </button>
             </div>
 
             <div class="header-right">
-                <button class="icon-btn" id="btn-header-termux" title="Open Termux Console">
+                <button class="icon-btn" id="btn-header-termux" title="${htmlText("mobile_open_termux_console")}">
                     <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.58-2.59L7.5 9l4 4-4 4z"/></svg>
                 </button>
-                <button class="icon-btn" id="btn-header-new-chat" title="New Conversation">
+                <button class="icon-btn" id="btn-header-new-chat" title="${htmlText("mobile_new_conversation_2")}">
                     <svg viewBox="0 0 24 24"><path d="M21.99 6c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18zM17 13h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
                 </button>
             </div>
@@ -1543,16 +1541,16 @@ const COMPLETE_CLIENT_HTML = `
         <!-- STREAMING CHAT AREA -->
         <div id="chat-container">
             <div class="welcome-hero" id="welcome-hero">
-                <h1>What will your agents explore today?</h1>
-                <p>Collaborative multi-agent intelligence and autonomous task execution.</p>
+                <h1>${htmlText("mobile_what_will_your_agents_explore_today")}</h1>
+                <p>${htmlText("mobile_collaborative_multi_agent_intelligence_and_autonomous_task_execution")}</p>
                 <div class="hero-suggestions-grid">
                     <div class="hero-suggestion-card" onclick="setPromptText('Research the latest advancements in quantum computing')">
-                        <h4>Deep Research</h4>
-                        <p>Deploy a parallel swarm to synthesize findings into PDF.</p>
+                        <h4>${htmlText("mobile_deep_research")}</h4>
+                        <p>${htmlText("mobile_deploy_a_parallel_swarm_to_synthesize_findings_into")}</p>
                     </div>
                     <div class="hero-suggestion-card" onclick="setPromptText('&src/ review this codebase and suggest optimizations')">
-                        <h4>Code Review</h4>
-                        <p>Inject workspace files directly into the prompt bar.</p>
+                        <h4>${htmlText("mobile_code_review")}</h4>
+                        <p>${htmlText("mobile_inject_workspace_files_directly_into_the_prompt_bar")}</p>
                     </div>
                 </div>
             </div>
@@ -1570,12 +1568,12 @@ const COMPLETE_CLIENT_HTML = `
 
             <div class="input-capsule" id="input-capsule-dropzone">
                 <div class="input-text-row">
-                    <textarea id="chat-input" rows="1" placeholder='Ask "what can you do?", @agent, or !command' autofocus></textarea>
+                    <textarea id="chat-input" rows="1" placeholder='${htmlText("mobile_ask_what_can_you_do_agent_or_command")}' autofocus></textarea>
                 </div>
 
                 <div class="input-controls-row">
                     <div class="input-controls-left">
-                        <label class="attach-btn" title="Attach file">
+                        <label class="attach-btn" title="${htmlText("mobile_attach_file")}">
                             +
                             <input type="file" id="file-picker-input" class="hidden-file-input" multiple>
                         </label>
@@ -1584,35 +1582,35 @@ const COMPLETE_CLIENT_HTML = `
                     <div class="input-controls-right">
                         <!-- Team Switcher Icon-Only Pill & Dropdown -->
                         <div style="position: relative;">
-                            <div class="model-selector-pill team-icon-pill" id="btn-team-pill" title="Switch Team Workspace">
+                            <div class="model-selector-pill team-icon-pill" id="btn-team-pill" title="${htmlText("mobile_switch_team_workspace")}">
                                 <svg viewBox="0 0 24 24" style="width: 14px; height: 14px; fill: currentColor; flex-shrink: 0;"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
                                 <span style="font-size: 0.65rem; color: var(--text-dim);">▾</span>
                             </div>
 
                             <div id="team-dropdown">
                                 <div id="dropdown-teams-list" class="dropdown-agents-list"></div>
-                                <button class="modal-btn btn-secondary" id="btn-dropdown-manage-teams" style="width: 100%; margin-top: 4px; padding: 6px 10px; font-size: 0.78rem;">Manage Teams</button>
+                                <button class="modal-btn btn-secondary" id="btn-dropdown-manage-teams" style="width: 100%; margin-top: 4px; padding: 6px 10px; font-size: 0.78rem;">${htmlText("mobile_manage_teams")}</button>
                             </div>
                         </div>
 
                         <!-- Agent Switcher Pill & Dropdown -->
                         <div style="position: relative;">
-                            <div class="model-selector-pill" id="btn-header-agent-pill" title="Select agent">
+                            <div class="model-selector-pill" id="btn-header-agent-pill" title="${htmlText("mobile_select_agent")}">
                                 <span class="agent-dot" id="header-agent-dot"></span>
-                                <span id="header-agent-name">Rita</span>
+                                <span id="header-agent-name">${htmlText("mobile_rita")}</span>
                                 <span style="font-size: 0.65rem; color: var(--text-dim);">▾</span>
                             </div>
 
                             <div id="header-agent-dropdown">
                                 <div id="dropdown-agents-list" class="dropdown-agents-list"></div>
-                                <button class="modal-btn btn-secondary" id="btn-dropdown-manage-agents" style="width: 100%; margin-top: 4px; padding: 6px 10px; font-size: 0.78rem;">Add Agent</button>
+                                <button class="modal-btn btn-secondary" id="btn-dropdown-manage-agents" style="width: 100%; margin-top: 4px; padding: 6px 10px; font-size: 0.78rem;">${htmlText("mobile_add_agent")}</button>
                             </div>
                         </div>
 
-                        <span id="status-nomem-badge">[NO MEMORY]</span>
-                        <span id="status-mode" class="badge-pill mode-plan" title="Click to cycle security permissions">[SAFE]</span>
+                        <span id="status-nomem-badge">${htmlText("mobile_no_memory")}</span>
+                        <span id="status-mode" class="badge-pill mode-plan" title="${htmlText("mobile_click_to_cycle_security_permissions")}">${htmlText("mobile_safe")}</span>
 
-                        <button class="send-btn" id="btn-send" title="Send (Enter)">
+                        <button class="send-btn" id="btn-send" title="${htmlText("mobile_send_enter")}">
                             <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                         </button>
                     </div>
@@ -1626,47 +1624,47 @@ const COMPLETE_CLIENT_HTML = `
     <!-- ONBOARDING MODAL [First-Time Launch] -->
     <div id="onboarding-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 490px; border: 1.5px solid var(--brand-green); box-shadow: 0 10px 40px rgba(140, 200, 75, 0.25);">
-            <h2 style="color: var(--brand-green); text-align: center; border: none; padding-bottom: 2px; margin-bottom: 2px;">Welcome to FEDERaiDE</h2>
-            <p style="color: var(--text-muted); font-size: 0.78rem; text-align: center; margin-bottom: 12px;">Configure your primary agent to initialize the multi-agent harness.</p>
+            <h2 style="color: var(--brand-green); text-align: center; border: none; padding-bottom: 2px; margin-bottom: 2px;">${htmlText("mobile_welcome_to_federaide")}</h2>
+            <p style="color: var(--text-muted); font-size: 0.78rem; text-align: center; margin-bottom: 12px;">${htmlText("mobile_configure_your_primary_agent_to_initialize_the_multi")}</p>
             
             <div class="modal-body">
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Base URL Preset</label>
+                        <label>${htmlText("mobile_base_url_preset")}</label>
                         <select id="onboard-base-preset" class="form-control">
-                            <option value="https://generativelanguage.googleapis.com/v1beta/openai/">Google Gemini</option>
-                            <option value="https://openrouter.ai/api/v1">OpenRouter</option>
-                            <option value="https://api.openai.com/v1/">OpenAI</option>
-                            <option value="https://api.anthropic.com/v1/">Anthropic</option>
-                            <option value="https://chatgpt.com/backend-api/codex">ChatGPT (OAuth)</option>
-                            <option value="custom">Custom</option>
+                            <option value="https://generativelanguage.googleapis.com/v1beta/openai/">${htmlText("mobile_google_gemini")}</option>
+                            <option value="https://openrouter.ai/api/v1">${htmlText("mobile_openrouter")}</option>
+                            <option value="https://api.openai.com/v1/">${htmlText("mobile_openai")}</option>
+                            <option value="https://api.anthropic.com/v1/">${htmlText("mobile_anthropic")}</option>
+                            <option value="https://chatgpt.com/backend-api/codex">${htmlText("mobile_chatgpt_oauth")}</option>
+                            <option value="custom">${htmlText("mobile_custom")}</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Model Identifier</label>
+                        <label>${htmlText("mobile_model_identifier")}</label>
                         <input type="text" id="onboard-model" class="form-control" value="gemini-3.5-flash-lite">
                     </div>
                 </div>
 
                 <div class="form-group">
-                    <label>Base URL Endpoint</label>
+                    <label>${htmlText("mobile_base_url_endpoint")}</label>
                     <input type="text" id="onboard-base-url" class="form-control" value="https://generativelanguage.googleapis.com/v1beta/openai/">
                 </div>
 
                 <div class="form-group">
-                    <label id="onboard-api-key-label">API Key</label>
-                    <input type="password" id="onboard-api-key" class="form-control" placeholder="Enter API Key...">
-                    <button type="button" class="modal-btn btn-primary" id="btn-onboard-chatgpt-auth" style="display: none; height: 36px; width: 100%; font-size: 0.8rem; background: var(--brand-green); color: #000;">Authenticate with ChatGPT (OAuth)</button>
+                    <label id="onboard-api-key-label">${htmlText("api_key")}</label>
+                    <input type="password" id="onboard-api-key" class="form-control" placeholder="${htmlText("mobile_enter_api_key")}">
+                    <button type="button" class="modal-btn btn-primary" id="btn-onboard-chatgpt-auth" style="display: none; height: 36px; width: 100%; font-size: 0.8rem; background: var(--brand-green); color: #000;">${htmlText("mobile_authenticate_with_chatgpt_oauth")}</button>
                     <div id="onboard-chatgpt-status" style="font-size: 0.75rem; margin-top: 3px; font-weight: 600; text-align: center; min-height: 14px;"></div>
                 </div>
 
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Agent Name</label>
+                        <label>${htmlText("agent_name")}</label>
                         <input type="text" id="onboard-name" class="form-control" value="Rita">
                     </div>
                     <div class="form-group">
-                        <label>Color</label>
+                        <label>${htmlText("mobile_color")}</label>
                         <div class="color-picker-wrapper">
                             <input type="color" id="onboard-color-picker" class="color-swatch-input" value="#3ddbd9">
                             <input type="text" id="onboard-color" class="form-control" value="#3ddbd9">
@@ -1675,36 +1673,15 @@ const COMPLETE_CLIENT_HTML = `
                 </div>
 
                 <div class="form-group">
-                    <label>Agent Backstory</label>
-                    <textarea id="onboard-backstory" class="form-control" style="min-height: 60px;">You are Rita, a general purpose senior developer.</textarea>
+                    <label>${htmlText("agent_backstory")}</label>
+                    <textarea id="onboard-backstory" class="form-control" style="min-height: 60px;">${htmlText("mobile_you_are_rita_a_general_purpose_senior_developer")}</textarea>
                 </div>
 
                 <div id="onboard-status-msg" style="font-size: 0.78rem; text-align: center; margin-top: 4px; min-height: 18px; font-weight: 600;"></div>
             </div>
 
             <div class="modal-actions" style="border: none; padding-top: 4px;">
-                <button class="modal-btn btn-primary" id="btn-onboard-submit" style="background: var(--brand-green); color: #000; width: 100%; padding: 10px; font-size: 0.88rem;">🚀 Initialize Agent & Start</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- KEYRING UNLOCK MODAL -->
-    <div id="keyring-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 420px;">
-            <h2 style="color: var(--brand-orange);">Keyring Locked</h2>
-            <div class="modal-body">
-                <button class="modal-btn btn-primary" id="btn-keyring-bio" style="background: var(--brand-teal); color: #000; width: 100%; padding: 11px; margin-bottom: 12px; font-weight: 700; font-size: 0.88rem; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px;">
-                    <span style="font-size: 1.1rem;">👆</span> <span>Unlock with Fingerprint / Face ID</span>
-                </button>
-                <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 6px;">Or enter your Master Password manually:</p>
-                <input type="password" id="keyring-password-input" class="form-control" placeholder="Master Password">
-                <p style="color: var(--brand-red); font-size: 0.72rem; margin-top: 6px; line-height: 1.4;">Resetting or setting a new password will permanently delete any previously saved keys in this keyring.</p>
-                <p id="keyring-error-msg" style="color: var(--brand-yellow); font-size: 0.78rem; margin-top: 6px; min-height: 18px; text-align: center; cursor: pointer; text-decoration: underline;" onclick="document.getElementById('btn-keyring-bio')?.click()"></p>
-            </div>
-            <div class="modal-actions" style="gap: 6px; flex-wrap: wrap;">
-                <button class="modal-btn btn-primary" id="btn-keyring-unlock">Unlock</button>
-                <button class="modal-btn btn-secondary" id="btn-keyring-reset" style="color: var(--brand-yellow);">Set New / Reset</button>
-                <button class="modal-btn btn-secondary" onclick="document.getElementById('keyring-modal').style.display='none'">Cancel</button>
+                <button class="modal-btn btn-primary" id="btn-onboard-submit" style="background: var(--brand-green); color: #000; width: 100%; padding: 10px; font-size: 0.88rem;">${htmlText("mobile_initialize_agent_start")}</button>
             </div>
         </div>
     </div>
@@ -1712,22 +1689,22 @@ const COMPLETE_CLIENT_HTML = `
     <!-- TOOL CONFIRMATION MODAL -->
     <div id="tool-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 480px;">
-            <h2 id="modal-tool-title" style="color: var(--brand-yellow);">Tool Authorization Required</h2>
+            <h2 id="modal-tool-title" style="color: var(--brand-yellow);">${htmlText("mobile_tool_authorization_required")}</h2>
             <div class="modal-body">
-                <p id="modal-tool-desc" style="font-size: 0.85rem; color: var(--text-muted);">The agent has requested execution of the following action:</p>
+                <p id="modal-tool-desc" style="font-size: 0.85rem; color: var(--text-muted);">${htmlText("mobile_the_agent_has_requested_execution_of_the_following")}</p>
                 <pre id="modal-tool-args" style="background: var(--code-block-bg); padding: 10px; border-radius: 8px; margin: 10px 0; font-size: 0.8rem; overflow-x: auto;"></pre>
                 
                 <div id="clarify-options-container" style="display: none; flex-direction: column; gap: 6px; margin: 10px 0;"></div>
                 
                 <div id="clarify-input-box" style="display: none; margin-top: 10px;">
-                    <label style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted);">Or type a custom response:</label>
-                    <input type="text" id="clarify-user-input" class="form-control" placeholder="Type clarification response...">
+                    <label style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted);">${htmlText("mobile_or_type_a_custom_response")}</label>
+                    <input type="text" id="clarify-user-input" class="form-control" placeholder="${htmlText("mobile_type_clarification_response")}">
                 </div>
             </div>
             <div class="modal-actions" style="justify-content: flex-end; gap: 6px; flex-wrap: wrap;">
-                <button class="modal-btn btn-primary" id="btn-approve">Approve</button>
-                <button class="modal-btn btn-secondary" id="btn-reject" style="color: var(--brand-yellow);">Reject</button>
-                <button class="modal-btn btn-danger" id="btn-modal-abort">Abort (Stop)</button>
+                <button class="modal-btn btn-primary" id="btn-approve">${htmlText("mobile_approve")}</button>
+                <button class="modal-btn btn-secondary" id="btn-reject" style="color: var(--brand-yellow);">${htmlText("mobile_reject")}</button>
+                <button class="modal-btn btn-danger" id="btn-modal-abort">${htmlText("mobile_abort_stop")}</button>
             </div>
         </div>
     </div>
@@ -1735,142 +1712,142 @@ const COMPLETE_CLIENT_HTML = `
     <!-- AGENT CONFIGURATION MODAL [F4] -->
     <div id="agent-config-modal" class="modal-overlay">
         <div class="modal-dialog">
-            <h2>Agent Configuration</h2>
+            <h2>${htmlText("mobile_agent_configuration")}</h2>
             <div class="modal-body">
-                <div class="section-header">Primary Settings</div>
+                <div class="section-header">${htmlText("mobile_primary_settings")}</div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Agent Name</label>
+                        <label>${htmlText("agent_name")}</label>
                         <input type="text" id="cfg-agent-name" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Agent Color</label>
+                        <label>${htmlText("agent_color")}</label>
                         <div class="color-picker-wrapper">
                             <input type="color" id="cfg-agent-color-picker" class="color-swatch-input" value="#3ddbd9">
-                            <input type="text" id="cfg-agent-color" class="form-control" placeholder="#3ddbd9">
+                            <input type="text" id="cfg-agent-color" class="form-control" placeholder="${htmlText("mobile_3ddbd9")}">
                         </div>
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Model Identifier</label>
+                        <label>${htmlText("mobile_model_identifier")}</label>
                         <input type="text" id="cfg-agent-model" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Reasoning Effort</label>
+                        <label>${htmlText("mobile_reasoning_effort")}</label>
                         <select id="cfg-agent-reasoning" class="form-control">
-                            <option value="none">Default (None)</option>
-                            <option value="low">Low</option>
-                            <option value="medium">Medium</option>
-                            <option value="high">High</option>
+                            <option value="none">${htmlText("mobile_default_none")}</option>
+                            <option value="low">${htmlText("mobile_low")}</option>
+                            <option value="medium">${htmlText("mobile_medium")}</option>
+                            <option value="high">${htmlText("mobile_high")}</option>
                         </select>
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Temperature</label>
+                        <label>${htmlText("mobile_temperature")}</label>
                         <input type="number" id="cfg-agent-temp" class="form-control" step="0.1" min="0" max="2">
                     </div>
                     <div class="form-group">
-                        <label>Base URL Preset</label>
+                        <label>${htmlText("mobile_base_url_preset")}</label>
                         <select id="cfg-agent-base-preset" class="form-control">
-                            <option value="https://generativelanguage.googleapis.com/v1beta/openai/">Google Gemini</option>
-                            <option value="https://openrouter.ai/api/v1">OpenRouter</option>
-                            <option value="https://api.openai.com/v1/">OpenAI</option>
-                            <option value="https://api.anthropic.com/v1/">Anthropic</option>
-                            <option value="https://chatgpt.com/backend-api/codex">ChatGPT Subscription (OAuth)</option>
-                            <option value="custom">Custom</option>
+                            <option value="https://generativelanguage.googleapis.com/v1beta/openai/">${htmlText("mobile_google_gemini")}</option>
+                            <option value="https://openrouter.ai/api/v1">${htmlText("mobile_openrouter")}</option>
+                            <option value="https://api.openai.com/v1/">${htmlText("mobile_openai")}</option>
+                            <option value="https://api.anthropic.com/v1/">${htmlText("mobile_anthropic")}</option>
+                            <option value="https://chatgpt.com/backend-api/codex">${htmlText("mobile_chatgpt_subscription_oauth")}</option>
+                            <option value="custom">${htmlText("mobile_custom")}</option>
                         </select>
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Base URL Endpoint</label>
+                        <label>${htmlText("mobile_base_url_endpoint")}</label>
                         <input type="text" id="cfg-agent-base-url" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label id="cfg-agent-api-key-label">API Key</label>
+                        <label id="cfg-agent-api-key-label">${htmlText("api_key")}</label>
                         <input type="password" id="cfg-agent-api-key" class="form-control">
-                        <button type="button" class="modal-btn btn-primary" id="btn-chatgpt-auth" style="display: none; height: 36px; width: 100%; font-size: 0.75rem; padding: 4px 8px;">Authenticate (OAuth)</button>
+                        <button type="button" class="modal-btn btn-primary" id="btn-chatgpt-auth" style="display: none; height: 36px; width: 100%; font-size: 0.75rem; padding: 4px 8px;">${htmlText("mobile_authenticate_oauth")}</button>
                         <div id="chatgpt-auth-status" style="font-size: 0.75rem; margin-top: 2px; font-weight: 600; text-align: center; min-height: 14px;"></div>
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>TTS Voice</label>
+                        <label>${htmlText("mobile_tts_voice")}</label>
                         <select id="cfg-agent-voice" class="form-control">
-                            <option value="af_sarah">af_sarah (US Female)</option>
-                            <option value="af_bella">af_bella (US Female)</option>
-                            <option value="af_heart">af_heart (US Female)</option>
-                            <option value="am_adam">am_adam (US Male)</option>
-                            <option value="am_echo">am_echo (US Male)</option>
-                            <option value="bf_alice">bf_alice (UK Female)</option>
-                            <option value="bm_george">bm_george (UK Male)</option>
-                            <option value="jf_alpha">jf_alpha (JP Female)</option>
-                            <option value="zf_xiaobei">zf_xiaobei (ZH Female)</option>
+                            <option value="af_sarah">${htmlText("mobile_af_sarah_us_female")}</option>
+                            <option value="af_bella">${htmlText("mobile_af_bella_us_female")}</option>
+                            <option value="af_heart">${htmlText("mobile_af_heart_us_female")}</option>
+                            <option value="am_adam">${htmlText("mobile_am_adam_us_male")}</option>
+                            <option value="am_echo">${htmlText("mobile_am_echo_us_male")}</option>
+                            <option value="bf_alice">${htmlText("mobile_bf_alice_uk_female")}</option>
+                            <option value="bm_george">${htmlText("mobile_bm_george_uk_male")}</option>
+                            <option value="jf_alpha">${htmlText("mobile_jf_alpha_jp_female")}</option>
+                            <option value="zf_xiaobei">${htmlText("mobile_zf_xiaobei_zh_female")}</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Pronouns</label>
+                        <label>${htmlText("mobile_pronouns")}</label>
                         <select id="cfg-agent-pronouns" class="form-control">
-                            <option value="she/her">She/Her</option>
-                            <option value="he/him">He/Him</option>
-                            <option value="neither">Neither</option>
+                            <option value="she/her">${htmlText("mobile_she_her")}</option>
+                            <option value="he/him">${htmlText("mobile_he_him")}</option>
+                            <option value="neither">${htmlText("mobile_neither")}</option>
                         </select>
                     </div>
                 </div>
                 <div class="form-group">
-                    <label>Backstory</label>
+                    <label>${htmlText("mobile_backstory")}</label>
                     <textarea id="cfg-agent-backstory" class="form-control"></textarea>
                 </div>
                 <div class="form-row">
                     <div class="checkbox-group">
                         <input type="checkbox" id="cfg-agent-vision">
-                        <label for="cfg-agent-vision">Vision Capable</label>
+                        <label for="cfg-agent-vision">${htmlText("mobile_vision_capable")}</label>
                     </div>
                     <div class="checkbox-group">
                         <input type="checkbox" id="cfg-agent-disable-all">
-                        <label for="cfg-agent-disable-all">Disable All Tools</label>
+                        <label for="cfg-agent-disable-all">${htmlText("mobile_disable_all_tools")}</label>
                     </div>
                 </div>
 
                 <!-- Backup Failover -->
-                <div class="section-header">Backup Provider (Failover)</div>
+                <div class="section-header">${htmlText("mobile_backup_provider_failover")}</div>
                 <div class="checkbox-group">
                     <input type="checkbox" id="cfg-agent-use-backup">
-                    <label for="cfg-agent-use-backup">Enable Automatic Backup Failover</label>
+                    <label for="cfg-agent-use-backup">${htmlText("mobile_enable_automatic_backup_failover")}</label>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Copy Credentials From Agent</label>
+                        <label>${htmlText("mobile_copy_credentials_from_agent")}</label>
                         <select id="cfg-copy-from-agent" class="form-control">
-                            <option value="">Manual Entry</option>
+                            <option value="">${htmlText("mobile_manual_entry")}</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Backup API Key</label>
+                        <label>${htmlText("mobile_backup_api_key")}</label>
                         <input type="password" id="cfg-agent-backup-key" class="form-control">
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Backup Model</label>
+                        <label>${htmlText("mobile_backup_model")}</label>
                         <input type="text" id="cfg-agent-backup-model" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Backup Base URL</label>
+                        <label>${htmlText("mobile_backup_base_url")}</label>
                         <input type="text" id="cfg-agent-backup-base" class="form-control">
                     </div>
                 </div>
 
                 <!-- Tool Abilities Table -->
-                <div class="section-header">Agent Tool Permissions</div>
+                <div class="section-header">${htmlText("mobile_agent_tool_permissions")}</div>
                 <table class="abilities-table">
                     <thead>
                         <tr>
-                            <th>Tool Name</th>
-                            <th>Enable (Safe)</th>
-                            <th>Disable</th>
+                            <th>${htmlText("mobile_tool_name")}</th>
+                            <th>${htmlText("mobile_enable_safe")}</th>
+                            <th>${htmlText("mobile_disable")}</th>
                         </tr>
                     </thead>
                     <tbody id="abilities-table-body"></tbody>
@@ -1878,10 +1855,10 @@ const COMPLETE_CLIENT_HTML = `
             </div>
             <div id="cfg-agent-status-msg" style="font-size: 0.78rem; text-align: center; margin-top: 6px; min-height: 18px; font-weight: 600;"></div>
             <div class="modal-actions">
-                <button class="modal-btn btn-danger" id="btn-delete-agent">Delete</button>
-                <button class="modal-btn btn-secondary" id="btn-save-as-new">Save As New</button>
-                <button class="modal-btn btn-primary" id="btn-save-agent">Save Changes</button>
-                <button class="modal-btn btn-secondary" onclick="closeModals()">Cancel</button>
+                <button class="modal-btn btn-danger" id="btn-delete-agent">${htmlText("mobile_delete")}</button>
+                <button class="modal-btn btn-secondary" id="btn-save-as-new">${htmlText("mobile_save_as_new")}</button>
+                <button class="modal-btn btn-primary" id="btn-save-agent">${htmlText("mobile_save_changes")}</button>
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_cancel")}</button>
             </div>
         </div>
     </div>
@@ -1889,143 +1866,143 @@ const COMPLETE_CLIENT_HTML = `
     <!-- GLOBAL HARNESS SETTINGS MODAL [F3] -->
     <div id="global-settings-modal" class="modal-overlay">
         <div class="modal-dialog">
-            <h2>Global Harness Settings</h2>
+            <h2>${htmlText("global_harness_settings")}</h2>
             <div class="modal-body">
-                <div class="section-header">User Identity</div>
+                <div class="section-header">${htmlText("mobile_user_identity")}</div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>User Display Name</label>
+                        <label>${htmlText("mobile_user_display_name")}</label>
                         <input type="text" id="cfg-user-name" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>User Label Color</label>
+                        <label>${htmlText("mobile_user_label_color")}</label>
                         <div class="color-picker-wrapper">
                             <input type="color" id="cfg-user-color-picker" class="color-swatch-input" value="#dda0dd">
-                            <input type="text" id="cfg-user-color" class="form-control" placeholder="#dda0dd">
+                            <input type="text" id="cfg-user-color" class="form-control" placeholder="${htmlText("mobile_dda0dd")}">
                         </div>
                     </div>
                 </div>
 
-                <div class="section-header">Search & Scraping Parameters</div>
+                <div class="section-header">${htmlText("mobile_search_scraping_parameters")}</div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Search Pacing Delay (Sec)</label>
+                        <label>${htmlText("mobile_search_pacing_delay_sec")}</label>
                         <input type="number" id="cfg-search-delay" class="form-control" step="0.5">
                     </div>
                     <div class="form-group">
-                        <label>Max Search Results</label>
+                        <label>${htmlText("mobile_max_search_results")}</label>
                         <input type="number" id="cfg-max-search-results" class="form-control">
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Scraper Max Bytes</label>
+                        <label>${htmlText("mobile_scraper_max_bytes")}</label>
                         <input type="number" id="cfg-scraper-max-bytes" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Scraper Timeout (Sec)</label>
+                        <label>${htmlText("mobile_scraper_timeout_sec")}</label>
                         <input type="number" id="cfg-scraper-timeout" class="form-control">
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Scraper Max Token Limit</label>
+                        <label>${htmlText("mobile_scraper_max_token_limit")}</label>
                         <input type="number" id="cfg-scraper-max-tokens" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Quota Block Wait (Sec)</label>
+                        <label>${htmlText("mobile_quota_block_wait_sec")}</label>
                         <input type="number" id="cfg-quota-retry-delay" class="form-control">
                     </div>
                 </div>
 
-                <div class="section-header">API Connection & Recovery</div>
+                <div class="section-header">${htmlText("mobile_api_connection_recovery")}</div>
                 <div class="checkbox-group">
                     <input type="checkbox" id="cfg-autoupdate-on-launch">
-                    <label for="cfg-autoupdate-on-launch">Check for updates automatically on launch</label>
+                    <label for="cfg-autoupdate-on-launch">${htmlText("mobile_check_for_updates_automatically_on_launch")}</label>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Max Connection Retries</label>
+                        <label>${htmlText("mobile_max_connection_retries")}</label>
                         <input type="number" id="cfg-max-api-retries" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Retry Delay (Sec)</label>
+                        <label>${htmlText("mobile_retry_delay_sec")}</label>
                         <input type="number" id="cfg-api-retry-delay" class="form-control">
                     </div>
                 </div>
 
-                <div class="section-header">Deep Research Swarm</div>
+                <div class="section-header">${htmlText("mobile_deep_research_swarm")}</div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Max Parallel Sub-agents</label>
+                        <label>${htmlText("mobile_max_parallel_sub_agents")}</label>
                         <input type="number" id="cfg-max-research-agents" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Context Token Limit</label>
+                        <label>${htmlText("mobile_context_token_limit")}</label>
                         <input type="number" id="cfg-research-context-tokens" class="form-control">
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Report Min Token Length</label>
+                        <label>${htmlText("mobile_report_min_token_length")}</label>
                         <input type="number" id="cfg-research-min-length" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Max Shrink Attempts</label>
+                        <label>${htmlText("mobile_max_shrink_attempts")}</label>
                         <input type="number" id="cfg-max-shrink-attempts" class="form-control">
                     </div>
                 </div>
 
-                <div class="section-header">PDF Report Styling</div>
+                <div class="section-header">${htmlText("mobile_pdf_report_styling")}</div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Rendering DPI</label>
+                        <label>${htmlText("mobile_rendering_dpi")}</label>
                         <input type="number" id="cfg-pdf-dpi" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Footer Text</label>
+                        <label>${htmlText("mobile_footer_text")}</label>
                         <input type="text" id="cfg-pdf-footer-text" class="form-control">
                     </div>
                 </div>
 
-                <div class="section-header">Deep Research Image Companion</div>
+                <div class="section-header">${htmlText("mobile_deep_research_image_companion")}</div>
                 <div class="checkbox-group">
                     <input type="checkbox" id="cfg-research-image-enabled">
-                    <label for="cfg-research-image-enabled">Enable Deep Research Image Companion</label>
+                    <label for="cfg-research-image-enabled">${htmlText("mobile_enable_deep_research_image_companion")}</label>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Max Images</label>
+                        <label>${htmlText("mobile_max_images")}</label>
                         <input type="number" id="cfg-research-images-max" class="form-control">
                     </div>
                     <div class="form-group">
-                        <label>Image Retries</label>
+                        <label>${htmlText("mobile_image_retries")}</label>
                         <input type="number" id="cfg-research-image-retries" class="form-control">
                     </div>
                 </div>
                 <div class="checkbox-group">
                     <input type="checkbox" id="cfg-research-images-links">
-                    <label for="cfg-research-images-links">Embed Images Directly</label>
+                    <label for="cfg-research-images-links">${htmlText("mobile_embed_images_directly")}</label>
                 </div>
 
-                <div class="section-header">Intercom & Memory</div>
+                <div class="section-header">${htmlText("mobile_intercom_memory")}</div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Tool Visibility</label>
+                        <label>${htmlText("mobile_tool_visibility")}</label>
                         <select id="cfg-tool-vis" class="form-control">
-                            <option value="private">Private (Hidden behind stubs)</option>
-                            <option value="public">Public (Broadcast immediately)</option>
+                            <option value="private">${htmlText("mobile_private_hidden_behind_stubs")}</option>
+                            <option value="public">${htmlText("mobile_public_broadcast_immediately")}</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label>Verbatim Messages to Keep</label>
+                        <label>${htmlText("mobile_verbatim_messages_to_keep")}</label>
                         <input type="number" id="cfg-keep-verbatim-count" class="form-control" min="1">
                     </div>
                 </div>
             </div>
             <div class="modal-actions">
-                <button class="modal-btn btn-primary" id="btn-save-global">Save All</button>
-                <button class="modal-btn btn-secondary" onclick="closeModals()">Cancel</button>
+                <button class="modal-btn btn-primary" id="btn-save-global">${htmlText("mobile_save_all")}</button>
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_cancel")}</button>
             </div>
         </div>
     </div>
@@ -2033,45 +2010,45 @@ const COMPLETE_CLIENT_HTML = `
     <!-- SCHEDULES MODAL [/schedule] -->
     <div id="schedule-modal" class="modal-overlay">
         <div class="modal-dialog">
-            <h2>Automated Task Schedules</h2>
+            <h2>${htmlText("mobile_automated_task_schedules")}</h2>
             <div class="modal-body">
-                <div class="section-header">Create New Schedule</div>
+                <div class="section-header">${htmlText("mobile_create_new_schedule")}</div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Agent</label>
+                        <label>${htmlText("agent_046")}</label>
                         <select id="sched-agent-select" class="form-control"></select>
                     </div>
                     <div class="form-group">
-                        <label>Time (24h HH:MM)</label>
+                        <label>${htmlText("mobile_time_24h_hh_mm")}</label>
                         <input type="text" id="sched-time-input" class="form-control" placeholder="14:30">
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Date (Optional YYYY-MM-DD)</label>
+                        <label>${htmlText("mobile_date_optional_yyyy_mm_dd")}</label>
                         <input type="text" id="sched-date-input" class="form-control" placeholder="2026-08-15">
                     </div>
                     <div class="form-group">
-                        <label>Repeat Cycle</label>
+                        <label>${htmlText("mobile_repeat_cycle")}</label>
                         <select id="sched-repeat-select" class="form-control">
-                            <option value="daily">Daily</option>
-                            <option value="weekly">Weekly</option>
-                            <option value="monthly">Monthly</option>
-                            <option value="annually">Annually</option>
+                            <option value="daily">${htmlText("mobile_daily")}</option>
+                            <option value="weekly">${htmlText("mobile_weekly")}</option>
+                            <option value="monthly">${htmlText("mobile_monthly")}</option>
+                            <option value="annually">${htmlText("mobile_annually")}</option>
                         </select>
                     </div>
                 </div>
                 <div class="form-group">
-                    <label>Task Prompt</label>
-                    <textarea id="sched-prompt-input" class="form-control" placeholder="e.g. Research the morning tech news and compile a report..."></textarea>
+                    <label>${htmlText("mobile_task_prompt")}</label>
+                    <textarea id="sched-prompt-input" class="form-control" placeholder="${htmlText("mobile_e_g_research_the_morning_tech_news_and")}"></textarea>
                 </div>
-                <button class="modal-btn btn-primary" id="btn-create-schedule" style="width: 100%; margin-top: 4px;">+ Add Task Routine</button>
+                <button class="modal-btn btn-primary" id="btn-create-schedule" style="width: 100%; margin-top: 4px;">${htmlText("mobile_add_task_routine")}</button>
 
-                <div class="section-header" style="margin-top: 1.2rem;">Active Scheduled Routines</div>
+                <div class="section-header" style="margin-top: 1.2rem;">${htmlText("mobile_active_scheduled_routines")}</div>
                 <div id="sched-list" style="display: flex; flex-direction: column; gap: 6px; min-height: 40px;"></div>
             </div>
             <div class="modal-actions">
-                <button class="modal-btn btn-secondary" onclick="closeModals()">Close</button>
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
             </div>
         </div>
     </div>
@@ -2080,74 +2057,76 @@ const COMPLETE_CLIENT_HTML = `
     <div id="teams-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 680px; max-height: 90vh;">
             <div style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.6rem; margin-bottom: 0.75rem;">
-                <h2 style="margin: 0; border: none; padding: 0;">Team Workspaces & Remote Git</h2>
+                <h2 style="margin: 0; border: none; padding: 0;">${htmlText("mobile_team_workspaces_remote_git")}</h2>
                 <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px;">
-                    <span style="font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">Active Team:</span>
-                    <span id="active-team-header-pill" class="badge-pill" style="border: 1px solid var(--brand-teal); color: var(--brand-teal); font-size: 0.72rem; text-transform: uppercase;">Default</span>
+                    <span style="font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">${htmlText("mobile_active_team")}</span>
+                    <span id="active-team-header-pill" class="badge-pill" style="border: 1px solid var(--brand-teal); color: var(--brand-teal); font-size: 0.72rem; text-transform: uppercase;">${htmlText("mobile_default")}</span>
                 </div>
             </div>
 
             <div class="modal-body">
-                <div class="section-header" id="team-form-title">Create or Edit Team Workspace</div>
+                <div class="section-header" id="team-form-title">${htmlText("mobile_create_or_edit_team_workspace")}</div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Team Name</label>
-                        <input type="text" id="team-name-input" class="form-control" placeholder="e.g. Scraper Team">
+                        <label>${htmlText("mobile_team_name")}</label>
+                        <input type="text" id="team-name-input" class="form-control" placeholder="${htmlText("mobile_e_g_scraper_team")}">
                     </div>
                     <div class="form-group">
-                        <label>Folder Name or Path</label>
-                        <input type="text" id="team-folder-input" class="form-control" placeholder="e.g. .teamScraper">
+                        <label>${htmlText("mobile_folder_name_or_path")}</label>
+                        <input type="text" id="team-folder-input" class="form-control" placeholder="${htmlText("mobile_e_g_teamscraper")}">
                     </div>
                 </div>
 
-                <div class="section-header">Git Remote Configuration (PAT stored in OS Keyring)</div>
+                <div hidden>
+                <div class="section-header">${htmlText("mobile_git_remote_configuration_pat_stored_in_os_keyring")}</div>
                 <div class="form-group">
-                    <label>Remote URL</label>
-                    <input type="text" id="team-remote-url-input" class="form-control" placeholder="https://github.com/org/repo.git">
+                    <label>${htmlText("mobile_remote_url")}</label>
+                    <input type="text" id="team-remote-url-input" class="form-control" placeholder="${htmlText("mobile_https_github_com_org_repo_git")}">
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label>Git Username</label>
-                        <input type="text" id="team-git-user-input" class="form-control" placeholder="Username">
+                        <label>${htmlText("mobile_git_username")}</label>
+                        <input type="text" id="team-git-user-input" class="form-control" placeholder="${htmlText("mobile_username")}">
                     </div>
                     <div class="form-group">
-                        <label>Personal Access Token (PAT)</label>
-                        <input type="password" id="team-git-pat-input" class="form-control" placeholder="Personal Access Token">
+                        <label>${htmlText("mobile_personal_access_token_pat")}</label>
+                        <input type="password" id="team-git-pat-input" class="form-control" placeholder="${htmlText("personal_access_token")}">
                     </div>
                 </div>
 
+                </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; width: 100%; margin: 10px 0 6px 0;">
                     <button class="modal-btn btn-secondary" id="btn-save-team" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>💾</span> <span id="btn-save-team-label">Save Team</span>
+                        <span>💾</span> <span id="btn-save-team-label">${htmlText("mobile_save_team")}</span>
                     </button>
-                    <button class="modal-btn btn-secondary" id="btn-restore-team" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>📥</span> <span>Restore (Clone)</span>
+                    <button class="modal-btn btn-secondary" id="btn-restore-team" style="display: none; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
+                        <span>📥</span> <span>${htmlText("mobile_restore_clone")}</span>
                     </button>
                     <button class="modal-btn btn-secondary" id="btn-clear-team-form" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>🧹</span> <span>Clear Form</span>
+                        <span>🧹</span> <span>${htmlText("mobile_clear_form")}</span>
                     </button>
                 </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; width: 100%; margin-bottom: 14px;">
+                <div style="display: none;">
                     <button class="modal-btn btn-secondary" id="btn-team-pull" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>⬇</span> <span>Pull</span>
+                        <span>⬇</span> <span>${htmlText("mobile_pull")}</span>
                     </button>
                     <button class="modal-btn btn-secondary" id="btn-team-push" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>⬆</span> <span>Push</span>
+                        <span>⬆</span> <span>${htmlText("mobile_push")}</span>
                     </button>
                     <button class="modal-btn btn-secondary" id="btn-team-sync" style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; font-weight: 600;">
-                        <span>🔄</span> <span>Sync Now</span>
+                        <span>🔄</span> <span>${htmlText("mobile_sync_now")}</span>
                     </button>
                 </div>
 
-                <div class="section-header">Registered Teams</div>
+                <div class="section-header">${htmlText("mobile_registered_teams")}</div>
                 <div id="teams-list-container" style="display: flex; flex-direction: column; gap: 8px; min-height: 80px;"></div>
 
                 <div id="team-git-status-msg" style="font-size: 0.78rem; font-family: var(--font-mono); color: var(--text-muted); min-height: 16px; margin-top: 10px; word-break: break-all; white-space: pre-wrap;"></div>
             </div>
             
             <div class="modal-actions" style="display: flex; justify-content: flex-end; align-items: center;">
-                <button class="modal-btn btn-secondary" onclick="closeModals()">Close</button>
+                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
             </div>
         </div>
     </div>
@@ -2155,22 +2134,22 @@ const COMPLETE_CLIENT_HTML = `
     <!-- GIT CONFLICT MODAL -->
     <div id="git-conflict-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 480px; border: 1.5px solid var(--brand-red);">
-            <h2 style="color: var(--brand-red);">Git Conflict Detected</h2>
+            <h2 style="color: var(--brand-red);">${htmlText("mobile_git_conflict_detected")}</h2>
             <div class="modal-body">
                 <p style="font-size: 0.85rem; color: var(--text-main); margin-bottom: 8px;">
-                    The local and remote repository histories have diverged. Choose how to reconcile:
+                    ${htmlText("mobile_the_local_and_remote_repository_histories_have_diverged")}
                 </p>
                 <ul style="font-size: 0.78rem; color: var(--text-dim); margin-left: 1.2rem; line-height: 1.5;">
-                    <li><b>Attempt Merge:</b> Git merges changes automatically.</li>
-                    <li><b>Keep Local:</b> Overwrites remote with local state (Force Push).</li>
-                    <li><b>Keep Remote:</b> Overwrites local files with remote state.</li>
+                    <li><b>${htmlText("mobile_attempt_merge")}</b> ${htmlText("mobile_git_merges_changes_automatically")}</li>
+                    <li><b>${htmlText("mobile_keep_local")}</b> ${htmlText("mobile_overwrites_remote_with_local_state_force_push")}</li>
+                    <li><b>${htmlText("mobile_keep_remote")}</b> ${htmlText("mobile_overwrites_local_files_with_remote_state")}</li>
                 </ul>
             </div>
             <div class="modal-actions" style="flex-wrap: wrap;">
-                <button class="modal-btn btn-primary" id="btn-conflict-merge">Attempt Merge</button>
-                <button class="modal-btn btn-secondary" id="btn-conflict-local" style="color:var(--brand-green);">Keep Local</button>
-                <button class="modal-btn btn-secondary" id="btn-conflict-remote" style="color:var(--brand-yellow);">Keep Remote</button>
-                <button class="modal-btn btn-danger" onclick="document.getElementById('git-conflict-modal').style.display='none'">Cancel</button>
+                <button class="modal-btn btn-primary" id="btn-conflict-merge">${htmlText("mobile_attempt_merge_2")}</button>
+                <button class="modal-btn btn-secondary" id="btn-conflict-local" style="color:var(--brand-green);">${htmlText("mobile_keep_local_2")}</button>
+                <button class="modal-btn btn-secondary" id="btn-conflict-remote" style="color:var(--brand-yellow);">${htmlText("mobile_keep_remote_2")}</button>
+                <button class="modal-btn btn-danger" onclick="document.getElementById('git-conflict-modal').style.display='none'">${htmlText("mobile_cancel")}</button>
             </div>
         </div>
     </div>
@@ -2178,14 +2157,14 @@ const COMPLETE_CLIENT_HTML = `
     <!-- TEAM DELETE MODAL -->
     <div id="team-delete-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 440px; border: 1.5px solid var(--brand-red);">
-            <h2 style="color: var(--brand-red);">Delete Team Workspace</h2>
+            <h2 style="color: var(--brand-red);">${htmlText("mobile_delete_team_workspace")}</h2>
             <div class="modal-body">
                 <p style="font-size: 0.85rem; color: var(--text-main);" id="team-del-prompt-text"></p>
             </div>
             <div class="modal-actions">
-                <button class="modal-btn btn-secondary" id="btn-del-unregister" style="color:var(--brand-yellow);">Unregister Only</button>
-                <button class="modal-btn btn-danger" id="btn-del-purge">Delete from Disk</button>
-                <button class="modal-btn btn-secondary" onclick="document.getElementById('team-delete-modal').style.display='none'">Cancel</button>
+                <button class="modal-btn btn-secondary" id="btn-del-unregister" style="color:var(--brand-yellow);">${htmlText("mobile_unregister_only")}</button>
+                <button class="modal-btn btn-danger" id="btn-del-purge" style="display:none;">${htmlText("mobile_delete_from_disk")}</button>
+                <button class="modal-btn btn-secondary" onclick="document.getElementById('team-delete-modal').style.display='none'">${htmlText("mobile_cancel")}</button>
             </div>
         </div>
     </div>
@@ -2193,20 +2172,20 @@ const COMPLETE_CLIENT_HTML = `
     <!-- MCP CONFIG MODAL [/mcp] -->
     <div id="mcp-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 680px; max-height: 90vh;">
-            <h2>Model Context Protocol (MCP) Configuration</h2>
+            <h2>${htmlText("mobile_model_context_protocol_mcp_configuration")}</h2>
             <div class="modal-body">
                 <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">
-                    Define your Model Context Protocol (MCP) servers in JSON format below:
+                    ${htmlText("mobile_define_your_model_context_protocol_mcp_servers_in")}
                 </p>
-                <textarea id="mcp-json-editor" class="form-control" style="font-family: var(--font-mono); font-size: 0.82rem; min-height: 220px; tab-size: 2;" placeholder='{\\n  "mcpServers": {\\n  }\\n}'></textarea>
+                <textarea id="mcp-json-editor" class="form-control" style="font-family: var(--font-mono); font-size: 0.82rem; min-height: 220px; tab-size: 2;" placeholder='${htmlText("mobile_n_mcpservers_n_n")}'></textarea>
                 <div id="mcp-status-msg" style="font-size: 0.78rem; min-height: 16px; margin: 6px 0;"></div>
                 <div id="mcp-console-log" style="display: none; background: var(--code-block-bg); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 10px; max-height: 160px; overflow-y: auto; font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted); line-height: 1.45; white-space: pre-wrap; margin-top: 8px;"></div>
             </div>
             <div class="modal-actions" style="justify-content: space-between;">
-                <button class="modal-btn btn-primary" id="btn-mcp-query">Query / Refresh Tools</button>
+                <button class="modal-btn btn-primary" id="btn-mcp-query">${htmlText("mobile_query_refresh_tools")}</button>
                 <div style="display: flex; gap: 8px;">
-                    <button class="modal-btn btn-primary" id="btn-mcp-save" style="background: var(--brand-green);">Save Config</button>
-                    <button class="modal-btn btn-secondary" onclick="closeModals()">Close</button>
+                    <button class="modal-btn btn-primary" id="btn-mcp-save" style="background: var(--brand-green);">${htmlText("mobile_save_config")}</button>
+                    <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
                 </div>
             </div>
         </div>
@@ -2215,39 +2194,44 @@ const COMPLETE_CLIENT_HTML = `
     <!-- FIND & REPLACE MODAL [Ctrl+F Parity] -->
     <div id="find-replace-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 460px;">
-            <h2 style="color: var(--brand-primary);">Find & Replace</h2>
+            <h2 style="color: var(--brand-primary);">${htmlText("mobile_find_replace")}</h2>
             <div class="modal-body">
                 <div class="form-group">
-                    <label>Find:</label>
-                    <input type="text" id="fr-find-input" class="form-control" placeholder="Search text...">
+                    <label>${htmlText("mobile_find")}</label>
+                    <input type="text" id="fr-find-input" class="form-control" placeholder="${htmlText("mobile_search_text")}">
                 </div>
                 <div class="form-group">
-                    <label>Replace:</label>
-                    <input type="text" id="fr-replace-input" class="form-control" placeholder="Replace with...">
+                    <label>${htmlText("mobile_replace")}</label>
+                    <input type="text" id="fr-replace-input" class="form-control" placeholder="${htmlText("mobile_replace_with")}">
                 </div>
                 <div class="checkbox-group">
                     <input type="checkbox" id="fr-case-cb">
-                    <label for="fr-case-cb">Match Case</label>
+                    <label for="fr-case-cb">${htmlText("mobile_match_case")}</label>
                 </div>
                 <div id="fr-status-msg" style="font-size: 0.78rem; color: var(--brand-yellow); min-height: 16px; margin-top: 4px;"></div>
             </div>
             <div class="modal-actions" style="flex-wrap: wrap; justify-content: space-between;">
                 <div style="display: flex; gap: 6px;">
-                    <button class="modal-btn btn-secondary" id="fr-btn-prev">Prev</button>
-                    <button class="modal-btn btn-primary" id="fr-btn-next">Next</button>
+                    <button class="modal-btn btn-secondary" id="fr-btn-prev">${htmlText("mobile_prev")}</button>
+                    <button class="modal-btn btn-primary" id="fr-btn-next">${htmlText("mobile_next")}</button>
                 </div>
                 <div style="display: flex; gap: 6px;">
-                    <button class="modal-btn btn-secondary" id="fr-btn-replace" style="color: var(--brand-yellow);">Replace</button>
-                    <button class="modal-btn btn-danger" id="fr-btn-all">All</button>
-                    <button class="modal-btn btn-secondary" onclick="closeModals()">Close</button>
+                    <button class="modal-btn btn-secondary" id="fr-btn-replace" style="color: var(--brand-yellow);">${htmlText("mobile_replace_2")}</button>
+                    <button class="modal-btn btn-danger" id="fr-btn-all">${htmlText("mobile_all")}</button>
+                    <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
                 </div>
             </div>
         </div>
     </div>
 
     <script>
+        function formatMobileText(template, values) {
+            return template.replace(/[{]([a-zA-Z0-9_]+)[}]/g, function (placeholder, key) {
+                return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : placeholder;
+            });
+        }
     // --- REACT NATIVE IPC RELAY LAYER ---
-    let pythonListeners = [];
+    let bridgeListeners = [];
 
     // --- ZERO-DEPENDENCY SYNTH SOUND EFFECTS & HAPTICS ---
     let audioCtx = null;
@@ -2342,8 +2326,8 @@ const COMPLETE_CLIENT_HTML = `
         window.electronAPI = {
             getPathForFile: (file) => file.name || '',
             openDirectoryDialog: () => {
-                const path = prompt("Enter target workspace directory path:");
-                if (path) window.electronAPI.sendToPython({ action: "set_directory", path: path.trim() });
+                const path = prompt(${scriptText("mobile_enter_target_workspace_directory_path")});
+                if (path) window.electronAPI.sendToBridge({ action: "set_directory", path: path.trim() });
             },
             openExternal: (url) => {
                 if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
@@ -2356,42 +2340,42 @@ const COMPLETE_CLIENT_HTML = `
                 return renderMarkdownText(text);
             },
             escapeHtml: (text) => text ? text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : '',
-            onPythonMessage: (callback) => {
-                pythonListeners.push(callback);
+            onBridgeMessage: (callback) => {
+                bridgeListeners.push(callback);
                 return () => {
-                    pythonListeners = pythonListeners.filter(cb => cb !== callback);
+                    bridgeListeners = bridgeListeners.filter(cb => cb !== callback);
                 };
             },
-            sendToPython: (payload) => {
+            sendToBridge: (payload) => {
                 if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
                     window.ReactNativeWebView.postMessage(JSON.stringify(payload));
                 }
             }
         };
 
-        window.__receiveFromPython = function(rawMsg) {
+        window.__receiveFromBridge = function(rawMsg) {
             try {
                 const msg = typeof rawMsg === 'string' ? JSON.parse(rawMsg) : rawMsg;
-                if (pythonListeners.length === 0) {
+                if (bridgeListeners.length === 0) {
                     window.__pendingQueue = window.__pendingQueue || [];
                     window.__pendingQueue.push(msg);
                 } else {
-                    pythonListeners.forEach(cb => cb(msg));
+                    bridgeListeners.forEach(cb => cb(msg));
                 }
             } catch (err) {
                 console.error("[IPC Relay Parse Error]", err);
             }
         };
 
-        window.addEventListener('message', (e) => window.__receiveFromPython(e.data));
-        document.addEventListener('message', (e) => window.__receiveFromPython(e.data));
+        window.addEventListener('message', (e) => window.__receiveFromBridge(e.data));
+        document.addEventListener('message', (e) => window.__receiveFromBridge(e.data));
 
         const RANDOM_PLACEHOLDERS = [
-            'Ask "what tools do you have"',
-            'Ask "what memories do you have"',
-            'Ask "what skills do you have"',
-            'Ask "what can you do?"',
-            'Ask "who are you"'
+            ${scriptText("mobile_ask_what_tools_do_you_have")},
+            ${scriptText("mobile_ask_what_memories_do_you_have")},
+            ${scriptText("mobile_ask_what_skills_do_you_have")},
+            ${scriptText("mobile_ask_what_can_you_do")},
+            ${scriptText("mobile_ask_who_are_you")}
         ];
 
         function setRandomPlaceholder() {
@@ -2405,14 +2389,14 @@ const COMPLETE_CLIENT_HTML = `
         document.addEventListener('DOMContentLoaded', () => {
             setRandomPlaceholder();
             setTimeout(() => {
-                window.electronAPI.sendToPython({ action: "get_status" });
-                window.electronAPI.sendToPython({ action: "get_global_settings" });
-                window.electronAPI.sendToPython({ action: "get_agent_data" });
-                window.electronAPI.sendToPython({ action: "get_sessions" });
-                window.electronAPI.sendToPython({ action: "get_teams" });
+                window.electronAPI.sendToBridge({ action: "get_status" });
+                window.electronAPI.sendToBridge({ action: "get_global_settings" });
+                window.electronAPI.sendToBridge({ action: "get_agent_data" });
+                window.electronAPI.sendToBridge({ action: "get_sessions" });
+                window.electronAPI.sendToBridge({ action: "get_teams" });
                 if (window.__pendingQueue && window.__pendingQueue.length > 0) {
                     window.__pendingQueue.forEach(m => {
-                        pythonListeners.forEach(cb => cb(m));
+                        bridgeListeners.forEach(cb => cb(m));
                     });
                     window.__pendingQueue = [];
                 }
@@ -2485,7 +2469,7 @@ const COMPLETE_CLIENT_HTML = `
                     '<span>' + displayLang + '</span>' +
                     '<button class="code-copy-btn" onclick="copyCodeBlock(this)">' +
                     '<svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>' +
-                    '<span>Copy</span>' +
+                    '<span>${htmlText("mobile_copy")}</span>' +
                     '</button>' +
                     '</div>' +
                     '<pre><code class="hljs' + langClass + '">' + highlighted + '</code></pre>' +
@@ -2521,10 +2505,10 @@ const COMPLETE_CLIENT_HTML = `
             }
 
             const span = btn.querySelector('span');
-            if (span) span.innerText = 'Copied!';
+            if (span) span.innerText = ${scriptText("mobile_copied")};
             btn.classList.add('copied');
             setTimeout(() => {
-                if (span) span.innerText = 'Copy';
+                if (span) span.innerText = ${scriptText("mobile_copy")};
                 btn.classList.remove('copied');
             }, 2000);
         };
@@ -2582,6 +2566,9 @@ const COMPLETE_CLIENT_HTML = `
                 html = str.replace(/\\n/g, '<br>');
             }
 
+            if (!window.DOMPurify) return window.electronAPI.escapeHtml(text).replace(/\\n/g, '<br>');
+            html = window.DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form'], FORBID_ATTR: ['style'] });
+
             // 4. Unwrap paragraph wrappers around block math placeholders
             html = html.replace(/<p>\\s*(KATEXBLOCK[0-9]+KATEX)\\s*<\\/p>/g, '$1');
 
@@ -2602,7 +2589,8 @@ const COMPLETE_CLIENT_HTML = `
                 } catch (e) {
                     console.error("KaTeX compilation error:", e);
                 }
-                return isBlock ? '$$' + item.math + '$$' : '$' + item.math + '$';
+                const escaped = window.electronAPI.escapeHtml(item.math);
+                return isBlock ? '$$' + escaped + '$$' : '$' + escaped + '$';
             });
 
             return html;
@@ -2658,7 +2646,6 @@ const COMPLETE_CLIENT_HTML = `
         let reactorColor = "#3ddbd9";
         const workingAgentsMap = new Map();
         let sessionToken = null;
-        let currentCallId = null;
         let currentSuggestions = [];
         let selectedSuggestionIdx = -1;
         let currentPrefix = "";
@@ -2669,8 +2656,7 @@ const COMPLETE_CLIENT_HTML = `
         let defaultAgentName = null;
         let cachedSessions = [];
         let showAllSessions = false;
-        let activeAIMessageBlock = null;
-        let activeAIMessageBody = null;
+        const activeAgentMessages = new Map();
         let editingTeamPath = null;
         let pendingConflictPath = null;
         let pendingDeleteTeam = null;
@@ -2776,16 +2762,13 @@ const COMPLETE_CLIENT_HTML = `
             const primaryColor = activeList[0][1] || "var(--brand-teal)";
             startReactorAnimation(primaryColor);
 
-            if (activeList.length === 1) {
-                const [name, c] = activeList[0];
-                workingText.innerHTML = '<span style="color:' + c + '; font-weight:600;">' + window.electronAPI.escapeHtml(name) + '</span> is working...';
-            } else {
-                workingText.innerHTML = '<span style="color:var(--brand-primary); font-weight:600;">' + activeList.length + ' agents</span> are collaborating...';
-            }
+            workingText.textContent = activeList.length === 1
+                ? formatMobileText(${scriptText("mobile_lite_agent_is_working")}, { agent: activeList[0][0] })
+                : formatMobileText(${scriptText("mobile_lite_agents_are_working")}, { count: activeList.length });
         }
 
-        function sendToPython(payload) {
-            window.electronAPI.sendToPython(payload);
+        function sendToBridge(payload) {
+            window.electronAPI.sendToBridge(payload);
         }
 
         function stripRichTags(text) {
@@ -2794,7 +2777,7 @@ const COMPLETE_CLIENT_HTML = `
         }
 
         function closeModals() {
-            document.querySelectorAll('.modal-overlay').forEach(m => m.style.display = 'none');
+            document.querySelectorAll('.modal-overlay:not(#tool-modal)').forEach(m => m.style.display = 'none');
             headerAgentDropdown.classList.remove('open');
             if (typeof resetScheduleForm === 'function') resetScheduleForm();
             chatInput.focus();
@@ -2804,10 +2787,6 @@ const COMPLETE_CLIENT_HTML = `
         function showOnboardingModal() {
             const modal = document.getElementById('onboarding-modal');
             if (!modal) return;
-
-            // Ensure keyring modal is dismissed before opening onboarding
-            const keyringModal = document.getElementById('keyring-modal');
-            if (keyringModal) keyringModal.style.display = 'none';
 
             syncColorPicker('onboard-color-picker', 'onboard-color', '#3ddbd9');
 
@@ -2859,9 +2838,9 @@ const COMPLETE_CLIENT_HTML = `
             if (authBtn && !authBtn._hasListener) {
                 authBtn.onclick = () => {
                     authBtn.disabled = true;
-                    authBtn.innerText = '⏳ Waiting for browser sign-in...';
-                    if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-teal);">Please complete sign-in in your browser...</span>';
-                    sendToPython({ action: "start_chatgpt_oauth" });
+                    authBtn.innerText = ${scriptText("mobile_waiting_for_browser_sign_in")};
+                    if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-teal);">${htmlText("mobile_please_complete_sign_in_in_your_browser")}</span>';
+                    sendToBridge({ action: "start_chatgpt_oauth" });
                 };
                 authBtn._hasListener = true;
             }
@@ -2886,17 +2865,17 @@ const COMPLETE_CLIENT_HTML = `
                     }
 
                     if (!apiKey) {
-                        if (statusMsg) statusMsg.innerHTML = '<span style="color: var(--brand-red);">API Key cannot be empty.</span>';
+                        if (statusMsg) statusMsg.innerHTML = '<span style="color: var(--brand-red);">${htmlText("mobile_api_key_cannot_be_empty")}</span>';
                         return;
                     }
                     if (!name) {
-                        if (statusMsg) statusMsg.innerHTML = '<span style="color: var(--brand-red);">Agent name cannot be empty.</span>';
+                        if (statusMsg) statusMsg.innerHTML = '<span style="color: var(--brand-red);">${htmlText("mobile_agent_name_cannot_be_empty")}</span>';
                         return;
                     }
 
                     btnSubmit.disabled = true;
-                    btnSubmit.innerText = '⏳ Verifying Credentials & Translating...';
-                    if (statusMsg) statusMsg.innerHTML = '<span style="color: var(--brand-yellow);">Testing API connection & backstory...</span>';
+                    btnSubmit.innerText = ${scriptText("saving_agent")};
+                    if (statusMsg) statusMsg.innerHTML = '<span style="color: var(--brand-yellow);">${htmlText("mobile_saving_agent_settings")}</span>';
 
                     const fields = {
                         name: name,
@@ -2915,14 +2894,14 @@ const COMPLETE_CLIENT_HTML = `
                         backup_model: '',
                         backup_base_url: '',
                         backup_api_key: '',
-                        enabled_tools: ["read_file", "fetch_url"],
-                        disabled_tools: ["visual_computer_operation", "send_file_to_telegram"]
+                        enabled_tools: ["read", "fetch_url"],
+                        disabled_tools: []
                     };
 
-                    sendToPython({
+                    sendToBridge({
                         action: "save_agent_data",
                         fields,
-                        is_new: false,
+                        is_new: true,
                         old_name: name
                     });
                 };
@@ -2933,7 +2912,7 @@ const COMPLETE_CLIENT_HTML = `
             if (open) {
                 sidebar.classList.add('open');
                 sidebarOverlay.classList.add('active');
-                sendToPython({ action: "get_sessions" });
+                sendToBridge({ action: "get_sessions" });
             } else {
                 sidebar.classList.remove('open');
                 sidebarOverlay.classList.remove('active');
@@ -3025,7 +3004,7 @@ const COMPLETE_CLIENT_HTML = `
                 item.onclick = function(e) {
                     e.stopPropagation();
                     if (!isActive) {
-                        sendToPython({ action: "switch_team", path: t.path, name: t.name });
+                        sendToBridge({ action: "switch_team", path: t.path, name: t.name });
                     }
                     const teamDd = document.getElementById('team-dropdown');
                     if (teamDd) teamDd.classList.remove('open');
@@ -3044,7 +3023,7 @@ const COMPLETE_CLIENT_HTML = `
                 if (teamDd) {
                     teamDd.classList.toggle('open');
                     if (teamDd.classList.contains('open')) {
-                        sendToPython({ action: "get_teams" });
+                        sendToBridge({ action: "get_teams" });
                         renderTeamDropdown("");
                     }
                 }
@@ -3135,11 +3114,11 @@ const COMPLETE_CLIENT_HTML = `
 
             if (isWorking && !hasText) {
                 btn.classList.add('btn-abort-mode');
-                btn.title = "Abort Execution";
+                btn.title = ${scriptText("mobile_abort_execution")};
                 btn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
             } else if (isWorking && hasText) {
                 btn.classList.add('btn-interrupt-mode');
-                btn.title = "Interrupt & Override";
+                btn.title = ${scriptText("mobile_interrupt_override")};
                 btn.innerHTML = '<svg viewBox="0 0 100 100" style="width: 18px; height: 18px;">' +
                     '<defs><path id="interrupt-arrow-seg" d="M 77.2 27.2 A 35.5 35.5 0 0 1 77.2 72.8 L 83.6 74.4 L 66.7 76.7 L 65.2 65.2 L 71.1 67.7 A 27.5 27.5 0 0 0 71.1 32.3 Z" fill="currentColor"/></defs>' +
                     '<use href="#interrupt-arrow-seg"/>' +
@@ -3147,18 +3126,18 @@ const COMPLETE_CLIENT_HTML = `
                     '<use href="#interrupt-arrow-seg" transform="rotate(240 50 50)"/>' +
                 '</svg>';
             } else {
-                btn.title = "Send";
+                btn.title = ${scriptText("mobile_send")};
                 btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
             }
         }
 
         const triggerAbort = function() {
-            sendToPython({ action: "abort" });
+            sendToBridge({ action: "abort" });
             workingAgentsMap.clear();
             workingIndicator.style.display = "none";
             stopReactorAnimation();
             updateSendButtonState();
-            appendLog("[bold red]Operation Aborted by User.[/bold red]", false);
+            appendLog(${scriptText("mobile_lite_operation_aborted")}, false);
         };
 
         let isChatEmpty = true;
@@ -3178,13 +3157,13 @@ const COMPLETE_CLIENT_HTML = `
             if (isChatEmpty) {
                 if (isNoMemorySession) {
                     btn.classList.add('btn-chat-nomem');
-                    btn.title = "No-Memory Session Active (Click to toggle Normal)";
+                    btn.title = ${scriptText("mobile_no_memory_session_active_click_to_toggle_normal")};
                 } else {
                     btn.classList.add('btn-chat-empty');
-                    btn.title = "Empty Chat (Click to toggle No-Memory Session)";
+                    btn.title = ${scriptText("mobile_empty_chat_click_to_toggle_no_memory_session")};
                 }
             } else {
-                btn.title = isNoMemorySession ? "New Conversation (Current: No-Memory)" : "New Conversation";
+                btn.title = isNoMemorySession ? ${scriptText("mobile_lite_new_from_no_memory")} : ${scriptText("mobile_new_conversation")};
             }
         }
 
@@ -3207,11 +3186,11 @@ const COMPLETE_CLIENT_HTML = `
             btnHeaderNewChat.onclick = function() {
                 if (isChatEmpty) {
                     isNoMemorySession = !isNoMemorySession;
-                    sendToPython({ action: "clear_all", no_memory: isNoMemorySession });
+                    sendToBridge({ action: "clear_all", no_memory: isNoMemorySession });
                     updateNewChatButtonState();
                 } else {
                     isNoMemorySession = false;
-                    sendToPython({ action: "clear_all", no_memory: false });
+                    sendToBridge({ action: "clear_all", no_memory: false });
                     isChatEmpty = true;
                     updateNewChatButtonState();
                 }
@@ -3223,7 +3202,7 @@ const COMPLETE_CLIENT_HTML = `
             const statusEl = document.getElementById('mcp-status-msg');
             if (logEl) { logEl.style.display = 'none'; logEl.innerText = ''; }
             if (statusEl) statusEl.innerText = '';
-            sendToPython({ action: "get_mcp_config" });
+            sendToBridge({ action: "get_mcp_config" });
             document.getElementById('mcp-modal').style.display = 'flex';
         }
 
@@ -3232,7 +3211,7 @@ const COMPLETE_CLIENT_HTML = `
             btnMcpQuery.onclick = () => {
                 const editor = document.getElementById('mcp-json-editor');
                 const jsonVal = (editor ? editor.value : "").trim();
-                sendToPython({ action: "query_mcp_tools", config: jsonVal });
+                sendToBridge({ action: "query_mcp_tools", config: jsonVal });
             };
         }
 
@@ -3247,8 +3226,8 @@ const COMPLETE_CLIENT_HTML = `
                         return;
                     }
                     btnMcpSave.disabled = true;
-                    btnMcpSave.innerText = 'Saving...';
-                    sendToPython({ action: "save_mcp_config", config: jsonVal });
+                    btnMcpSave.innerText = ${scriptText("mobile_saving")};
+                    sendToBridge({ action: "save_mcp_config", config: jsonVal });
                 };
             }
 
@@ -3282,7 +3261,7 @@ const COMPLETE_CLIENT_HTML = `
                         isLongPress = true;
                         if (navigator.vibrate) navigator.vibrate([40, 60]);
                         defaultAgentName = a.name;
-                        sendToPython({ action: "set_default_agent", name: a.name });
+                        sendToBridge({ action: "set_default_agent", name: a.name });
                         renderHeaderAgentDropdown("");
                     }, 500);
                 }
@@ -3311,9 +3290,9 @@ const COMPLETE_CLIENT_HTML = `
                     e.stopPropagation();
                     activeAgentName = a.name;
                     updateHeaderAgentPill(a.name, a.color);
-                    sendToPython({ action: "select_agent", name: a.name });
+                    sendToBridge({ action: "select_agent", name: a.name });
                     headerAgentDropdown.classList.remove('open');
-                    sendToPython({ action: "get_agent_data", name: a.name });
+                    sendToBridge({ action: "get_agent_data", name: a.name });
                 };
 
                 item.oncontextmenu = function(e) {
@@ -3321,7 +3300,7 @@ const COMPLETE_CLIENT_HTML = `
                     e.stopPropagation();
                     if (navigator.vibrate) navigator.vibrate([40, 60]);
                     defaultAgentName = a.name;
-                    sendToPython({ action: "set_default_agent", name: a.name });
+                    sendToBridge({ action: "set_default_agent", name: a.name });
                     renderHeaderAgentDropdown("");
                 };
 
@@ -3333,7 +3312,7 @@ const COMPLETE_CLIENT_HTML = `
                 empty.style.fontSize = '0.8rem';
                 empty.style.color = 'var(--text-dim)';
                 empty.style.padding = '0.5rem';
-                empty.innerText = 'No agents matching "' + (filter || '') + '"';
+                empty.innerText = formatMobileText(${scriptText("mobile_no_agents_matching_filter")}, { filter: filter || '' });
                 dropdownAgentsList.appendChild(empty);
             }
         }
@@ -3342,8 +3321,8 @@ const COMPLETE_CLIENT_HTML = `
             e.stopPropagation();
             headerAgentDropdown.classList.toggle('open');
             if (headerAgentDropdown.classList.contains('open')) {
-                sendToPython({ action: "get_status" });
-                sendToPython({ action: "get_agent_data" });
+                sendToBridge({ action: "get_status" });
+                sendToBridge({ action: "get_agent_data" });
                 renderHeaderAgentDropdown("");
             }
         };
@@ -3354,7 +3333,7 @@ const COMPLETE_CLIENT_HTML = `
         sidebarOverlay.onclick = () => toggleDrawer(false);
 
         document.getElementById('btn-tray-new-chat').onclick = () => {
-            sendToPython({ action: "clear_all" });
+            sendToBridge({ action: "clear_all" });
             toggleDrawer(false);
         };
         
@@ -3392,7 +3371,7 @@ const COMPLETE_CLIENT_HTML = `
         function openWorkspaceModal(relPath = "") {
             currentWorkspaceRelPath = relPath;
             document.getElementById('ws-breadcrumb').innerText = "FederateWorkspace" + (relPath ? "/" + relPath : "");
-            sendToPython({ action: "list_workspace", path: relPath });
+            sendToBridge({ action: "list_workspace", path: relPath });
             document.getElementById('workspace-modal').style.display = 'flex';
         }
 
@@ -3417,7 +3396,7 @@ const COMPLETE_CLIENT_HTML = `
         }
 
         function openTeamsModal(targetPath = null) {
-            sendToPython({ action: "get_teams", path: targetPath });
+            sendToBridge({ action: "get_teams", path: targetPath });
             document.getElementById('teams-modal').style.display = 'flex';
         }
 
@@ -3437,7 +3416,7 @@ const COMPLETE_CLIENT_HTML = `
             if (activeTeamLabel) activeTeamLabel.innerText = activeTeam.name;
 
             const titleEl = document.getElementById('team-form-title');
-            if (titleEl) titleEl.innerText = edit.path ? ('Editing Team Workspace: ' + edit.name) : 'Create New Team Workspace';
+            if (titleEl) titleEl.innerText = edit.path ? (formatMobileText(${scriptText("mobile_editing_team_workspace_team")}, { team: edit.name })) : 'Create New Team Workspace';
 
             document.getElementById('team-name-input').value = edit.name || '';
             document.getElementById('team-folder-input').value = edit.path || '';
@@ -3446,11 +3425,11 @@ const COMPLETE_CLIENT_HTML = `
             document.getElementById('team-git-pat-input').value = edit.git_pat || '';
             
             const saveLabel = document.getElementById('btn-save-team-label');
-            if (saveLabel) saveLabel.innerText = edit.path ? 'Update Team' : 'Save Team';
+            if (saveLabel) saveLabel.innerText = edit.path ? ${scriptText("mobile_update_team")} : ${scriptText("mobile_save_team")};
 
             const teams = data.teams || [];
             if (teams.length === 0) {
-                listEl.innerHTML = '<div style="color:var(--text-dim); font-size:0.82rem; padding:12px; text-align:center; background:var(--bg-card); border-radius:8px;">No teams registered.</div>';
+                listEl.innerHTML = '<div style="color:var(--text-dim); font-size:0.82rem; padding:12px; text-align:center; background:var(--bg-card); border-radius:8px;">${htmlText("mobile_no_teams_registered")}</div>';
                 return;
             }
 
@@ -3464,7 +3443,7 @@ const COMPLETE_CLIENT_HTML = `
 
                 const nameWrap = document.createElement('div');
                 nameWrap.style.cssText = 'display: flex; align-items: center; gap: 8px; min-width: 0;';
-                const activeBadge = t.is_active ? '<span style="font-size:0.68rem; padding:2px 7px; border-radius:10px; background:rgba(140,200,75,0.15); border:1px solid var(--brand-green); color:var(--brand-green); font-weight:700;">✓ Active</span>' : '';
+                const activeBadge = t.is_active ? '<span style="font-size:0.68rem; padding:2px 7px; border-radius:10px; background:rgba(140,200,75,0.15); border:1px solid var(--brand-green); color:var(--brand-green); font-weight:700;">${htmlText("mobile_active")}</span>' : '';
                 nameWrap.innerHTML = '<span style="font-weight:700; font-size:0.92rem; color:' + (t.is_active ? 'var(--brand-teal)' : 'var(--text-main)') + '; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + window.electronAPI.escapeHtml(t.name) + '</span>' + activeBadge;
 
                 const btnGroup = document.createElement('div');
@@ -3474,11 +3453,11 @@ const COMPLETE_CLIENT_HTML = `
                     const btnSw = document.createElement('button');
                     btnSw.className = 'modal-btn btn-secondary';
                     btnSw.style.cssText = 'padding: 4px 10px; font-size: 0.75rem; border-radius: 6px; border-color: var(--brand-teal); color: var(--brand-teal); font-weight: 600;';
-                    btnSw.innerText = '⚡ Switch';
+                    btnSw.innerText = ${scriptText("mobile_switch")};
                     btnSw.onclick = () => {
                         btnSw.classList.add('btn-action-busy');
                         btnSw.innerText = '...';
-                        sendToPython({ action: "switch_team", path: t.path, name: t.name });
+                        sendToBridge({ action: "switch_team", path: t.path, name: t.name });
                         closeModals();
                     };
                     btnGroup.appendChild(btnSw);
@@ -3487,14 +3466,14 @@ const COMPLETE_CLIENT_HTML = `
                     btnActive.className = 'modal-btn btn-secondary';
                     btnActive.disabled = true;
                     btnActive.style.cssText = 'padding: 4px 10px; font-size: 0.75rem; border-radius: 6px; opacity: 0.85; border-color: var(--brand-green); color: var(--brand-green); font-weight: 600;';
-                    btnActive.innerText = 'Current';
+                    btnActive.innerText = ${scriptText("mobile_current")};
                     btnGroup.appendChild(btnActive);
                 }
 
                 const btnEd = document.createElement('button');
                 btnEd.className = 'modal-btn btn-secondary';
                 btnEd.style.cssText = 'padding: 4px 10px; font-size: 0.75rem; border-radius: 6px; font-weight: 600;';
-                btnEd.innerText = 'Edit';
+                btnEd.innerText = ${scriptText("edit")};
                 btnEd.onclick = () => openTeamsModal(t.path);
                 btnGroup.appendChild(btnEd);
 
@@ -3504,7 +3483,7 @@ const COMPLETE_CLIENT_HTML = `
                 btnDel.innerText = '🗑️';
                 btnDel.onclick = () => {
                     pendingDeleteTeam = t;
-                    document.getElementById('team-del-prompt-text').innerText = 'Are you sure you want to remove team "' + t.name + '" (' + t.path + ')?';
+                    document.getElementById('team-del-prompt-text').innerText = formatMobileText(${scriptText("mobile_are_you_sure_you_want_to_remove_team")}, { team: t.name, path: t.path });
                     document.getElementById('team-delete-modal').style.display = 'flex';
                 };
                 btnGroup.appendChild(btnDel);
@@ -3535,13 +3514,13 @@ const COMPLETE_CLIENT_HTML = `
         if (btnClearTeamForm) {
             btnClearTeamForm.onclick = () => {
                 editingTeamPath = null;
-                document.getElementById('team-form-title').innerText = 'Create New Team Workspace';
+                document.getElementById('team-form-title').innerText = ${scriptText("mobile_create_new_team_workspace")};
                 document.getElementById('team-name-input').value = '';
                 document.getElementById('team-folder-input').value = '';
                 document.getElementById('team-remote-url-input').value = '';
                 document.getElementById('team-git-user-input').value = '';
                 document.getElementById('team-git-pat-input').value = '';
-                document.getElementById('btn-save-team-label').innerText = 'Save Team';
+                document.getElementById('btn-save-team-label').innerText = ${scriptText("mobile_save_team")};
             };
         }
 
@@ -3567,7 +3546,7 @@ const COMPLETE_CLIENT_HTML = `
         if (btnSaveTeam) {
             btnSaveTeam.onclick = () => {
                 markButtonBusy(btnSaveTeam);
-                sendToPython({
+                sendToBridge({
                     action: "save_team",
                     is_edit: Boolean(editingTeamPath),
                     path: editingTeamPath || document.getElementById('team-folder-input').value.trim(),
@@ -3584,7 +3563,7 @@ const COMPLETE_CLIENT_HTML = `
         if (btnRestoreTeam) {
             btnRestoreTeam.onclick = () => {
                 markButtonBusy(btnRestoreTeam);
-                sendToPython({
+                sendToBridge({
                     action: "restore_team",
                     path: document.getElementById('team-folder-input').value.trim(),
                     name: document.getElementById('team-name-input').value.trim(),
@@ -3601,7 +3580,7 @@ const COMPLETE_CLIENT_HTML = `
             if (btn) {
                 btn.onclick = () => {
                     markButtonBusy(btn);
-                    sendToPython({ action: "team_git_action", git_action: act, path: editingTeamPath || null });
+                    sendToBridge({ action: "team_git_action", git_action: act, path: editingTeamPath || null });
                 };
             }
         });
@@ -3610,21 +3589,21 @@ const COMPLETE_CLIENT_HTML = `
         if (btnConflictMerge) {
             btnConflictMerge.onclick = () => {
                 document.getElementById('git-conflict-modal').style.display = 'none';
-                sendToPython({ action: "team_git_action", git_action: "auto-merge", path: pendingConflictPath });
+                sendToBridge({ action: "team_git_action", git_action: "auto-merge", path: pendingConflictPath });
             };
         }
         const btnConflictLocal = document.getElementById('btn-conflict-local');
         if (btnConflictLocal) {
             btnConflictLocal.onclick = () => {
                 document.getElementById('git-conflict-modal').style.display = 'none';
-                sendToPython({ action: "team_git_action", git_action: "force-push", path: pendingConflictPath });
+                sendToBridge({ action: "team_git_action", git_action: "force-push", path: pendingConflictPath });
             };
         }
         const btnConflictRemote = document.getElementById('btn-conflict-remote');
         if (btnConflictRemote) {
             btnConflictRemote.onclick = () => {
                 document.getElementById('git-conflict-modal').style.display = 'none';
-                sendToPython({ action: "team_git_action", git_action: "hard-reset-remote", path: pendingConflictPath });
+                sendToBridge({ action: "team_git_action", git_action: "hard-reset-remote", path: pendingConflictPath });
             };
         }
 
@@ -3632,14 +3611,14 @@ const COMPLETE_CLIENT_HTML = `
         if (btnDelUnregister) {
             btnDelUnregister.onclick = () => {
                 document.getElementById('team-delete-modal').style.display = 'none';
-                if (pendingDeleteTeam) sendToPython({ action: "delete_team", path: pendingDeleteTeam.path, purge: false });
+                if (pendingDeleteTeam) sendToBridge({ action: "delete_team", path: pendingDeleteTeam.path, purge: false });
             };
         }
         const btnDelPurge = document.getElementById('btn-del-purge');
         if (btnDelPurge) {
             btnDelPurge.onclick = () => {
                 document.getElementById('team-delete-modal').style.display = 'none';
-                if (pendingDeleteTeam) sendToPython({ action: "delete_team", path: pendingDeleteTeam.path, purge: true });
+                if (pendingDeleteTeam) sendToBridge({ action: "delete_team", path: pendingDeleteTeam.path, purge: true });
             };
         }
 
@@ -3648,14 +3627,14 @@ const COMPLETE_CLIENT_HTML = `
             if (btn) {
                 btn.classList.add('btn-clearing');
                 const txt = btn.querySelector('.btn-text');
-                if (txt) txt.innerText = 'Sweeping...';
+                if (txt) txt.innerText = ${scriptText("mobile_sweeping")};
             }
-            sendToPython({ action: "clear_workspace_cache" });
+            sendToBridge({ action: "clear_workspace_cache" });
         };
 
         document.getElementById('btn-confirm-delete').onclick = () => {
             if (pendingDeleteItem) {
-                sendToPython({
+                sendToBridge({
                     action: "delete_workspace_item",
                     path: pendingDeleteItem.path,
                     is_folder: pendingDeleteItem.is_folder
@@ -3675,7 +3654,7 @@ const COMPLETE_CLIENT_HTML = `
                 empty.style.color = 'var(--text-dim)';
                 empty.style.fontSize = '0.8rem';
                 empty.style.padding = '0.5rem 0';
-                empty.innerText = 'No conversations yet.';
+                empty.innerText = ${scriptText("mobile_no_conversations_yet")};
                 drawerRecentsList.appendChild(empty);
                 btnToggleAllSessions.style.display = 'none';
                 return;
@@ -3691,14 +3670,14 @@ const COMPLETE_CLIENT_HTML = `
                     item.style.color = 'var(--nomem-color, #f2a813)';
                 }
                 item.onclick = () => {
-                    sendToPython({ action: "load_session", path: s.path });
+                    sendToBridge({ action: "load_session", path: s.path });
                     toggleDrawer(false);
                 };
                 drawerRecentsList.appendChild(item);
             });
 
             btnToggleAllSessions.style.display = cachedSessions.length > 10 ? 'block' : 'none';
-            btnToggleAllSessions.innerText = showAllSessions ? "Show less" : "... View all conversations";
+            btnToggleAllSessions.innerText = showAllSessions ? ${scriptText("mobile_show_less")} : ${scriptText("mobile_view_all_conversations")};
         }
 
         btnToggleAllSessions.onclick = () => {
@@ -3707,16 +3686,16 @@ const COMPLETE_CLIENT_HTML = `
         };
 
         // --- IPC INCOMING DISPATCHER ---
-        window.electronAPI.onPythonMessage((msg) => {
+        window.electronAPI.onBridgeMessage((msg) => {
             try {
                 switch (msg.type) {
                     case "init":
                         if (msg.session_token) sessionToken = msg.session_token;
-                        if (msg.default_agent) defaultAgentName = msg.default_agent;
-                        if (msg.agents && msg.agents.length > 0) {
+                        if (typeof msg.default_agent === "string") defaultAgentName = msg.default_agent;
+                        if (Array.isArray(msg.agents)) {
                             cachedAgents = msg.agents;
                         }
-                        if (msg.active_agent) {
+                        if (typeof msg.active_agent === "string") {
                             activeAgentName = msg.active_agent;
                         }
                         const currentAgent = cachedAgents.find(a => a.name === activeAgentName);
@@ -3745,26 +3724,11 @@ const COMPLETE_CLIENT_HTML = `
                             }
                         });
                         
-                        sendToPython({ action: "get_sessions" });
-                        sendToPython({ action: "get_teams" });
+                        sendToBridge({ action: "get_sessions" });
+                        sendToBridge({ action: "get_teams" });
                         break;
 
                     
-
-                    case "keyring_unlock_required":
-                        document.getElementById('keyring-modal').style.display = 'flex';
-                        document.getElementById('keyring-password-input').focus();
-                        break;
-
-                    case "keyring_unlock_success":
-                        document.getElementById('keyring-modal').style.display = 'none';
-                        document.getElementById('keyring-password-input').value = '';
-                        document.getElementById('keyring-error-msg').innerText = '';
-                        break;
-
-                    case "keyring_unlock_failed":
-                        document.getElementById('keyring-error-msg').innerText = msg.error || "Unlock failed.";
-                        break;
 
                     case "agent_selected":
                         activeAgentName = msg.name;
@@ -3791,11 +3755,14 @@ const COMPLETE_CLIENT_HTML = `
                         const onboardStatusEl = document.getElementById('onboard-chatgpt-status');
                         const onboardApiKeyInput = document.getElementById('onboard-api-key');
 
-                        if (msg.status === "success") {
+                        if (msg.status === "pending") {
+                            for (const el of [statusEl, onboardStatusEl]) if (el) el.textContent = msg.message;
+                            if (msg.url) window.electronAPI.openExternal(msg.url);
+                        } else if (msg.status === "success") {
                             // Agent Config Modal updates
                             if (authBtn) {
                                 authBtn.disabled = false;
-                                authBtn.innerText = '✓ Authenticated with ChatGPT';
+                                authBtn.innerText = ${scriptText("mobile_authenticated_with_chatgpt")};
                                 authBtn.style.background = 'var(--brand-green)';
                                 authBtn.style.color = '#000';
                             }
@@ -3809,7 +3776,7 @@ const COMPLETE_CLIENT_HTML = `
                             // Onboarding Modal updates
                             if (onboardAuthBtn) {
                                 onboardAuthBtn.disabled = false;
-                                onboardAuthBtn.innerText = '✓ Authenticated with ChatGPT';
+                                onboardAuthBtn.innerText = ${scriptText("mobile_authenticated_with_chatgpt")};
                                 onboardAuthBtn.style.background = 'var(--brand-green)';
                                 onboardAuthBtn.style.color = '#000';
                             }
@@ -3822,7 +3789,7 @@ const COMPLETE_CLIENT_HTML = `
                         } else if (msg.status === "failed") {
                             if (authBtn) {
                                 authBtn.disabled = false;
-                                authBtn.innerText = 'Authenticate with ChatGPT (OAuth)';
+                                authBtn.innerText = ${scriptText("mobile_authenticate_with_chatgpt_oauth")};
                                 authBtn.style.background = 'var(--brand-primary)';
                                 authBtn.style.color = '#000';
                             }
@@ -3831,7 +3798,7 @@ const COMPLETE_CLIENT_HTML = `
                             }
                             if (onboardAuthBtn) {
                                 onboardAuthBtn.disabled = false;
-                                onboardAuthBtn.innerText = 'Authenticate with ChatGPT (OAuth)';
+                                onboardAuthBtn.innerText = ${scriptText("mobile_authenticate_with_chatgpt_oauth")};
                                 onboardAuthBtn.style.background = 'var(--brand-green)';
                                 onboardAuthBtn.style.color = '#000';
                             }
@@ -3867,15 +3834,23 @@ const COMPLETE_CLIENT_HTML = `
                         break;
 
                     case "update_ai_box":
-                        updateAIBox(msg.content);
+                        updateAIBox(msg.agent, msg.content);
+                        break;
+
+                    case "ai_end":
+                        activeAgentMessages.delete(msg.agent);
+                        break;
+
+                    case "interaction_cancelled":
+                        cancelInteraction(msg.call_id);
                         break;
 
                     case "tool_result":
-                        appendToolResult("Result", msg.agent, msg.color, msg.summary, false, !!msg.silent);
+                        appendToolResult(${scriptText("mobile_lite_tool_result")}, msg.agent, msg.color, msg.summary, false, !!msg.silent);
                         break;
 
                     case "tool_error":
-                        appendToolResult("Error", msg.agent, msg.color, msg.summary, true, !!msg.silent);
+                        appendToolResult(${scriptText("mobile_lite_tool_error")}, msg.agent, msg.color, msg.summary, true, !!msg.silent);
                         break;
 
                     case "spinner":
@@ -3898,8 +3873,7 @@ const COMPLETE_CLIENT_HTML = `
                             welcomeHero.style.display = 'block';
                             chatContainer.appendChild(welcomeHero);
                         }
-                        activeAIMessageBlock = null;
-                        activeAIMessageBody = null;
+                        activeAgentMessages.clear();
                         workingAgentsMap.clear();
                         workingIndicator.style.display = "none";
                         stopReactorAnimation();
@@ -3930,9 +3904,9 @@ const COMPLETE_CLIENT_HTML = `
                         const onboardStatus = document.getElementById('onboard-status-msg');
                         const onboardModal = document.getElementById('onboarding-modal');
 
-                        if (saveBtn) { saveBtn.disabled = false; saveBtn.innerText = 'Save Changes'; }
-                        if (saveNewBtn) { saveNewBtn.disabled = false; saveNewBtn.innerText = 'Save As New'; }
-                        if (onboardBtn) { onboardBtn.disabled = false; onboardBtn.innerText = '🚀 Initialize Agent & Start'; }
+                        if (saveBtn) { saveBtn.disabled = false; saveBtn.innerText = ${scriptText("mobile_save_changes")}; }
+                        if (saveNewBtn) { saveNewBtn.disabled = false; saveNewBtn.innerText = ${scriptText("mobile_save_as_new")}; }
+                        if (onboardBtn) { onboardBtn.disabled = false; onboardBtn.innerText = ${scriptText("mobile_initialize_agent_start")}; }
 
                         if (msg.status === "success") {
                             closeModals();
@@ -4025,8 +3999,8 @@ const COMPLETE_CLIENT_HTML = `
                             if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-green);">✓ Git ' + window.electronAPI.escapeHtml(msg.action) + ': ' + window.electronAPI.escapeHtml(msg.message) + '</span>';
                             appendLog('[bold green]✓ Git ' + msg.action + ': ' + msg.message + '[/bold green]', false);
                         } else {
-                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-red);">✗ Git ' + window.electronAPI.escapeHtml(msg.action) + ' failed: ' + window.electronAPI.escapeHtml(msg.error || 'Unknown error') + '</span>';
-                            appendLog('[bold red]✗ Git ' + msg.action + ' failed: ' + (msg.error || 'Unknown error') + '[/bold red]', false);
+                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-red);">✗ Git ' + window.electronAPI.escapeHtml(msg.action) + ' failed: ' + window.electronAPI.escapeHtml(msg.error || ${scriptText("mobile_unknown_error")}) + '</span>';
+                            appendLog('[bold red]✗ Git ' + msg.action + ' failed: ' + (msg.error || ${scriptText("mobile_unknown_error")}) + '[/bold red]', false);
                         }
                         break;
                     }
@@ -4040,12 +4014,12 @@ const COMPLETE_CLIENT_HTML = `
                     case "mcp_save_status": {
                         const statusEl = document.getElementById('mcp-status-msg');
                         const btnSave = document.getElementById('btn-mcp-save');
-                        if (btnSave) { btnSave.disabled = false; btnSave.innerText = 'Save Config'; }
+                        if (btnSave) { btnSave.disabled = false; btnSave.innerText = ${scriptText("mobile_save_config")}; }
                         if (msg.status === "success") {
-                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-green);">✓ Configuration saved and MCP servers reloaded.</span>';
+                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-green);">${htmlText("mobile_configuration_saved_and_mcp_servers_reloaded")}</span>';
                             setTimeout(() => closeModals(), 800);
                         } else {
-                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-red);">✗ Error: ' + window.electronAPI.escapeHtml(msg.error || 'Invalid JSON') + '</span>';
+                            if (statusEl) statusEl.innerHTML = '<span style="color:var(--brand-red);">✗ Error: ' + window.electronAPI.escapeHtml(msg.error || ${scriptText("mobile_invalid_json")}) + '</span>';
                         }
                         break;
                     }
@@ -4056,31 +4030,35 @@ const COMPLETE_CLIENT_HTML = `
                         if (logEl) logEl.style.display = 'block';
 
                         if (msg.status === "querying") {
-                            if (btnQuery) { btnQuery.disabled = true; btnQuery.innerText = 'Querying...'; }
-                            if (logEl) logEl.innerText = msg.message || 'Connecting to MCP servers...';
+                            if (btnQuery) { btnQuery.disabled = true; btnQuery.innerText = ${scriptText("mobile_querying")}; }
+                            if (logEl) logEl.innerText = msg.message || ${scriptText("mobile_connecting_to_mcp_servers")};
                         } else if (msg.status === "done") {
-                            if (btnQuery) { btnQuery.disabled = false; btnQuery.innerText = 'Query / Refresh Tools'; }
+                            if (btnQuery) { btnQuery.disabled = false; btnQuery.innerText = ${scriptText("mobile_query_refresh_tools")}; }
                             const tools = msg.tools || [];
                             if (tools.length === 0) {
-                                if (logEl) logEl.innerText = 'No tools returned. Check your JSON server commands, paths, and dependencies.';
+                                if (logEl) logEl.innerText = ${scriptText("mobile_no_tools_returned_check_your_json_server_commands")};
                             } else {
                                 let out = '✓ Retrieved ' + tools.length + ' active MCP tools:\\n';
                                 tools.forEach(t => { out += '\\n✦ ' + t.name + ': ' + t.description; });
                                 if (logEl) logEl.innerText = out;
                             }
-                            sendToPython({ action: "get_agent_data" });
+                            sendToBridge({ action: "get_agent_data" });
                         } else if (msg.status === "error") {
-                            if (btnQuery) { btnQuery.disabled = false; btnQuery.innerText = 'Query / Refresh Tools'; }
-                            if (logEl) logEl.innerText = '✗ Query Failed: ' + (msg.error || 'Unknown error');
+                            if (btnQuery) { btnQuery.disabled = false; btnQuery.innerText = ${scriptText("mobile_query_refresh_tools")}; }
+                            if (logEl) logEl.innerText = '✗ Query Failed: ' + (msg.error || ${scriptText("mobile_unknown_error")});
                         }
                         break;
                     }
+
+                    case "workspace_changed":
+                        openWorkspaceModal(currentWorkspaceRelPath);
+                        break;
 
                     case "workspace_list": {
                         const listEl = document.getElementById('ws-file-list');
                         listEl.innerHTML = '';
                         if (!msg.items || msg.items.length === 0) {
-                            listEl.innerHTML = '<div style="color:var(--text-dim);font-size:0.82rem;padding:0.5rem 0;">Directory is empty.</div>';
+                            listEl.innerHTML = '<div style="color:var(--text-dim);font-size:0.82rem;padding:0.5rem 0;">${htmlText("mobile_directory_is_empty")}</div>';
                             break;
                         }
                         msg.items.forEach(item => {
@@ -4103,10 +4081,9 @@ const COMPLETE_CLIENT_HTML = `
                             const shareBtn = document.createElement('button');
                             shareBtn.className = 'modal-btn ' + (item.is_dir ? 'btn-secondary' : 'btn-primary');
                             shareBtn.style.cssText = 'padding:3px 8px; font-size:0.72rem;';
-                            shareBtn.innerText = item.is_dir ? 'ZIP 📦' : 'Share ↗';
+                            shareBtn.innerText = item.is_dir ? ${scriptText("mobile_zip")} : ${scriptText("mobile_share")};
                             shareBtn.onclick = () => {
-                                shareBtn.innerText = '...';
-                                sendToPython({ 
+                                sendToBridge({
                                     action: "prepare_share", 
                                     path: itemFullPath, 
                                     is_folder: item.is_dir 
@@ -4117,7 +4094,7 @@ const COMPLETE_CLIENT_HTML = `
                             delBtn.className = 'modal-btn btn-secondary';
                             delBtn.style.cssText = 'padding:3px 6px; font-size:0.72rem; color:var(--brand-red);';
                             delBtn.innerText = '🗑️';
-                            delBtn.title = 'Delete';
+                            delBtn.title = ${scriptText("mobile_delete")};
                             delBtn.onclick = () => {
                                 pendingDeleteItem = { path: itemFullPath, is_folder: item.is_dir };
                                 document.getElementById('del-item-name').innerText = (item.is_dir ? '📁 ' : '📄 ') + itemFullPath;
@@ -4134,20 +4111,6 @@ const COMPLETE_CLIENT_HTML = `
                         break;
                     }
 
-                    case "share_file_path": {
-                        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                            window.ReactNativeWebView.postMessage(JSON.stringify({
-                                type: "_share_file_path",
-                                filename: msg.filename,
-                                path: msg.path,
-                                mime_type: msg.mime_type || "application/octet-stream"
-                            }));
-                        }
-                        const btns = document.querySelectorAll('#ws-file-list button');
-                        btns.forEach(b => { if (b.innerText === '...') b.innerText = b.classList.contains('btn-secondary') ? 'ZIP 📦' : 'Share ↗'; });
-                        break;
-                    }
-
                     case "workspace_cache_cleared": {
                         const btn = document.getElementById('btn-ws-clear-cache');
                         if (btn) {
@@ -4158,10 +4121,10 @@ const COMPLETE_CLIENT_HTML = `
                             
                             setTimeout(() => {
                                 btn.classList.remove('btn-cleared');
-                                btn.innerHTML = '<span class="sweep-icon">🧹</span> <span class="btn-text">Clear Cache</span>';
+                                btn.innerHTML = '<span class="sweep-icon">🧹</span> <span class="btn-text">${htmlText("mobile_clear_cache")}</span>';
                             }, 2000);
                         }
-                        appendLog('[bold green]🧹 Workspace shared cache cleared successfully.[/bold green]', false);
+                        appendLog(${scriptText("mobile_lite_workspace_cache_cleared")}, false);
                         break;
                     }
                 }
@@ -4193,20 +4156,24 @@ const COMPLETE_CLIENT_HTML = `
                 const parts = msg.cwd.split(/[\\/\\\\]/);
                 label.innerText = parts[parts.length - 1] || msg.cwd;
             }
-            const modeMap = { PLAN: "SAFE", INTERMEDIATE: "SEMI-AUTO", EXECUTE: "FULL-AUTO" };
+            const modeMap = {
+                PLAN: ${scriptText("mobile_lite_mode_safe")},
+                INTERMEDIATE: ${scriptText("mobile_lite_mode_semi_auto")},
+                EXECUTE: ${scriptText("mobile_lite_mode_full_auto")}
+            };
             const displayMode = modeMap[currentAgentMode] || currentAgentMode;
             statusMode.innerText = '[' + displayMode + ']';
-            statusMode.className = 'badge-pill ' + (displayMode === "SAFE" ? "mode-plan" : (displayMode === "SEMI-AUTO" ? "mode-intermediate" : "mode-execute"));
+            statusMode.className = 'badge-pill ' + (currentAgentMode === "PLAN" ? "mode-plan" : (currentAgentMode === "INTERMEDIATE" ? "mode-intermediate" : "mode-execute"));
         }
 
         window.__confirmFullAutoMode = () => {
             updateStatusBar({ mode: "EXECUTE", agent: activeAgentName, cwd: document.getElementById('tray-cwd-label')?.innerText });
-            sendToPython({ action: "set_mode", mode: "EXECUTE" });
+            sendToBridge({ action: "set_mode", mode: "EXECUTE" });
         };
 
         window.__rejectFullAutoMode = () => {
             updateStatusBar({ mode: "INTERMEDIATE", agent: activeAgentName, cwd: document.getElementById('tray-cwd-label')?.innerText });
-            sendToPython({ action: "set_mode", mode: "INTERMEDIATE" });
+            sendToBridge({ action: "set_mode", mode: "INTERMEDIATE" });
         };
 
         function hideWelcomeHero() {
@@ -4330,8 +4297,6 @@ const COMPLETE_CLIENT_HTML = `
             chatContainer.appendChild(block);
             applyLatexPass(block);
             chatContainer.scrollTop = chatContainer.scrollHeight;
-            activeAIMessageBlock = null;
-            activeAIMessageBody = null;
         }
 
         // --- DEEP RESEARCH SWARM DASHBOARD ENGINE ---
@@ -4339,15 +4304,15 @@ const COMPLETE_CLIENT_HTML = `
             var clean = stripRichTags(String(rawMsg || ''));
             clean = window.electronAPI.escapeHtml(clean);
             // Double-escape backslashes because this is inside a JS template literal in App.js
-            clean = clean.replace(/\\[SEARCH\\]/g, '<span style="color: var(--brand-teal); font-weight: 700;">[SEARCH]</span>');
-            clean = clean.replace(/\\[FETCH\\]/g, '<span style="color: var(--brand-yellow); font-weight: 700;">[FETCH]</span>');
-            clean = clean.replace(/\\[TARGET REACHED\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">[TARGET REACHED]</span>');
-            clean = clean.replace(/\\[PIVOT\\]/g, '<span style="color: var(--brand-orange); font-weight: 700;">[PIVOT]</span>');
-            clean = clean.replace(/\\[RECOVERY\\]/g, '<span style="color: var(--brand-red); font-weight: 700;">[RECOVERY]</span>');
-            clean = clean.replace(/\\[ENFORCER\\]/g, '<span style="color: var(--brand-red); font-weight: 700;">[ENFORCER]</span>');
-            clean = clean.replace(/\\[SWARM INIT\\]/g, '<span style="color: var(--brand-teal); font-weight: 700;">[SWARM INIT]</span>');
-            clean = clean.replace(/\\[POST-PROCESS\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">[POST-PROCESS]</span>');
-            clean = clean.replace(/\\[MASTER ORCHESTRATOR\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">[MASTER ORCHESTRATOR]</span>');
+            clean = clean.replace(/\\[SEARCH\\]/g, '<span style="color: var(--brand-teal); font-weight: 700;">${htmlText("mobile_search")}</span>');
+            clean = clean.replace(/\\[FETCH\\]/g, '<span style="color: var(--brand-yellow); font-weight: 700;">${htmlText("mobile_fetch")}</span>');
+            clean = clean.replace(/\\[TARGET REACHED\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">${htmlText("mobile_target_reached")}</span>');
+            clean = clean.replace(/\\[PIVOT\\]/g, '<span style="color: var(--brand-orange); font-weight: 700;">${htmlText("mobile_pivot")}</span>');
+            clean = clean.replace(/\\[RECOVERY\\]/g, '<span style="color: var(--brand-red); font-weight: 700;">${htmlText("mobile_recovery")}</span>');
+            clean = clean.replace(/\\[ENFORCER\\]/g, '<span style="color: var(--brand-red); font-weight: 700;">${htmlText("mobile_enforcer")}</span>');
+            clean = clean.replace(/\\[SWARM INIT\\]/g, '<span style="color: var(--brand-teal); font-weight: 700;">${htmlText("mobile_swarm_init")}</span>');
+            clean = clean.replace(/\\[POST-PROCESS\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">${htmlText("mobile_post_process")}</span>');
+            clean = clean.replace(/\\[MASTER ORCHESTRATOR\\]/g, '<span style="color: var(--brand-green); font-weight: 700;">${htmlText("mobile_master_orchestrator")}</span>');
             clean = clean.replace(/(\\[\\d+\\/\\d+\\])/g, '<span style="color: var(--brand-yellow); font-weight: 700;">$1</span>');
             clean = clean.replace(/\\b(ANNEXURE [A-Z])\\b/g, '<span style="color: var(--brand-teal); font-weight: 700;">$1</span>');
             return clean;
@@ -4384,14 +4349,14 @@ const COMPLETE_CLIENT_HTML = `
             hud.innerHTML = '<div class="swarm-header">' +
                 '<div class="swarm-title">' +
                     '<span>🛸</span>' +
-                    '<span>DEEP RESEARCH SWARM</span>' +
+                    '<span>${htmlText("mobile_deep_research_swarm_2")}</span>' +
                 '</div>' +
             '</div>' +
             '<div class="swarm-body">' +
                 '<div class="swarm-tasks-list">' + tasksHtml + '</div>' +
                 '<div class="swarm-log-header">' +
-                    '<span>📟 LIVE SWARM TELEMETRY STREAM</span>' +
-                    '<span style="color: var(--brand-green); font-size: 0.68rem;">● Live</span>' +
+                    '<span>${htmlText("mobile_live_swarm_telemetry_stream")}</span>' +
+                    '<span style="color: var(--brand-green); font-size: 0.68rem;">${htmlText("mobile_live")}</span>' +
                 '</div>' +
                 '<div class="swarm-log-container" id="swarm-log-feed">' +
                     '<div class="swarm-log-line" style="color: var(--brand-teal);">[SWARM INIT] Master Orchestrator deployed ' + taskCount + ' parallel research agents...</div>' +
@@ -4418,7 +4383,7 @@ const COMPLETE_CLIENT_HTML = `
                 const cleanPct = Math.min(Math.max(Math.round(rawPct), 0), 100);
                 if (fillEl) fillEl.style.width = cleanPct + '%';
                 if (pctEl) {
-                    pctEl.innerText = cleanPct >= 100 ? '✓ Done' : (cleanPct + '%');
+                    pctEl.innerText = cleanPct >= 100 ? ${scriptText("mobile_done")} : (cleanPct + '%');
                     if (cleanPct >= 100) pctEl.style.color = 'var(--brand-green)';
                 }
                 if (cleanPct >= 100) {
@@ -4477,45 +4442,42 @@ const COMPLETE_CLIENT_HTML = `
             head.className = 'message-header';
             head.innerHTML = '<span>✦</span> <span>' + window.electronAPI.escapeHtml(agentName) + '</span>';
 
-            activeAIMessageBody = document.createElement('div');
-            activeAIMessageBody.className = 'message-body';
+            const body = document.createElement('div');
+            body.className = 'message-body';
 
             card.appendChild(head);
-            card.appendChild(activeAIMessageBody);
+            card.appendChild(body);
             block.appendChild(card);
 
             chatContainer.appendChild(block);
             chatContainer.scrollTop = chatContainer.scrollHeight;
-            activeAIMessageBlock = block;
+            activeAgentMessages.set(agentName, body);
+            return body;
         }
 
-        function updateAIBox(content) {
-            if (!activeAIMessageBody) {
-                mountAIBox(activeAgentName || "Agent", getAgentColor(activeAgentName));
-            }
-            if (activeAIMessageBody) {
-                let images = [];
-                let cleanContent = (content || "").replace(/\\\[ImageBase64:\\s*(data:image\\/[a-zA-Z0-9+.-]+;base64,[a-zA-Z0-9+/=]+)\\\]/g, (match, b64) => {
-                    images.push(b64);
-                    return '';
-                });
-                
-                activeAIMessageBody.innerHTML = renderMarkdownText(stripRichTags(cleanContent));
-                
-                images.forEach(b64 => {
-                    const img = document.createElement('img');
-                    img.src = b64;
-                    img.style.maxWidth = '100%';
-                    img.style.height = 'auto';
-                    img.style.borderRadius = '8px';
-                    img.style.marginTop = '12px';
-                    img.style.display = 'block';
-                    activeAIMessageBody.appendChild(img);
-                });
-                
-                applyLatexPass(activeAIMessageBody);
-                chatContainer.scrollTop = chatContainer.scrollHeight;
-            }
+        function updateAIBox(agent, content) {
+            const activeAIMessageBody = activeAgentMessages.get(agent) || mountAIBox(agent, getAgentColor(agent));
+            let images = [];
+            let cleanContent = (content || "").replace(/\\\[ImageBase64:\\s*(data:image\\/[a-zA-Z0-9+.-]+;base64,[a-zA-Z0-9+/=]+)\\\]/g, (match, b64) => {
+                images.push(b64);
+                return '';
+            });
+
+            activeAIMessageBody.innerHTML = renderMarkdownText(stripRichTags(cleanContent));
+
+            images.forEach(b64 => {
+                const img = document.createElement('img');
+                img.src = b64;
+                img.style.maxWidth = '100%';
+                img.style.height = 'auto';
+                img.style.borderRadius = '8px';
+                img.style.marginTop = '12px';
+                img.style.display = 'block';
+                activeAIMessageBody.appendChild(img);
+            });
+
+            applyLatexPass(activeAIMessageBody);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
         }
 
         function appendToolResult(type, agent, color, summary, isError = false, silent = false) {
@@ -4550,7 +4512,7 @@ const COMPLETE_CLIENT_HTML = `
             if (lines.length > 6) {
                 const first3 = lines.slice(0, 3).join(nl);
                 const last3 = lines.slice(-3).join(nl);
-                const collapsedHtml = window.electronAPI.escapeHtml(first3) + nl + nl + '<b><i>Shortened for brevity, tap to toggle.</i></b>' + nl + nl + window.electronAPI.escapeHtml(last3);
+                const collapsedHtml = window.electronAPI.escapeHtml(first3) + nl + nl + '<b><i>${htmlText("mobile_shortened_for_brevity_tap_to_toggle")}</i></b>' + nl + nl + window.electronAPI.escapeHtml(last3);
                 const fullHtml = window.electronAPI.escapeHtml(rawText);
                 let isExpanded = false;
                 body.innerHTML = collapsedHtml;
@@ -4616,7 +4578,7 @@ const COMPLETE_CLIENT_HTML = `
 
         chatInput.addEventListener('input', () => {
             adjustTextareaHeight();
-            sendToPython({ action: "get_suggestions", value: chatInput.value });
+            sendToBridge({ action: "get_suggestions", value: chatInput.value });
         });
 
         chatInput.addEventListener('focus', () => {
@@ -4724,9 +4686,14 @@ const COMPLETE_CLIENT_HTML = `
         
             soundFX.send();
 
-            // 1. Send each attached file to Python to write directly to FederateWorkspace
+            if (pendingAttachments.some(attachment => attachment.data.length > 23 * 1024 * 1024)) {
+                appendLog(${scriptText("mobile_lite_attachment_too_large")}, false);
+                return;
+            }
+
+            // Save attached files before submitting the prompt.
             pendingAttachments.forEach(att => {
-                sendToPython({
+                sendToBridge({
                     action: "save_attachment",
                     filename: att.name,
                     data: att.data
@@ -4778,7 +4745,7 @@ const COMPLETE_CLIENT_HTML = `
             }
 
             // 4. Dispatch input to backend (spinner will be triggered when the server responds)
-            sendToPython({ action: "input", text: fullText });
+            sendToBridge({ action: "input", text: fullText });
 
             // 5. Reset entry inputs
             chatInput.value = '';
@@ -4797,7 +4764,7 @@ const COMPLETE_CLIENT_HTML = `
         function resetToSafeMode() {
             if (currentAgentMode !== "PLAN") {
                 updateStatusBar({ mode: "PLAN", agent: activeAgentName, cwd: document.getElementById('tray-cwd-label')?.innerText });
-                sendToPython({ action: "set_mode", mode: "PLAN" });
+                sendToBridge({ action: "set_mode", mode: "PLAN" });
                 if (navigator.vibrate) navigator.vibrate([30, 50]);
             }
         }
@@ -4833,7 +4800,7 @@ const COMPLETE_CLIENT_HTML = `
             if (currentAgentMode === "PLAN") {
                 // Step 1: SAFE -> SEMI-AUTO (No biometrics required)
                 updateStatusBar({ mode: "INTERMEDIATE", agent: activeAgentName, cwd: document.getElementById('tray-cwd-label')?.innerText });
-                sendToPython({ action: "set_mode", mode: "INTERMEDIATE" });
+                sendToBridge({ action: "set_mode", mode: "INTERMEDIATE" });
             } else if (currentAgentMode === "INTERMEDIATE") {
                 // Step 2: SEMI-AUTO -> FULL-AUTO (Biometrics strictly required!)
                 if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
@@ -4875,14 +4842,14 @@ const COMPLETE_CLIENT_HTML = `
         };
 
         function openGlobalSettings() {
-            sendToPython({ action: "get_global_settings" });
+            sendToBridge({ action: "get_global_settings" });
             populateGlobalSettingsModal(lastGlobalSettings);
             document.getElementById('global-settings-modal').style.display = 'flex';
         }
 
         function openAgentConfig(targetName) {
             const agentNameToFetch = targetName || activeAgentName;
-            sendToPython({ action: "get_agent_data", name: agentNameToFetch });
+            sendToBridge({ action: "get_agent_data", name: agentNameToFetch });
             // Pre-populate from cache immediately so the modal never appears blank
             if (lastAgentData && (!targetName || lastAgentData.name === targetName)) {
                 populateAgentModal(lastAgentData, lastAllTools, lastAllAgentNames);
@@ -4905,7 +4872,7 @@ const COMPLETE_CLIENT_HTML = `
             if (timeEl) timeEl.value = '';
             if (dateEl) dateEl.value = '';
             if (promptEl) promptEl.value = '';
-            if (btnEl) btnEl.innerText = '+ Add Task Routine';
+            if (btnEl) btnEl.innerText = ${scriptText("mobile_add_task_routine")};
         }
 
         function renderSchedulesList(tasks) {
@@ -4937,7 +4904,7 @@ const COMPLETE_CLIENT_HTML = `
                 headerLine.innerHTML = '<span style="color:' + agentCol + ';">@' + window.electronAPI.escapeHtml(t.agent_name) + '</span>' +
                     '<span style="color: var(--brand-yellow);">⏰ ' + window.electronAPI.escapeHtml(t.time_str) + '</span>' +
                     '<span style="color: var(--text-dim); font-size: 0.72rem;">[' + repeatCap + (t.date_str ? ' • ' + window.electronAPI.escapeHtml(t.date_str) : '') + ']</span>' +
-                    '<span style="font-size: 0.7rem; color: var(--brand-teal); margin-left: auto;">✏️ Edit</span>';
+                    '<span style="font-size: 0.7rem; color: var(--brand-teal); margin-left: auto;">${htmlText("mobile_edit")}</span>';
 
                 const promptLine = document.createElement('div');
                 promptLine.style.cssText = 'color: var(--text-muted); font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
@@ -4963,7 +4930,7 @@ const COMPLETE_CLIENT_HTML = `
                     if (dateInput) dateInput.value = t.date_str || '';
                     if (repeatSelect) repeatSelect.value = t.repeat || 'daily';
                     if (promptInput) promptInput.value = t.prompt || '';
-                    if (btn) btn.innerText = '✓ Save Changes to Task';
+                    if (btn) btn.innerText = ${scriptText("mobile_save_changes_to_task")};
 
                     renderSchedulesList(lastLoadedSchedules);
                     if (promptInput) promptInput.focus();
@@ -4973,11 +4940,11 @@ const COMPLETE_CLIENT_HTML = `
                 delBtn.className = 'modal-btn btn-secondary sched-del-btn';
                 delBtn.style.cssText = 'padding: 3px 6px; font-size: 0.72rem; color: var(--brand-red); flex-shrink: 0;';
                 delBtn.innerText = '🗑️';
-                delBtn.title = 'Delete schedule';
+                delBtn.title = ${scriptText("mobile_delete_schedule")};
                 delBtn.onclick = (e) => {
                     e.stopPropagation();
                     if (currentlyEditingTaskId === t.id) resetScheduleForm();
-                    sendToPython({ action: "delete_schedule", id: t.id });
+                    sendToBridge({ action: "delete_schedule", id: t.id });
                 };
 
                 row.appendChild(info);
@@ -4996,7 +4963,7 @@ const COMPLETE_CLIENT_HTML = `
                 opt.innerText = a.name;
                 select.appendChild(opt);
             });
-            sendToPython({ action: "get_schedules" });
+            sendToBridge({ action: "get_schedules" });
             document.getElementById('schedule-modal').style.display = 'flex';
         }
 
@@ -5008,21 +4975,21 @@ const COMPLETE_CLIENT_HTML = `
             const prompt_text = document.getElementById('sched-prompt-input').value.trim();
 
             if (!time_str || !prompt_text) {
-                alert("Please provide both a scheduled time and a task prompt.");
+                alert(${scriptText("mobile_please_provide_both_a_scheduled_time_and_a")});
                 return;
             }
 
             // If editing, delete original task from backend only now that user is committing changes
             if (currentlyEditingTaskId) {
-                sendToPython({ action: "delete_schedule", id: currentlyEditingTaskId });
+                sendToBridge({ action: "delete_schedule", id: currentlyEditingTaskId });
             }
 
             const scheduleCommand = '/schedule ' + agent + ' ' + time_str + (date_str ? ' ' + date_str : '') + ' ' + repeat + ' ' + prompt_text;
-            sendToPython({ action: "input", text: scheduleCommand });
+            sendToBridge({ action: "input", text: scheduleCommand });
 
             resetScheduleForm();
             setTimeout(() => {
-                sendToPython({ action: "get_schedules" });
+                sendToBridge({ action: "get_schedules" });
             }, 200);
         };
 
@@ -5058,9 +5025,9 @@ const COMPLETE_CLIENT_HTML = `
             const authBtn = document.getElementById('btn-chatgpt-auth');
             const statusEl = document.getElementById('chatgpt-auth-status');
             authBtn.disabled = true;
-            authBtn.innerText = '⏳ Waiting for browser sign-in...';
-            if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-teal);">Please complete sign-in in your browser...</span>';
-            sendToPython({ action: "start_chatgpt_oauth" });
+            authBtn.innerText = ${scriptText("mobile_waiting_for_browser_sign_in")};
+            if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-teal);">${htmlText("mobile_please_complete_sign_in_in_your_browser")}</span>';
+            sendToBridge({ action: "start_chatgpt_oauth" });
         };
 
         function syncColorPicker(pickerId, textId, defaultColor = "#3ddbd9") {
@@ -5147,7 +5114,7 @@ const COMPLETE_CLIENT_HTML = `
             document.getElementById('cfg-agent-backup-key').value = agent.backup_api_key || "";
 
             const copySelect = document.getElementById('cfg-copy-from-agent');
-            copySelect.innerHTML = '<option value="">Manual Entry</option>';
+            copySelect.innerHTML = '<option value="">${htmlText("mobile_manual_entry")}</option>';
             const namesToUse = (allAgentNames && allAgentNames.length > 0) ? allAgentNames : cachedAgents.map(a => a.name);
             namesToUse.forEach(name => {
                 if (name !== agent.name) {
@@ -5193,7 +5160,7 @@ const COMPLETE_CLIENT_HTML = `
         document.getElementById('btn-save-as-new').onclick = () => saveAgent(true);
         document.getElementById('btn-delete-agent').onclick = () => {
             const name = document.getElementById('cfg-agent-name').value;
-            sendToPython({ action: "delete_agent", name });
+            sendToBridge({ action: "delete_agent", name });
             closeModals();
         };
 
@@ -5201,7 +5168,7 @@ const COMPLETE_CLIENT_HTML = `
             const name = document.getElementById('cfg-agent-name').value.trim();
             const statusEl = document.getElementById('cfg-agent-status-msg');
             if (!name) {
-                if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-red);">Agent name cannot be empty.</span>';
+                if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-red);">${htmlText("mobile_agent_name_cannot_be_empty")}</span>';
                 return;
             }
 
@@ -5212,9 +5179,9 @@ const COMPLETE_CLIENT_HTML = `
 
             const saveBtn = document.getElementById('btn-save-agent');
             const saveNewBtn = document.getElementById('btn-save-as-new');
-            if (saveBtn) { saveBtn.disabled = true; saveBtn.innerText = 'Verifying...'; }
+            if (saveBtn) { saveBtn.disabled = true; saveBtn.innerText = ${scriptText("mobile_verifying")}; }
             if (saveNewBtn) { saveNewBtn.disabled = true; }
-            if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-yellow);">⏳ Verifying model & translating backstory...</span>';
+            if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-yellow);">${htmlText("mobile_saving_agent_settings")}</span>';
 
             const fields = {
                 name: name,
@@ -5237,7 +5204,7 @@ const COMPLETE_CLIENT_HTML = `
                 disabled_tools: disabled
             };
 
-            sendToPython({ 
+            sendToBridge({
                 action: "save_agent_data", 
                 fields, 
                 is_new: isNew,
@@ -5311,135 +5278,96 @@ const COMPLETE_CLIENT_HTML = `
                 tool_result_visibility: document.getElementById('cfg-tool-vis').value,
                 keep_verbatim_count: parseInt(document.getElementById('cfg-keep-verbatim-count').value) || 2
             };
-            sendToPython({ action: "save_global_settings", settings });
+            sendToBridge({ action: "save_global_settings", settings });
             closeModals();
         };
 
+        const interactionQueue = [];
+        let activeInteraction = null;
+
         function showToolModal(msg) {
-            currentCallId = msg.call_id;
-            const titleEl = document.getElementById('modal-tool-title');
-            const descEl = document.getElementById('modal-tool-desc');
-            const argsEl = document.getElementById('modal-tool-args');
-            const clarifyBox = document.getElementById('clarify-input-box');
-            const clarifyInput = document.getElementById('clarify-user-input');
-            const optionsBox = document.getElementById('clarify-options-container');
-            const approveBtn = document.getElementById('btn-approve');
-
-            optionsBox.innerHTML = '';
-
-            if (msg.tool_name === "get_user_clarification") {
-                titleEl.style.color = 'var(--brand-teal)';
-                titleEl.innerText = 'Clarification Required: ' + msg.agent_name;
-                descEl.innerText = 'Select an option or provide a custom response for ' + msg.agent_name + ':';
-                argsEl.style.display = 'none';
-
-                const options = (msg.arguments && msg.arguments.options) ? msg.arguments.options : [];
-                if (options.length > 0) {
-                    optionsBox.style.display = 'flex';
-                    options.forEach(function(opt) {
-                        const pill = document.createElement('div');
-                        pill.style.cssText = 'background: var(--bg-card); border: 1px solid var(--brand-teal); border-radius: 8px; padding: 9px 12px; font-size: 0.84rem; color: var(--text-main); cursor: pointer; font-weight: 500; transition: all 0.2s ease;';
-                        pill.innerHTML = '<span> ' + window.electronAPI.escapeHtml(opt) + '</span>';
-                        pill.onclick = function() {
-                            document.getElementById('tool-modal').style.display = 'none';
-                            sendToPython({
-                                action: "tool_response",
-                                call_id: currentCallId,
-                                approved: true,
-                                response: opt
-                            });
-                        };
-                        optionsBox.appendChild(pill);
-                    });
-                } else {
-                    optionsBox.style.display = 'none';
-                }
-
-                clarifyBox.style.display = 'block';
-                clarifyInput.value = '';
-                approveBtn.innerText = 'Submit Response';
-                setTimeout(function() { clarifyInput.focus(); }, 120);
-            } else {
-                titleEl.style.color = 'var(--brand-yellow)';
-                titleEl.innerText = 'Tool Authorization: ' + msg.tool_name + ' (' + msg.agent_name + ')';
-                descEl.innerText = 'The agent has requested execution of the following action:';
-                argsEl.style.display = 'block';
-                argsEl.innerText = JSON.stringify(msg.arguments, null, 2);
-                optionsBox.style.display = 'none';
-                clarifyBox.style.display = 'none';
-                approveBtn.innerText = 'Approve';
-            }
-
-            document.getElementById('tool-modal').style.display = 'flex';
+            interactionQueue.push(msg);
+            advanceInteraction();
         }
 
-        document.getElementById('btn-approve').onclick = function() {
-            document.getElementById('tool-modal').style.display = 'none';
-            const clarifyVal = document.getElementById('clarify-user-input').value.trim();
-            sendToPython({ 
-                action: "tool_response", 
-                call_id: currentCallId, 
-                approved: true,
-                response: clarifyVal || true
+        function advanceInteraction() {
+            const modal = document.getElementById('tool-modal');
+            if (activeInteraction) return;
+            const msg = interactionQueue.shift();
+            modal.style.display = msg ? 'flex' : 'none';
+            if (!msg) return;
+            activeInteraction = msg;
+            const title = document.getElementById('modal-tool-title');
+            const description = document.getElementById('modal-tool-desc');
+            const details = document.getElementById('modal-tool-args');
+            const input = document.getElementById('clarify-user-input');
+            const inputBox = document.getElementById('clarify-input-box');
+            const options = document.getElementById('clarify-options-container');
+            const approve = document.getElementById('btn-approve');
+            const terminal = msg.session_id !== undefined;
+            const clarification = msg.tool_name === 'get_user_clarification';
+
+            input.value = '';
+            input.type = terminal && msg.secret ? 'password' : 'text';
+            inputBox.style.display = terminal || clarification ? 'block' : 'none';
+            details.style.display = clarification ? 'none' : 'block';
+            details.innerText = terminal ? msg.prompt : JSON.stringify(msg.arguments, null, 2);
+            options.replaceChildren();
+            options.style.display = clarification && msg.arguments?.options?.length ? 'flex' : 'none';
+
+            if (terminal) {
+                title.innerText = formatMobileText(${scriptText("mobile_lite_terminal_input")}, { agent: msg.agent_name });
+                description.innerText = msg.command;
+                approve.innerText = ${scriptText("mobile_lite_submit_terminal")};
+            } else if (clarification) {
+                title.innerText = formatMobileText(${scriptText("mobile_clarification_required_agent")}, { agent: msg.agent_name });
+                description.innerText = formatMobileText(${scriptText("mobile_select_an_option_or_provide_a_custom_response")}, { agent: msg.agent_name });
+                approve.innerText = ${scriptText("mobile_submit_response")};
+                (msg.arguments?.options || []).forEach(option => {
+                    const button = document.createElement('button');
+                    button.className = 'modal-btn btn-secondary';
+                    button.textContent = option;
+                    button.onclick = () => finishInteraction(true, option);
+                    options.appendChild(button);
+                });
+            } else {
+                title.innerText = formatMobileText(${scriptText("mobile_tool_authorization_tool_agent")}, { tool: msg.tool_name, agent: msg.agent_name });
+                description.innerText = ${scriptText("mobile_the_agent_has_requested_execution_of_the_following")};
+                approve.innerText = ${scriptText("mobile_approve")};
+            }
+            if (terminal || clarification) input.focus();
+        }
+
+        function cancelInteraction(callId) {
+            const index = interactionQueue.findIndex(interaction => interaction.call_id === callId);
+            if (index !== -1) interactionQueue.splice(index, 1);
+            if (activeInteraction?.call_id === callId) {
+                activeInteraction = null;
+                advanceInteraction();
+            }
+        }
+
+        function finishInteraction(approved, response = '') {
+            if (!activeInteraction) return;
+            const msg = activeInteraction;
+            sendToBridge({
+                action: 'tool_response', call_id: msg.call_id, approved, response,
+                operation: msg.session_id !== undefined ? 'input' : undefined,
             });
-        };
+            cancelInteraction(msg.call_id);
+        }
 
-        document.getElementById('clarify-user-input').addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') {
-                document.getElementById('btn-approve').click();
-            }
+        document.getElementById('btn-approve').onclick = () => {
+            finishInteraction(true, document.getElementById('clarify-user-input').value);
+        };
+        document.getElementById('clarify-user-input').addEventListener('keydown', event => {
+            if (event.key === 'Enter') document.getElementById('btn-approve').click();
         });
-
-        document.getElementById('btn-reject').onclick = function() {
-            document.getElementById('tool-modal').style.display = 'none';
-            sendToPython({ action: "tool_response", call_id: currentCallId, approved: false, response: false });
+        document.getElementById('btn-reject').onclick = () => finishInteraction(false);
+        document.getElementById('btn-modal-abort').onclick = () => {
+            finishInteraction(false);
+            sendToBridge({ action: 'abort' });
         };
-
-        document.getElementById('btn-modal-abort').onclick = function() {
-            document.getElementById('tool-modal').style.display = 'none';
-            sendToPython({ action: "tool_response", call_id: currentCallId, approved: false, response: false });
-            sendToPython({ action: "abort" });
-            workingAgentsMap.clear();
-            workingIndicator.style.display = "none";
-            stopReactorAnimation();
-            appendLog("[bold red]Operation Aborted by User.[/bold red]", false);
-        };
-
-        
-
-        document.getElementById('btn-keyring-bio').onclick = () => {
-            const pwd = document.getElementById('keyring-password-input').value;
-            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                window.ReactNativeWebView.postMessage(JSON.stringify({ 
-                    type: "_trigger_biometrics", 
-                    password: pwd 
-                }));
-            }
-        };
-
-        document.getElementById('btn-keyring-unlock').onclick = () => {
-            const pwd = document.getElementById('keyring-password-input').value;
-            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                window.ReactNativeWebView.postMessage(JSON.stringify({ type: "_cache_keyring_pwd", password: pwd }));
-            }
-            sendToPython({ action: "keyring_unlock", password: pwd });
-        };
-
-        document.getElementById('btn-keyring-reset').onclick = () => {
-            const pwd = document.getElementById('keyring-password-input').value;
-            if (!pwd) {
-                document.getElementById('keyring-error-msg').innerText = "Please enter a password to reset.";
-                return;
-            }
-            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                window.ReactNativeWebView.postMessage(JSON.stringify({ type: "_cache_keyring_pwd", password: pwd }));
-            }
-            sendToPython({ action: "keyring_reset", password: pwd });
-        };
-
-        document.getElementById('keyring-password-input').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') document.getElementById('btn-keyring-unlock').click();
-        });
 
         // --- FIND & REPLACE CONTROLLER ---
         function openFindReplaceModal() {
@@ -5461,7 +5389,7 @@ const COMPLETE_CLIENT_HTML = `
             const statusEl = document.getElementById('fr-status-msg');
 
             if (!searchTerm) {
-                statusEl.innerText = "Please enter search text.";
+                statusEl.innerText = ${scriptText("mobile_please_enter_search_text")};
                 return;
             }
 
@@ -5486,11 +5414,11 @@ const COMPLETE_CLIENT_HTML = `
             });
 
             if (matches.length === 0) {
-                statusEl.innerText = "String not found.";
+                statusEl.innerText = ${scriptText("mobile_string_not_found")};
                 return;
             }
 
-            statusEl.innerText = 'Found ' + matches.length + ' matches.';
+            statusEl.innerText = formatMobileText(${scriptText("mobile_found_count_matches")}, { count: matches.length });
 
             matches.forEach(m => {
                 const range = document.createRange();
@@ -5533,7 +5461,7 @@ const COMPLETE_CLIENT_HTML = `
             allMarks.forEach(mark => {
                 mark.outerHTML = replaceText;
             });
-            document.getElementById('fr-status-msg').innerText = 'Replaced ' + count + ' occurrences.';
+            document.getElementById('fr-status-msg').innerText = formatMobileText(${scriptText("mobile_replaced_count_occurrences")}, { count });
         };
     </script>
 </body>
@@ -5548,11 +5476,25 @@ export default function App() {
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
 
   const [isInitializing, setIsInitializing] = useState(true);
-  const [initStatus, setInitStatus] = useState('Initializing Termux engine...');
+  const [initStatus, setInitStatus] = useState(uiText("mobile_initializing_termux_engine"));
   const [termuxLogs, setTermuxLogs] = useState([]);
   const [showTermuxModal, setShowTermuxModal] = useState(false);
   const [termuxInput, setTermuxInput] = useState('');
   const [fatalError, setFatalError] = useState(null);
+  const [isLocked, setIsLocked] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
+  const [rememberPassword, setRememberPassword] = useState(false);
+  const [authPending, setAuthPending] = useState(false);
+  const passwordRef = useRef('');
+  const pendingUnlock = useRef(null);
+  const requestSequence = useRef(0);
+  const webViewReady = useRef(false);
+  const webQueue = useRef([]);
+  const temporaryShares = useRef(new Map());
+  const fullAutoAuthorized = useRef(false);
 
   // Catch unhandled JS errors and show them on-screen
   useEffect(() => {
@@ -5570,259 +5512,178 @@ export default function App() {
     setTermuxLogs((prev) => [...prev.slice(-200), { time, level, message }]);
   }, []);
 
-  // Biometric Keyring Unlock Routine with immediate UI feedback
-  // Auto-resummon biometric prompt when returning to the app if keyring is still locked
-  useEffect(() => {
-    const handleAppStateChange = (nextAppState) => {
-      if (nextAppState === 'active') {
-        webViewRef.current?.injectJavaScript(`
-          (function() {
-            const modal = document.getElementById('keyring-modal');
-            if (modal && (modal.style.display === 'flex' || window.getComputedStyle(modal).display === 'flex')) {
-              if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                window.ReactNativeWebView.postMessage(JSON.stringify({ type: "_trigger_biometrics" }));
-              }
-            }
-          })();
-          true;
-        `);
-      }
-    };
-
-    const sub = AppState.addEventListener('change', handleAppStateChange);
-    return () => sub.remove();
+  const relayToWeb = useCallback((message) => {
+    if (!webViewReady.current) {
+      webQueue.current.push(message);
+      return;
+    }
+    const raw = JSON.stringify(JSON.stringify(message));
+    webViewRef.current?.injectJavaScript(`
+      window.__receiveFromBridge?.(${raw});
+      true;
+    `);
   }, []);
 
-  const triggerBiometricUnlock = useCallback(async (fallbackPwd = '') => {
+  const sendRequest = useCallback(async (request, password = passwordRef.current, id = String(++requestSequence.current)) => {
+    if (!password) return;
+    await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
+  }, []);
+
+  const unlock = useCallback(async (password, initialize = false, save = false) => {
+    if (!password || pendingUnlock.current) return;
+    const id = String(++requestSequence.current);
+    pendingUnlock.current = { id, password, save };
+    setAuthPending(true);
+    setAuthError('');
     try {
-      let secret = await SecureStore.getItemAsync('federaide_keyring_secret');
-      
-      // If user typed a password in the input field, use and cache it
-      if (fallbackPwd && fallbackPwd.trim()) {
-        secret = fallbackPwd.trim();
-        await SecureStore.setItemAsync('federaide_keyring_secret', secret);
-      }
-
-      if (!secret) {
-        addTermuxLog('[AUTH] No saved Keyring secret found in KeyStore. Enter password once to register.', 'warn');
-        webViewRef.current?.injectJavaScript(`
-          (function() {
-            const errEl = document.getElementById('keyring-error-msg');
-            if (errEl) errEl.innerText = "Enter password once & unlock to enable biometrics.";
-          })();
-          true;
-        `);
-        return false;
-      }
-
-      const authResult = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Unlock FEDERaiDE Keyring',
-        cancelLabel: 'Use Password',
-        disableDeviceFallback: false,
-      });
-
-      if (authResult.success) {
-        addTermuxLog('[AUTH] Biometric authentication verified. Unlocking Keyring...', 'success');
-        if (TermuxNative && TermuxNative.sendToPython) {
-          TermuxNative.sendToPython(JSON.stringify({
-            action: 'keyring_unlock',
-            password: secret,
-          }));
-        }
-        return true;
-      } else {
-        addTermuxLog('[AUTH] Biometric prompt cancelled or failed.', 'warn');
-        webViewRef.current?.injectJavaScript(`
-          (function() {
-            const errEl = document.getElementById('keyring-error-msg');
-            if (errEl) errEl.innerText = "Biometric authentication cancelled.";
-          })();
-          true;
-        `);
-      }
-    } catch (bioErr) {
-      console.error('[Biometrics Error]', bioErr);
-      addTermuxLog(`[AUTH Error] ${bioErr.message}`, 'error');
+      await sendRequest({ action: initialize ? 'keyring_initialize' : 'keyring_unlock' }, password, id);
+    } catch (_) {
+      pendingUnlock.current = null;
+      setAuthPending(false);
+      setAuthError(uiText('mobile_lite_action_failed'));
     }
-    return false;
-  }, [addTermuxLog]);
+  }, [sendRequest]);
 
-  const isInitializingRef = useRef(false);
+  const triggerBiometricUnlock = useCallback(async () => {
+    try {
+      const secret = await SecureStore.getItemAsync(KEYSTORE_PASSWORD_KEY, {
+        ...SECURE_STORE_OPTIONS,
+        authenticationPrompt: uiText('mobile_lite_biometric_unlock'),
+      });
+      if (secret) await unlock(secret);
+      else setAuthError(uiText('mobile_lite_biometric_not_set'));
+    } catch (_) {
+      setAuthError(uiText('mobile_biometric_authentication_cancelled'));
+    }
+  }, [unlock]);
 
   useEffect(() => {
-    let isMounted = true;
-
-    // Request notification permissions
+    if (!TermuxNative) {
+      setInitStatus(uiText('mobile_lite_action_failed'));
+      return;
+    }
+    let mounted = true;
     Notifications.requestPermissionsAsync().catch(() => {});
 
-    async function initTermuxAndBridge() {
-      if (isInitializingRef.current) return;
-      isInitializingRef.current = true;
-
+    const logSub = termuxEmitter?.addListener('onTermuxLog', (event) => {
+      const message = event?.message || '';
+      addTermuxLog(message, message.includes('[STDERR]') ? 'error' : 'info');
+    });
+    const messageSub = termuxEmitter?.addListener('onLiteMessage', ({ raw }) => {
       try {
-        if (!TermuxNative) {
-          addTermuxLog('[WARN] TermuxNative module not detected.');
+        const message = JSON.parse(raw);
+        if (message.type === 'ready') {
+          if (message.protocol !== PROTOCOL_VERSION) {
+            setInitStatus(uiText('mobile_lite_protocol_mismatch'));
+            return;
+          }
           setIsInitializing(false);
           return;
         }
-        // Check if there was a native crash from a previous launch
-        try {
-          if (TermuxNative.getLastCrashLog) {
-            const crash = await TermuxNative.getLastCrashLog();
-            if (crash) {
-              addTermuxLog(`[PREVIOUS NATIVE CRASH]\n${crash}`, 'error');
-              setShowTermuxModal(true);
+        if (message.type === 'response') {
+          const unlockAttempt = pendingUnlock.current;
+          if (unlockAttempt?.id === message.id) {
+            pendingUnlock.current = null;
+            setAuthPending(false);
+            if (!message.ok) {
+              if (message.code === 'keyring_uninitialized') setNeedsPasswordSetup(true);
+              else {
+                if (message.code === 'keyring_exists') setNeedsPasswordSetup(false);
+                setAuthError(bridgeError(message.code));
+              }
+              return;
             }
-          }
-        } catch (_) {}
-        // 1. Unpack bootstrap & proot
-        if (isMounted) setInitStatus('Extracting Termux rootfs...');
-        addTermuxLog('[INIT] Setting up Termux environment...');
-        await TermuxNative.setupEnvironment();
-
-        // 2. Check if federaide is installed in the uv environment or system
-        if (isMounted) setInitStatus('Checking FEDERaiDE engine...');
-        addTermuxLog('[INIT] Checking FEDERaiDE package installation...');
-        const checkInstalled = await TermuxNative.executeCommand(
-          'bash',
-          ['-c', 'if [ -d "$HOME/.local/share/uv/tools/federaide" ] || python3 -c "import federate" 2>/dev/null; then echo "OK"; else echo "MISSING"; fi'],
-          ''
-        );
-
-        if (!checkInstalled.output || !checkInstalled.output.includes('OK')) {
-          if (isMounted) setInitStatus('Running FEDERaiDE installer script (install.sh)...');
-          addTermuxLog('[INIT] FEDERaiDE missing. Launching install.sh...');
-          
-          const installResult = await TermuxNative.executeCommand(
-            'bash',
-            ['-c', 'cd "$HOME" && . "$HOME/install.sh"'],
-            ''
-          );
-
-          if (installResult.exitCode !== 0) {
-            addTermuxLog(`[ERROR] Installer failed with code ${installResult.exitCode}. Halting.`, 'error');
-            if (isMounted) setInitStatus(`Installer failed (code ${installResult.exitCode}). Check console.`);
+            passwordRef.current = unlockAttempt.password;
+            setPasswordInput('');
+            setPasswordConfirmation('');
+            setIsLocked(false);
+            setNeedsPasswordSetup(false);
+            if (unlockAttempt.save) {
+              SecureStore.setItemAsync(KEYSTORE_PASSWORD_KEY, unlockAttempt.password, {
+                ...SECURE_STORE_OPTIONS,
+                authenticationPrompt: uiText('mobile_lite_biometric_unlock'),
+              }).catch(() => addTermuxLog(uiText('mobile_lite_biometric_save_failed'), 'error'));
+            }
+            sendRequest({ action: 'get_global_settings' }).catch(() => {});
+          } else if (message.code === 'authentication_required' || message.code === 'authentication_failed') {
+            passwordRef.current = '';
+            setIsLocked(true);
+            setAuthError(bridgeError(message.code));
             return;
           }
+          if (message.action === 'prepare_share' && message.ok) {
+            Sharing.shareAsync(`file://${message.path}`, {
+              dialogTitle: uiText('mobile_share_filename', { filename: message.filename }),
+              mimeType: message.mime_type,
+            }).catch(() => addTermuxLog(uiText('mobile_lite_action_failed'), 'error'));
+          }
+          if (message.action === 'import_shared_file') {
+            const uri = temporaryShares.current.get(message.id);
+            temporaryShares.current.delete(message.id);
+            if (uri) FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+            if (message.ok) {
+              webViewRef.current?.injectJavaScript(`
+                window.handleIncomingSharedFile?.(${JSON.stringify(message.filename)});
+                true;
+              `);
+            }
+          }
         }
-
-        // 3. Optional Core Update check via official update.sh script
-        if (isMounted) setInitStatus('Checking for core library updates...');
-        addTermuxLog('[INIT] Running update.sh to fetch latest federaide package...');
-        try {
-          await TermuxNative.executeCommand(
-            'bash',
-            ['-c', 'export GIT_DISCOVERY_ACROSS_FILESYSTEM="1"'],
-            ''
-          );
-        } catch (updateErr) {
-          addTermuxLog('[WARN] Update check skipped or failed, continuing with local version.', 'warn');
+        if (message.type === 'ai_end' && AppState.currentState !== 'active') {
+          triggerBackgroundNotification(message.agent, uiText('mobile_new_response_ready'));
         }
+        webEvents(message).forEach(relayToWeb);
+      } catch (_) {
+        addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
+      }
+    });
+    const exitSub = termuxEmitter?.addListener('onLiteExit', ({ code }) => {
+      passwordRef.current = '';
+      pendingUnlock.current = null;
+      setAuthPending(false);
+      setIsLocked(true);
+      setIsInitializing(true);
+      setInitStatus(uiText('mobile_lite_exited_code', { code }));
+    });
 
-        // 4. Start the persistent local agent bridge (stdio IPC)
-        if (isMounted) setInitStatus('Starting local agent bridge...');
-        addTermuxLog('[INIT] Starting Python backend bridge...');
-        await TermuxNative.startPythonBridge();
-
-        if (isMounted) {
-          setInitStatus('Loading AI personas & episodic memory...');
-          addTermuxLog('[INIT] Python bridge spawned, awaiting core readiness...');
-        }
+    async function start() {
+      try {
+        const crash = await TermuxNative.getLastCrashLog();
+        if (crash) addTermuxLog(crash, 'error');
+        if (mounted) setInitStatus(uiText('mobile_extracting_termux_rootfs'));
+        await TermuxNative.setupEnvironment();
+        if (mounted) setInitStatus(uiText('mobile_starting_local_agent_bridge'));
+        await TermuxNative.startLiteBridge();
       } catch (err) {
-        console.error('[Termux Init Error]', err);
-        addTermuxLog(`[ERROR] Initialization failed: ${err.message}`, 'error');
-        if (isMounted) {
-          setInitStatus(`Initialization failed: ${err.message}`);
-        }
+        if (mounted) setInitStatus(uiText('mobile_initialization_failed_error', { error: err.message }));
       }
     }
-
-    initTermuxAndBridge();
-
-    // Listen for Termux native events
-    const logListener = (event) => {
-      const logMsg = typeof event === 'string' ? event : (event?.message || '');
-      addTermuxLog(logMsg, logMsg.includes('[STDERR]') ? 'error' : 'info');
+    start();
+    return () => {
+      mounted = false;
+      logSub?.remove();
+      messageSub?.remove();
+      exitSub?.remove();
+      passwordRef.current = '';
+      pendingUnlock.current = null;
     };
+  }, [addTermuxLog, relayToWeb, sendRequest]);
 
-    const pyListener = (event) => {
-      try {
-        const rawMsg = typeof event === 'string' ? event : (event?.raw || '');
-
-        // Seamlessly dismiss the loader the moment Python reports ready status or requests Keyring unlock
-        if (rawMsg) {
-          if (rawMsg.includes('"keyring_unlock_required"')) {
-            setIsInitializing(false);
-            triggerBiometricUnlock();
-          } else if (
-            rawMsg.includes('"init"') ||
-            rawMsg.includes('"status_bar"') ||
-            rawMsg.includes('"keyring_unlock_success"')
-          ) {
-            setIsInitializing(false);
-          }
-
-          // Trigger native system chime & notification if app is in background
-          if (AppState.currentState !== 'active') {
-            try {
-              const parsed = typeof rawMsg === 'string' ? JSON.parse(rawMsg) : rawMsg;
-              if (parsed.type === 'message_block') {
-                const header = (parsed.header || 'Agent').replace(/:\s*$/, '').replace(/\[\/?.*?\]/g, '');
-                triggerBackgroundNotification(`✦ ${header}`, parsed.content || 'New response ready.');
-              } else if (parsed.type === 'tool_result' || parsed.type === 'tool_error') {
-                const isErr = parsed.type === 'tool_error';
-                const title = isErr ? `⚠️ Tool Error (${parsed.agent || 'Agent'})` : `✓ Action Complete (${parsed.agent || 'Agent'})`;
-                triggerBackgroundNotification(title, parsed.summary || 'Tool finished execution.');
-              }
-            } catch (_) {}
-          }
-        }
-
-        const injectedCode = `(function() {
-          if (typeof window.__receiveFromPython === 'function') {
-            window.__receiveFromPython(${JSON.stringify(rawMsg)});
-          } else {
-            window.__pendingQueue = window.__pendingQueue || [];
-            try { window.__pendingQueue.push(JSON.parse(${JSON.stringify(rawMsg)})); } catch(e) {}
-          }
-        })(); true;`;
-        webViewRef.current?.injectJavaScript(injectedCode);
-      } catch (err) {
-        console.error('[Bridge UI Relay Error]', err);
-      }
-    };
-
-    const termuxLogSub = termuxEmitter
-      ? termuxEmitter.addListener('onTermuxLog', logListener)
-      : NativeModules.DeviceEventEmitter?.addListener('onTermuxLog', logListener);
-
-    const pyMsgSub = termuxEmitter
-      ? termuxEmitter.addListener('onPythonMessage', pyListener)
-      : NativeModules.DeviceEventEmitter?.addListener('onPythonMessage', pyListener);
-
-    const backAction = () => {
+  useEffect(() => {
+    const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
       if (showTermuxModal) {
         setShowTermuxModal(false);
         return true;
       }
-
       webViewRef.current?.injectJavaScript(`
         if (typeof closeModals === 'function') closeModals();
         if (typeof toggleDrawer === 'function') toggleDrawer(false);
         true;
       `);
       return false;
-    };
-
-    const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
-
-    return () => {
-      isMounted = false;
-      termuxLogSub.remove();
-      pyMsgSub.remove();
-      backHandler.remove();
-    };
-  }, []);
+    });
+    return () => backHandler.remove();
+  }, [showTermuxModal]);
 
   // Auto-scroll the setup logs and termux console
   useEffect(() => {
@@ -5834,78 +5695,58 @@ export default function App() {
       }
   }, [termuxLogs, isInitializing, showTermuxModal]);
 
-  // Process incoming share intents from external apps using expo-share-intent
   useEffect(() => {
-    if (hasShareIntent && !isInitializing && shareIntent) {
-      const processIncomingShare = async () => {
-        try {
-          addTermuxLog(`[Share Intent] Processing: ${JSON.stringify(shareIntent)}`);
-
-          let fileList = [];
-          if (shareIntent.files && Array.isArray(shareIntent.files) && shareIntent.files.length > 0) {
-            fileList = shareIntent.files;
-          } else if (shareIntent.value && (shareIntent.type === 'file' || shareIntent.type === 'media')) {
-            fileList = [{ path: String(shareIntent.value), fileName: String(shareIntent.value).split('/').pop() }];
+    if (!hasShareIntent || isInitializing || isLocked || !shareIntent) return;
+    const processIncomingShare = async () => {
+      try {
+        const files = shareIntent.files?.length
+          ? shareIntent.files
+          : shareIntent.value && ['file', 'media'].includes(shareIntent.type)
+            ? [{ path: String(shareIntent.value) }]
+            : [];
+        for (const file of files) {
+          const source = file.path || file.contentUrl || file.uri;
+          if (!source || !FileSystem.cacheDirectory) continue;
+          const name = (file.fileName || file.name || source.split('/').pop() || 'shared').split('?')[0];
+          const id = String(++requestSequence.current);
+          const sourcePath = `mobile-share-${Date.now()}-${id}`;
+          const temporaryUri = FileSystem.cacheDirectory + sourcePath;
+          const filename = name.replace(/[^a-zA-Z0-9._-]/g, '_');
+          try {
+            await FileSystem.copyAsync({ from: source, to: temporaryUri });
+            temporaryShares.current.set(id, temporaryUri);
+            await sendRequest({ action: 'import_shared_file', source_path: sourcePath, filename }, passwordRef.current, id);
+          } catch (err) {
+            temporaryShares.current.delete(id);
+            await FileSystem.deleteAsync(temporaryUri, { idempotent: true }).catch(() => {});
+            throw err;
           }
-
-          if (fileList.length > 0) {
-            for (const f of fileList) {
-              const uri = f.path || f.contentUrl || f.uri;
-              if (!uri) continue;
-
-              let filename = f.fileName || f.name || uri.split('/').pop() || `shared_${Date.now()}`;
-              if (filename.includes('?')) filename = filename.split('?')[0];
-
-              // Clean file URI prefix for direct on-device copy
-              const cleanSourcePath = uri.replace('file://', '');
-
-              if (TermuxNative && TermuxNative.sendToPython) {
-                TermuxNative.sendToPython(JSON.stringify({
-                  action: "import_shared_file",
-                  source_path: cleanSourcePath,
-                  filename: filename
-                }));
-              }
-
-              addTermuxLog(`[Share Intent] Imported to workspace: ${filename}`, 'success');
-
-              // Inject &<filename> into chat input bar and focus
-              webViewRef.current?.injectJavaScript(`
-                if (typeof window.handleIncomingSharedFile === 'function') {
-                  window.handleIncomingSharedFile(${JSON.stringify(filename)});
-                }
-                true;
-              `);
-            }
-          }
-        } catch (err) {
-          console.error('[Share Intent Process Error]', err);
-          addTermuxLog(`[Share Intent Error] ${err.message}`, 'error');
-        } finally {
-          resetShareIntent();
         }
-      };
-      processIncomingShare();
-    }
-  }, [hasShareIntent, shareIntent, isInitializing, resetShareIntent, addTermuxLog]);
+      } catch (err) {
+        addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
+      } finally {
+        resetShareIntent();
+      }
+    };
+    processIncomingShare();
+  }, [hasShareIntent, shareIntent, isInitializing, isLocked, resetShareIntent, addTermuxLog, sendRequest]);
 
-
-  // Forward IPC messages from WebView directly into Python's stdin
   const handleWebViewMessage = useCallback(async (event) => {
     try {
       const rawData = event.nativeEvent.data;
       const parsed = JSON.parse(rawData);
+      if (!passwordRef.current) return;
 
       if (parsed.type === '_request_full_auto_auth') {
         try {
           const authResult = await LocalAuthentication.authenticateAsync({
-            promptMessage: 'Authorize Full-Auto Execution Mode',
-            cancelLabel: 'Cancel',
+            promptMessage: uiText('mobile_lite_authorize_full_auto'),
+            cancelLabel: uiText('mobile_cancel'),
             disableDeviceFallback: false,
           });
 
           if (authResult.success) {
-            addTermuxLog('[AUTH] Biometric verification confirmed. FULL-AUTO mode enabled.', 'success');
+            fullAutoAuthorized.current = true;
             webViewRef.current?.injectJavaScript(`
               if (typeof window.__confirmFullAutoMode === 'function') {
                 window.__confirmFullAutoMode();
@@ -5913,7 +5754,7 @@ export default function App() {
               true;
             `);
           } else {
-            addTermuxLog('[AUTH] Full-Auto biometric authorization cancelled or failed.', 'warn');
+            addTermuxLog(uiText("mobile_auth_full_auto_biometric_authorization_cancelled_or_failed"), 'warn');
             webViewRef.current?.injectJavaScript(`
               if (typeof window.__rejectFullAutoMode === 'function') {
                 window.__rejectFullAutoMode();
@@ -5928,8 +5769,8 @@ export default function App() {
         return;
       }
 
-      if (parsed.type === '_open_url' && parsed.url) {
-        Linking.openURL(parsed.url);
+      if (parsed.type === '_open_url' && /^https?:\/\//i.test(parsed.url)) {
+        await Linking.openURL(parsed.url);
         return;
       }
       
@@ -5938,60 +5779,23 @@ export default function App() {
           return;
       }
 
-      if (parsed.type === '_trigger_biometrics') {
-        triggerBiometricUnlock(parsed.password);
-        return;
+      if (parsed.action === 'set_mode' && parsed.mode === 'EXECUTE') {
+        if (!fullAutoAuthorized.current) return;
+        fullAutoAuthorized.current = false;
       }
-
-      // Auto-cache password to secure hardware storage whenever user enters or resets it
-      if ((parsed.action === 'keyring_unlock' || parsed.action === 'keyring_reset') && parsed.password) {
-        SecureStore.setItemAsync('federaide_keyring_secret', String(parsed.password).trim())
-          .then(() => addTermuxLog('[AUTH] Keyring password saved to hardware KeyStore for biometrics.', 'success'))
-          .catch((e) => console.warn('[SecureStore Cache Error]', e));
-      }
-
-      if (parsed.type === '_share_file_path') {
-        try {
-          const destUri = `${FileSystem.cacheDirectory}${parsed.filename}`;
-          
-          if (await Sharing.isAvailableAsync()) {
-            await Sharing.shareAsync(destUri, {
-              mimeType: parsed.mime_type || 'application/octet-stream',
-              dialogTitle: `Share ${parsed.filename}`,
-            });
-          } else {
-            addTermuxLog('[WARN] Sharing is not available on this device.', 'error');
-          }
-        } catch (shareErr) {
-          console.error('[Share Error]', shareErr);
-          addTermuxLog(`[Share Error] ${shareErr.message}`, 'error');
-          // Fallback if cacheDirectory path resolution differed
-          try {
-            await Sharing.shareAsync(`file://${parsed.path}`, {
-              mimeType: parsed.mime_type || 'application/octet-stream',
-              dialogTitle: `Share ${parsed.filename}`,
-            });
-          } catch (fallbackErr) {
-            addTermuxLog(`[Share Fallback Error] ${fallbackErr.message}`, 'error');
-          }
-        }
-        return;
-      }
-
-      if (TermuxNative && TermuxNative.sendToPython) {
-        TermuxNative.sendToPython(rawData);
-      }
-    } catch (e) {
-      console.error('[WebView Message Forward Error]', e);
+      const request = requestForWebView(parsed);
+      if (request) await sendRequest(request);
+    } catch (_) {
+      addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }
-  }, []);
+  }, [addTermuxLog, sendRequest]);
 
   if (fatalError) {
     return (
       <SafeAreaView style={[styles.container, { padding: 20, backgroundColor: '#150606' }]}>
         <StatusBar barStyle="light-content" backgroundColor="#150606" />
         <Text style={{ color: '#da6057', fontSize: 18, fontWeight: 'bold', marginBottom: 10 }}>
-          Fatal JS Error Caught:
+          {uiText("mobile_fatal_js_error_caught")}
         </Text>
         <ScrollView style={{ flex: 1, backgroundColor: '#090a0d', padding: 10, borderRadius: 8 }}>
           <Text style={{ color: '#f0f2f5', fontFamily: 'monospace', fontSize: 12 }}>
@@ -6002,7 +5806,7 @@ export default function App() {
           style={{ backgroundColor: '#da6057', padding: 12, borderRadius: 8, marginTop: 15, alignItems: 'center' }}
           onPress={() => setFatalError(null)}
         >
-          <Text style={{ color: '#fff', fontWeight: 'bold' }}>Dismiss & Continue</Text>
+          <Text style={{ color: '#fff', fontWeight: 'bold' }}>{uiText("mobile_dismiss_continue")}</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -6037,20 +5841,25 @@ export default function App() {
       <View style={styles.flexContainer}>
         <WebView
           ref={webViewRef}
-          source={{ html: COMPLETE_CLIENT_HTML, baseUrl: 'https://federaide.rocklab.in' }}
+          source={{ html: COMPLETE_CLIENT_HTML, baseUrl: 'https://federaide-mobile.invalid/' }}
           originWhitelist={['*']}
           onMessage={handleWebViewMessage}
+          onLoadStart={() => { webViewReady.current = false; }}
           onLoadEnd={() => {
-            if (TermuxNative && TermuxNative.sendToPython) {
-              TermuxNative.sendToPython(JSON.stringify({ action: 'get_status' }));
+            webViewReady.current = true;
+            const queued = webQueue.current.splice(0);
+            queued.forEach(relayToWeb);
+            if (passwordRef.current && queued.length === 0) {
+              sendRequest({ action: 'get_status' }).catch(() => {});
             }
           }}
+          onShouldStartLoadWithRequest={({ url }) => url === 'about:blank' || url === 'https://federaide-mobile.invalid/'}
           javaScriptEnabled={true}
           domStorageEnabled={true}
           allowFileAccess={false}
           mixedContentMode="never"
           mediaPlaybackRequiresUserAction={false}
-          mediaCapturePermissionGrantType="grant"
+          mediaCapturePermissionGrantType="prompt"
           style={styles.webView}
           scalesPageToFit={false}
           showsVerticalScrollIndicator={false}
@@ -6058,12 +5867,77 @@ export default function App() {
         />
       </View>
 
+      {!isInitializing && isLocked && (
+        <View style={styles.modalBackdrop}>
+          <KeyboardAvoidingView style={styles.modalCard}>
+            <Text style={styles.debugModalTitle}>{uiText(needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_keyring_locked')}</Text>
+            <TextInput
+              style={styles.passwordInput}
+              value={passwordInput}
+              onChangeText={setPasswordInput}
+              placeholder={uiText('mobile_master_password')}
+              placeholderTextColor="#7e8494"
+              editable={!authPending}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {needsPasswordSetup && (
+              <TextInput
+                style={styles.passwordInput}
+                value={passwordConfirmation}
+                onChangeText={setPasswordConfirmation}
+                placeholder={uiText('mobile_lite_confirm_password')}
+                placeholderTextColor="#7e8494"
+                editable={!authPending}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            )}
+            {!!authError && <Text style={styles.authError}>{authError}</Text>}
+            <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: rememberPassword }}
+              disabled={authPending} onPress={() => setRememberPassword(!rememberPassword)}>
+              <Text style={styles.btnTextWhite}>{rememberPassword ? '☑ ' : '☐ '}{uiText('mobile_lite_save_biometrics')}</Text>
+            </TouchableOpacity>
+            {!needsPasswordSetup && (
+              <TouchableOpacity disabled={authPending} onPress={() => {
+                setAuthError('');
+                setNeedsPasswordSetup(true);
+              }}>
+                <Text style={styles.btnTextWhite}>{uiText('mobile_lite_set_password')}</Text>
+              </TouchableOpacity>
+            )}
+            <View style={styles.modalBtnRow}>
+              {!needsPasswordSetup && (
+                <TouchableOpacity style={[styles.btn, styles.btnCancel]} disabled={authPending} onPress={triggerBiometricUnlock}>
+                  <Text style={styles.btnTextWhite}>{uiText('mobile_lite_biometric_unlock')}</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={[styles.btn, styles.btnSave]}
+                disabled={authPending || !passwordInput}
+                onPress={() => {
+                  if (needsPasswordSetup && passwordInput !== passwordConfirmation) {
+                    setAuthError(uiText('mobile_lite_password_mismatch'));
+                    return;
+                  }
+                  unlock(passwordInput, needsPasswordSetup, rememberPassword);
+                }}
+              >
+                <Text style={styles.btnTextBlack}>{uiText(needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_unlock')}</Text>
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
+        </View>
+      )}
+
       {/* Termux Console Debug Modal */}
       {showTermuxModal && (
         <View style={styles.modalBackdrop}>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.modalCard, styles.debugModalCard]}>
             <View style={styles.debugHeaderRow}>
-              <Text style={styles.debugModalTitle}>Termux Backend Console</Text>
+              <Text style={styles.debugModalTitle}>{uiText("mobile_termux_backend_console")}</Text>
               <View style={[styles.statusDot, { backgroundColor: '#3ddbd9' }]} />
             </View>
 
@@ -6074,7 +5948,7 @@ export default function App() {
               nestedScrollEnabled={true}
             >
               {termuxLogs.length === 0 ? (
-                <Text style={styles.debugEmptyText}>No output intercepted yet...</Text>
+                <Text style={styles.debugEmptyText}>{uiText("mobile_no_output_intercepted_yet")}</Text>
               ) : (
                 termuxLogs.map((log, index) => {
                   let color = '#f0f2f5';
@@ -6095,19 +5969,16 @@ export default function App() {
               <Text style={{ color: '#3ddbd9', fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 14 }}>$</Text>
               <TextInput
                 style={{ flex: 1, color: '#f0f2f5', paddingVertical: 8, paddingHorizontal: 8, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 13 }}
-                placeholder="Enter command..."
+                placeholder={uiText("mobile_enter_command")}
                 placeholderTextColor="#7e8494"
                 value={termuxInput}
                 onChangeText={setTermuxInput}
                 onSubmitEditing={() => {
                   const val = termuxInput.trim();
-                  if (val && TermuxNative && TermuxNative.sendToPython) {
-                    if (val.startsWith('{')) {
-                      TermuxNative.sendToPython(val);
-                    } else {
-                      const cmdText = val.startsWith('!') ? val : '!' + val;
-                      TermuxNative.sendToPython(JSON.stringify({ action: 'input', text: cmdText }));
-                    }
+                  if (val && passwordRef.current) {
+                    TermuxNative.executeCommand('bash', ['-c', val], '').catch(() => {
+                      addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
+                    });
                   }
                   setTermuxInput('');
                 }}
@@ -6122,13 +5993,13 @@ export default function App() {
                 style={[styles.btn, styles.btnCancel]}
                 onPress={() => setTermuxLogs([])}
               >
-                <Text style={styles.btnTextWhite}>Clear</Text>
+                <Text style={styles.btnTextWhite}>{uiText("mobile_clear")}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.btn, styles.btnSave]}
                 onPress={() => setShowTermuxModal(false)}
               >
-                <Text style={styles.btnTextBlack}>Close</Text>
+                <Text style={styles.btnTextBlack}>{uiText("mobile_close")}</Text>
               </TouchableOpacity>
             </View>
           </KeyboardAvoidingView>
@@ -6140,6 +6011,11 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  passwordInput: {
+    color: '#f0f2f5', backgroundColor: '#060709', borderRadius: 8,
+    padding: 10, marginVertical: 8,
+  },
+  authError: { color: '#da6057', marginBottom: 8 },
   container: {
     flex: 1,
     backgroundColor: '#060709',

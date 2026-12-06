@@ -56,6 +56,24 @@ const withCustomNetworkSecurity = (config) => {
         xmlContent,
         'utf-8'
       );
+
+      // Metro is reached through ADB reverse or the emulator's host loopback.
+      const debugXmlDir = path.join(
+        config.modRequest.platformProjectRoot, 'app', 'src', 'debug', 'res', 'xml'
+      );
+      const metroPolicy = `
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>localhost</domain>
+        <domain>127.0.0.1</domain>
+        <domain>10.0.2.2</domain>
+    </domain-config>
+</network-security-config>`;
+      await fs.promises.mkdir(debugXmlDir, { recursive: true });
+      await fs.promises.writeFile(
+        path.join(debugXmlDir, 'network_security_config.xml'),
+        xmlContent.replace('</network-security-config>', metroPolicy),
+        'utf-8'
+      );
       return config;
     },
   ]);
