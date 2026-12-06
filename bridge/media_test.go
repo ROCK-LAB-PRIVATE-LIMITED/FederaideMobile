@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/react"
+	"github.com/rock-lab/fedlite/internal/tools"
 )
 
 func TestChatMediaReadsWorkspaceImagesAndRejectsOutsideFiles(t *testing.T) {
@@ -70,5 +73,49 @@ func TestFedliteCountdownHooksEmitDeadlines(t *testing.T) {
 	}
 	if events[4]["retry_id"] != events[5]["retry_id"] || events[4]["waiting"] != true || events[5]["waiting"] != false {
 		t.Fatalf("retry lifecycle: %v", events[4:])
+	}
+}
+
+func TestChatMediaRendersFallbackPDFPage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	work := t.TempDir()
+	const name = "Report #1.pdf"
+	content := strings.Repeat("A line in the PDF preview test.\n\n", 72)
+	tools.RenderMarkdownToPDF(t.Context(), work, content, "", name, "", nil, nil)
+	canonical, err := filepath.EvalSymlinks(filepath.Join(work, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := config.NewPaths(work)
+	b := bridge{engine: &orchestrator.Orchestrator{Paths: paths}}
+	native := b.chatMedia(request{Path: name, Operation: "pdf", Workspace: work, Value: "native"})
+	if native["ok"] != true || native["pdf_path"] != canonical || native["page"] != 0 {
+		t.Fatalf("native PDF route: %v", native)
+	}
+	fallback := b.chatMedia(request{Path: name, Operation: "pdf_fallback", Page: 1, Workspace: work, Value: "fallback"})
+	if fallback["ok"] != true || fallback["value"] != "fallback" || fallback["total"].(int) < 2 {
+		t.Fatalf("fallback PDF route: %v", fallback)
+	}
+	data := strings.TrimPrefix(fallback["data"].(string), "data:image/jpeg;base64,")
+	image, err := jpeg.Decode(base64.NewDecoder(base64.StdEncoding, strings.NewReader(data)))
+	if err != nil || image.Bounds().Dx() != fallback["width"] || image.Bounds().Dy() != fallback["height"] {
+		t.Fatalf("fallback renderer returned an invalid image: %v", err)
+	}
+	ink := false
+	for y := 0; y < image.Bounds().Dy() && !ink; y++ {
+		for x := 0; x < image.Bounds().Dx(); x++ {
+			r, _, _, _ := image.At(x, y).RGBA()
+			if r < 0xaaa0 {
+				ink = true
+				break
+			}
+		}
+	}
+	if !ink {
+		t.Fatal("rendered PDF page was blank")
+	}
+	bad := b.chatMedia(request{Path: name, Operation: "pdf_fallback", Page: 100, Workspace: work, Value: "bad"})
+	if bad["ok"] != false || bad["value"] != "bad" || !strings.Contains(bad["detail"].(string), "page 101") {
+		t.Fatalf("out-of-range PDF page: %v", bad)
 	}
 }

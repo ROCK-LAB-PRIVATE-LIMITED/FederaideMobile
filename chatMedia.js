@@ -15,22 +15,30 @@ export const chatMediaView = () => String.raw`
             }
         }, { rootMargin: '200px' }) : null;
 
-        function requestChatMedia(path, operation, page = 0) {
+        function requestChatMedia(path, operation, page = 0, workspace = chatWorkspace) {
             const value = String(++chatMediaSequence);
             return new Promise(resolve => {
                 const timer = setTimeout(() => {
                     chatMediaRequests.delete(value);
-                    resolve(null);
-                }, operation === 'pdf' ? 120000 : 30000);
-                chatMediaRequests.set(value, message => { clearTimeout(timer); resolve(message.ok ? message : null); });
-                sendToBridge({ action: 'chat_media', path, operation, page, value, workspace: chatWorkspace });
+                    resolve({ ok: false, detail: chatMediaText.request_timeout });
+                }, operation.startsWith('pdf') ? 120000 : 30000);
+                chatMediaRequests.set(value, {
+                    chunks: [],
+                    finish: message => { clearTimeout(timer); resolve(message); },
+                });
+                sendToBridge({ action: 'chat_media', path, operation, page, value, workspace });
             });
         }
 
         function receiveChatMedia(message) {
-            const resolve = chatMediaRequests.get(message.value);
+            const request = chatMediaRequests.get(message.value);
+            if (!request) return;
+            if (message.type === 'chat_media_chunk') {
+                request.chunks.push(message.data);
+                return;
+            }
             chatMediaRequests.delete(message.value);
-            resolve?.(message);
+            request.finish({ ...message, data: message.data || request.chunks.join('') });
         }
 
         function loadChatImage(path) {
@@ -38,7 +46,7 @@ export const chatMediaView = () => String.raw`
             let request = chatImageRequests.get(key);
             if (!request) {
                 request = requestChatMedia(path, 'image').then(message => {
-                    if (!message) chatImageRequests.delete(key);
+                    if (!message.ok) chatImageRequests.delete(key);
                     return message?.data || '';
                 });
                 chatImageRequests.set(key, request);
@@ -125,7 +133,7 @@ export const chatMediaView = () => String.raw`
             return paths;
         }
 
-        function attachChatPDF(parent, path, expanded = false) {
+        function attachChatPDF(parent, path, expanded = false, workspace = chatWorkspace) {
             if (!path) return;
             const exists = Array.from(parent.querySelectorAll('[data-chat-pdf]')).some(node => node.dataset.chatPdf === path);
             if (exists) return;
@@ -136,15 +144,35 @@ export const chatMediaView = () => String.raw`
             const pages = activityText(wrapper, '');
             parent.appendChild(wrapper);
             let started = false;
+
+            async function requestPDFPage(index) {
+                const page = await requestChatMedia(path, 'pdf', index, workspace);
+                if (!page.nativeFailed && (!page.ok || imageDataURL.test(page.data || ''))) return page;
+                const fallback = await requestChatMedia(path, 'pdf_fallback', index, workspace);
+                if (fallback.ok) return fallback;
+                return { ok: false, detail: [page.detail, fallback.detail].filter(Boolean).join('\n') };
+            }
+
+            function showPDFError(parent, index, result, retry) {
+                parent.replaceChildren();
+                const error = activityText(parent, formatMobileText(chatMediaText.pdf_error, { page: index + 1 }));
+                error.className = 'chat-pdf-error';
+                const detail = result?.detail || (result?.ok ? chatMediaText.pdf_invalid_page : chatMediaText.pdf_unavailable);
+                activityText(error, detail, 'p');
+                const button = activityText(error, chatMediaText.retry, 'button');
+                button.type = 'button';
+                button.onclick = retry;
+            }
+
             async function start() {
                 if (started) return;
                 started = true;
                 pages.textContent = chatMediaText.loading_pdf;
-                const first = await requestChatMedia(path, 'pdf');
+                const first = await requestPDFPage(0);
                 if (!wrapper.isConnected) return;
                 pages.replaceChildren();
                 if (!first?.total || !imageDataURL.test(first.data || '')) {
-                    activityText(pages, chatMediaText.pdf_failed);
+                    showPDFError(pages, 0, first, () => { started = false; start(); });
                     return;
                 }
                 const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(items => {
@@ -157,11 +185,12 @@ export const chatMediaView = () => String.raw`
                 }, { rootMargin: '300px' }) : null;
 
                 async function fillPage(page, index, existing = null) {
-                    const image = existing || await requestChatMedia(path, 'pdf', index);
+                    page.textContent = chatMediaText.loading_pdf;
+                    const image = existing || await requestPDFPage(index);
                     if (!page.isConnected) return;
                     page.replaceChildren();
                     if (!imageDataURL.test(image?.data || '')) {
-                        activityText(page, chatMediaText.pdf_failed);
+                        showPDFError(page, index, image, () => fillPage(page, index));
                         return;
                     }
                     const picture = document.createElement('img');
@@ -169,6 +198,7 @@ export const chatMediaView = () => String.raw`
                     picture.alt = formatMobileText(chatMediaText.pdf_page, { page: index + 1, total: first.total });
                     picture.width = image.width;
                     picture.height = image.height;
+                    page.style.aspectRatio = image.width + ' / ' + image.height;
                     picture.src = image.data;
                     page.appendChild(picture);
                 }

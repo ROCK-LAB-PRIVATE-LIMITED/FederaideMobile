@@ -112,6 +112,7 @@ export const chatActivity = () => `
 
         function diffRows(before, after) {
             function lines(text) {
+                if (Array.isArray(text)) return text;
                 if (!text) return [];
                 return text.replace(/\\r\\n/g, '\\n').split('\\n');
             }
@@ -128,7 +129,7 @@ export const chatActivity = () => `
             }
             const width = newEnd - j + 1;
             const height = oldEnd - i + 1;
-            if (width * height <= 40000) {
+            if (width * height <= 1000000) {
                 const table = new Uint16Array(width * height);
                 const beginI = i, beginJ = j;
                 for (let a = oldEnd - 1; a >= beginI; a--) {

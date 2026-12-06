@@ -71,23 +71,30 @@ function encodeCSV(table) {
         function renderIDEGrid(file) {
             const grid = file.grid;
             if (!file.sheet) {
+                const readOnly = Boolean(file.diffRows);
                 const { addSection } = createIDERibbon(grid);
                 const home = addSection(ideLabels.home);
                 const edit = addSection(ideLabels.edit);
-                const data = addSection(ideLabels.sheet_data);
-                ideButton(home, ideLabels.save, () => saveIDEFileDraft(file));
-                ideButton(home, ideLabels.source, () => showIDEFileMode(file, 'source'));
-                ideButton(home, ideLabels.changes, () => showIDEFileMode(file, 'diff'));
-                ideButton(home, ideLabels.workspace_actions, () => openIDEFileActions(file.path, false, true));
-                ideButton(edit, ideLabels.find, () => { file.search.hidden = false; file.needle.focus(); });
-                const undo = ideButton(edit, ideLabels.undo, () => undoIDEGrid(file));
-                const redo = ideButton(edit, ideLabels.redo, () => undoIDEGrid(file, true));
+                const data = readOnly ? null : addSection(ideLabels.sheet_data);
+                let undo, redo, addRow, addColumn, removeRow, removeColumn;
+                if (readOnly) {
+                    ideButton(home, ideLabels.editor, file.exitDiff);
+                } else {
+                    ideButton(home, ideLabels.save, () => saveIDEFileDraft(file));
+                    ideButton(home, ideLabels.source, () => showIDEFileMode(file, 'source'));
+                    ideButton(home, ideLabels.changes, () => showIDEFileMode(file, 'diff'));
+                    ideButton(home, ideLabels.workspace_actions, () => openIDEFileActions(file.path, false, true));
+                    ideButton(edit, ideLabels.find, () => { file.search.hidden = false; file.needle.focus(); });
+                    undo = ideButton(edit, ideLabels.undo, () => undoIDEGrid(file));
+                    redo = ideButton(edit, ideLabels.redo, () => undoIDEGrid(file, true));
+                }
 
                 const formula = activityText(grid, '', 'label');
                 formula.className = 'ide-formula';
                 const address = activityText(formula, '', 'span');
                 const field = activityText(formula, '', 'textarea');
                 field.rows = 1;
+                field.readOnly = readOnly;
                 field.spellcheck = false;
                 field.setAttribute('aria-label', ideLabels.cell_value);
                 field.placeholder = ideLabels.cell_value;
@@ -146,6 +153,7 @@ function encodeCSV(table) {
                     }
                     const corner = cells.find(cell => cell.row === bottom && cell.col === right)?.node;
                     if (corner && handle.parentNode !== corner) corner.appendChild(handle);
+                    if (readOnly) return;
                     undo.disabled = !file.csvUndo.length;
                     redo.disabled = !file.csvRedo.length;
                     removeRow.disabled = !rows().length;
@@ -180,15 +188,22 @@ function encodeCSV(table) {
                     }
                     for (let row = firstRow; row < lastRow; row++) {
                         const top = (row + 1) * rowHeight;
+                        const [sign, old, next] = file.diffRows?.[row] || [' ', '', row + 1];
+                        const change = ideChangeClass(sign);
                         for (let col = firstCol; col < lastCol; col++) {
                             const node = tile(rows()[row]?.[col] ?? '', 'ide-grid-cell', gutter + col * cellWidth, top, cellWidth);
+                            if (change) node.classList.add(change);
                             node.dataset.row = row;
                             node.dataset.col = col;
                             node.setAttribute('role', 'gridcell');
                             node.setAttribute('aria-label', formatMobileText(ideLabels.cell, { row: row + 1, column: ideColumnName(col) }));
                             cells.push({ node, row, col });
                         }
-                        tile(String(row + 1), 'ide-grid-index', x, top, gutter).setAttribute('role', 'rowheader');
+                        const number = next || old || row + 1;
+                        const heading = (sign === '-' ? '−' : sign.trim()) + number;
+                        const index = tile(heading, 'ide-grid-index', x, top, gutter);
+                        if (change) index.classList.add(change);
+                        index.setAttribute('role', 'rowheader');
                     }
                     for (let col = firstCol; col < lastCol; col++) {
                         tile(ideColumnName(col), 'ide-grid-index', gutter + col * cellWidth, y, cellWidth).setAttribute('role', 'columnheader');
@@ -239,33 +254,35 @@ function encodeCSV(table) {
                 }
 
                 ideButton(edit, ideLabels.copy_selection, () => copyIDEText(selectedText()));
-                ideButton(edit, ideLabels.paste, () => readIDEClipboard(text => {
-                    if (text) pasteCells(text);
-                }));
-                const addRow = ideButton(data, ideLabels.add_row, () => {
-                    editIDECsvStructure(file, () => rows().push(Array(width()).fill('')));
-                    select(rows().length - 1, active().col, false, true);
-                });
-                const addColumn = ideButton(data, ideLabels.add_column, () => {
-                    const count = width();
-                    editIDECsvStructure(file, () => {
-                        if (!rows().length) rows().push(['']);
-                        for (const row of rows()) while (row.length <= count) row.push('');
+                if (!readOnly) {
+                    ideButton(edit, ideLabels.paste, () => readIDEClipboard(text => {
+                        if (text) pasteCells(text);
+                    }));
+                    addRow = ideButton(data, ideLabels.add_row, () => {
+                        editIDECsvStructure(file, () => rows().push(Array(width()).fill('')));
+                        select(rows().length - 1, active().col, false, true);
                     });
-                    select(active().row, count, false, true);
-                });
-                const removeRow = ideButton(data, ideLabels.remove_row, () => {
-                    const row = active().row;
-                    ideConfirmDiscard(formatMobileText(ideLabels.remove_row_number, { row: row + 1 }),
-                        () => editIDECsvStructure(file, () => rows().splice(row, 1)), ideLabels.delete);
-                });
-                const removeColumn = ideButton(data, ideLabels.remove_column, () => {
-                    const col = active().col;
-                    ideConfirmDiscard(formatMobileText(ideLabels.remove_column_number, { column: ideColumnName(col) }),
-                        () => editIDECsvStructure(file, () => {
-                            for (const row of rows()) { row.splice(col, 1); if (!row.length) row.push(''); }
-                        }), ideLabels.delete);
-                });
+                    addColumn = ideButton(data, ideLabels.add_column, () => {
+                        const count = width();
+                        editIDECsvStructure(file, () => {
+                            if (!rows().length) rows().push(['']);
+                            for (const row of rows()) while (row.length <= count) row.push('');
+                        });
+                        select(active().row, count, false, true);
+                    });
+                    removeRow = ideButton(data, ideLabels.remove_row, () => {
+                        const row = active().row;
+                        ideConfirmDiscard(formatMobileText(ideLabels.remove_row_number, { row: row + 1 }),
+                            () => editIDECsvStructure(file, () => rows().splice(row, 1)), ideLabels.delete);
+                    });
+                    removeColumn = ideButton(data, ideLabels.remove_column, () => {
+                        const col = active().col;
+                        ideConfirmDiscard(formatMobileText(ideLabels.remove_column_number, { column: ideColumnName(col) }),
+                            () => editIDECsvStructure(file, () => {
+                                for (const row of rows()) { row.splice(col, 1); if (!row.length) row.push(''); }
+                            }), ideLabels.delete);
+                    });
+                }
 
                 viewport.onscroll = () => {
                     if (!frame) frame = requestAnimationFrame(() => { frame = 0; paint(); });
@@ -315,7 +332,7 @@ function encodeCSV(table) {
                     event.clipboardData.setData('text/plain', selectedText());
                     event.preventDefault();
                 };
-                viewport.onpaste = event => {
+                if (!readOnly) viewport.onpaste = event => {
                     if (!event.clipboardData.types.includes('text/plain')) return;
                     const text = event.clipboardData.getData('text/plain');
                     if (!text) return;
@@ -331,8 +348,8 @@ function encodeCSV(table) {
                     else return;
                     event.preventDefault();
                 };
-                field.onchange = () => updateCell(field.value);
-                field.onkeydown = event => {
+                if (!readOnly) field.onchange = () => updateCell(field.value);
+                if (!readOnly) field.onkeydown = event => {
                     if (event.key === 'Enter' && !event.shiftKey) {
                         event.preventDefault();
                         field.blur();

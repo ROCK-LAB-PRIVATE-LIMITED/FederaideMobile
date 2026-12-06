@@ -1,13 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
+	"fmt"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/go-pdfkit/reader"
+	"github.com/go-pdfkit/render"
 	"github.com/rock-lab/fedlite/internal/config"
 )
 
@@ -54,17 +60,29 @@ func (b *bridge) chatMedia(req request) event {
 	if req.Workspace != "" && workspace != req.Workspace {
 		return fail(os.ErrPermission)
 	}
-	path, err := chatMediaPath(workspace, req.Path, req.Operation != "pdf")
+	pdf := req.Operation == "pdf" || req.Operation == "pdf_fallback"
+	path, err := chatMediaPath(workspace, req.Path, !pdf)
 	if err != nil {
 		return fail(err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil {
 		return fail(err)
 	}
-	if req.Operation == "pdf" {
+	if !info.Mode().IsRegular() {
+		return fail(os.ErrInvalid)
+	}
+	if pdf {
 		if !strings.EqualFold(filepath.Ext(path), ".pdf") || req.Page < 0 {
 			return fail(os.ErrInvalid)
+		}
+		if req.Operation == "pdf_fallback" {
+			result, err := renderPreviewPDFPage(path, req.Page)
+			if err != nil {
+				return fail(err)
+			}
+			result["value"] = req.Value
+			return result
 		}
 		return event{"ok": true, "value": req.Value, "pdf_path": path, "page": req.Page}
 	}
@@ -92,4 +110,46 @@ func (b *bridge) chatMedia(req request) event {
 	default:
 		return fail(os.ErrInvalid)
 	}
+}
+
+// Android's renderer handles the common case. Reuse Fedlite's PDF libraries
+// for documents Android rejects, with a bounded preview resolution.
+func renderPreviewPDFPage(path string, index int) (_ event, retErr error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			retErr = fmt.Errorf("PDF renderer: %v", recovered)
+		}
+	}()
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	const limit = 64 << 20
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit {
+		return nil, fmt.Errorf("fallback PDF exceeds %d MiB", limit>>20)
+	}
+	doc, err := reader.Open(data)
+	if err != nil {
+		return nil, err
+	}
+	total := doc.PageCount()
+	if index < 0 || index >= total {
+		return nil, fmt.Errorf("page %d is outside the document's %d pages", index+1, total)
+	}
+	page, err := render.Page(doc, index+1, render.Options{DPI: 100, MaxPixels: 2_000_000, MaxDuration: 15 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	pixels := page.ToNRGBA()
+	var image bytes.Buffer
+	if err := jpeg.Encode(&image, pixels, &jpeg.Options{Quality: 85}); err != nil {
+		return nil, err
+	}
+	return event{"ok": true, "total": total, "width": pixels.Bounds().Dx(), "height": pixels.Bounds().Dy(),
+		"data": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(image.Bytes())}, nil
 }

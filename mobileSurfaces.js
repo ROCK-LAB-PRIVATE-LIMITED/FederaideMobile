@@ -173,6 +173,12 @@ export const mobileSurfaces = `
         .command-row span { color: var(--text-main); font-size: .78rem; }
         .chat-bubble img, .chat-media-image { display: block; max-width: 100%; height: auto; margin-top: 8px; border-radius: 7px; }
         .chat-pdf { margin-top: .5em; min-width: 0; }
+        .chat-pdf-error {
+            padding: .65rem; margin-top: .4rem; color: var(--text-main); background: var(--bg-surface);
+            border-inline-start: 2px solid var(--brand-red); overflow-wrap: anywhere; font-size: .82rem;
+        }
+        .chat-pdf-error p { color: var(--text-muted); white-space: pre-wrap; margin-block: .3rem; }
+        .chat-pdf-error button { font: inherit; color: var(--text-main); padding: .25rem .55rem; }
         .chat-pdf summary { cursor: pointer; color: var(--brand-teal); overflow-wrap: anywhere; }
         .chat-pdf-page { margin-top: .5em; display: grid; align-items: start; }
         .chat-pdf-page .chat-media-image { width: 100%; margin: 0; border-radius: 0; }

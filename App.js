@@ -3592,6 +3592,7 @@ const createClientHTML = () => `
                         receiveToolOutput(msg);
                         break;
 
+                    case "chat_media_chunk":
                     case "chat_media_data":
                         receiveChatMedia(msg);
                         break;
@@ -4888,6 +4889,17 @@ export default function App() {
     `);
   }, []);
 
+  const relayMedia = useCallback((message) => {
+    const { data, ...metadata } = message;
+    const chunkSize = 48 * 1024;
+    if (data?.length > chunkSize) {
+      for (let start = 0; start < data.length; start += chunkSize) {
+        relayToWeb({ type: 'chat_media_chunk', value: message.value, data: data.slice(start, start + chunkSize) });
+      }
+      relayToWeb(metadata);
+    } else relayToWeb(message);
+  }, [relayToWeb]);
+
   const sendRequest = useCallback(async (request, password = passwordRef.current, id = String(++requestSequence.current)) => {
     if (!password) return;
     await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
@@ -4949,11 +4961,24 @@ export default function App() {
           return;
         }
         if (message.type === 'response') {
-          if (message.action === 'chat_media' && message.ok && message.pdf_path) {
+          if (message.action === 'chat_media' &&
+              !['authentication_required', 'authentication_failed'].includes(message.code)) {
+            if (!message.ok || !message.pdf_path) {
+              webEvents(message).forEach(relayMedia);
+              return;
+            }
             Promise.resolve()
               .then(() => TermuxNative.renderChatPDFPage(message.pdf_path, message.page))
-              .then(page => relayToWeb({ type: 'chat_media_data', value: message.value, ok: true, ...page }))
-              .catch(() => relayToWeb({ type: 'chat_media_data', value: message.value, ok: false }));
+              .then(raw => {
+                const page = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                if (!page?.data || !page.total || !page.width || !page.height) throw new Error(uiText('mobile_media_pdf_invalid_page'));
+                relayMedia({ type: 'chat_media_data', value: message.value, ok: true, ...page });
+              })
+              .catch(error => {
+                const detail = error?.message || String(error);
+                addTermuxLog(detail, 'error');
+                relayToWeb({ type: 'chat_media_data', value: message.value, ok: false, nativeFailed: true, detail });
+              });
             return;
           }
           const unlockAttempt = pendingUnlock.current;
@@ -5056,7 +5081,7 @@ export default function App() {
       passwordRef.current = '';
       pendingUnlock.current = null;
     };
-  }, [addTermuxLog, relayToWeb, sendRequest]);
+  }, [addTermuxLog, relayMedia, relayToWeb, sendRequest]);
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {

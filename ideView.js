@@ -4,7 +4,7 @@ import { ideCSVCode } from './ideCsv';
 export const ideMarkup = () => `
 <section id="mobile-ide" hidden aria-label="${htmlText('mobile_ide_title')}">
     <header class="ide-toolbar">
-        <button type="button" id="ide-back" class="ide-icon" aria-label="${htmlText('mobile_ide_back')}">←</button>
+        <button type="button" id="ide-back" class="ide-icon" aria-label="${htmlText('mobile_ide_navigate_back')}">←</button>
         <strong>${htmlText('mobile_ide_title')}</strong>
         <button type="button" id="ide-files">${htmlText('mobile_ide_files')}</button>
         <button type="button" id="ide-settings" class="ide-icon" aria-label="${htmlText('mobile_ide_settings')}">⚙</button>
@@ -116,6 +116,10 @@ export const ideStyles = `
     #ide-run-settings textarea { font-family: var(--font-mono); }
     #ide-file-list { flex: 1; min-height: 0; overflow: auto; padding: .2rem .7rem; overscroll-behavior: contain; }
     .ide-file-row { display: flex; align-items: center; gap: .4rem; border-bottom: 1px solid var(--border-subtle); }
+    .ide-file-row, .ide-tree-message { padding-inline-start: calc(var(--ide-depth, 0) * .62rem); }
+    #mobile-ide .ide-tree-toggle, .ide-tree-spacer { flex: 0 0 1.8rem; }
+    #mobile-ide .ide-tree-toggle { min-height: 2.5rem; padding: 0; color: var(--brand-teal); }
+    .ide-tree-message { margin-block: .3rem; color: var(--text-muted); font-size: .78rem; }
     .ide-file-row input { accent-color: var(--brand-teal); flex: 0 0 1rem; width: 1rem; height: 1rem; }
     #mobile-ide .ide-file-link {
         flex: 1; min-width: 0; background: transparent; text-align: start; min-height: 2.9rem;
@@ -131,7 +135,7 @@ export const ideStyles = `
     #mobile-ide .ide-ribbon-actions button:active { background: var(--bg-base); }
     .ide-buffer, .ide-run { flex: 1; min-width: 0; min-height: 0; }
     .ide-stack { flex: 1; position: relative; min-height: 0; overflow: hidden; background: var(--code-block-bg); }
-    .ide-stack > pre, .ide-stack > textarea, .ide-line-gutter {
+    .ide-stack > pre, .ide-stack > textarea, .ide-line-gutter, .ide-source-diff {
         font: .84rem/1.52 var(--font-mono); letter-spacing: normal; tab-size: 4; text-align: start;
         white-space: pre; overflow-wrap: normal; word-break: normal;
     }
@@ -169,13 +173,37 @@ export const ideStyles = `
         border-block-end: 1px solid var(--border-subtle); padding: 0 .5rem; line-height: calc(var(--ide-row) - 1px);
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .82rem; user-select: none;
     }
+    .ide-grid-cell.is-range[class*="ide-change-"] {
+        background: color-mix(in srgb, var(--ide-change) 26%, var(--code-block-bg));
+    }
     .ide-grid-index { z-index: 2; background: var(--bg-surface); color: var(--text-muted); text-align: center; font-family: var(--font-mono); }
     .ide-grid-origin { z-index: 3; }
     .ide-grid-cell.is-range { background: color-mix(in srgb, var(--brand-teal) 12%, var(--code-block-bg)); }
     .ide-grid-cell.is-active { box-shadow: inset 0 0 0 1px var(--brand-teal); }
     .ide-range-handle { position: absolute; inset: auto 0 0 auto; width: 22px; height: 22px; touch-action: none; cursor: crosshair; }
     .ide-range-handle::after { content: ''; position: absolute; inset: auto 2px 2px auto; width: 10px; height: 10px; border-radius: 2px; background: var(--brand-teal); }
-    .ide-diff, .ide-media { flex: 1; min-height: 0; overflow: auto; padding: .6rem; overscroll-behavior: contain; }
+    .ide-diff { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .ide-source-diff, .ide-media { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+    .ide-media { padding: .6rem; }
+    .ide-source-diff { background: var(--code-block-bg); user-select: text; -webkit-user-select: text; }
+    .ide-source-diff-inner { min-width: 100%; width: max-content; padding-block: .6rem; }
+    .ide-source-diff[data-wrap="true"] .ide-source-diff-inner { width: 100%; }
+    .ide-source-diff-row { display: flex; min-height: 1.52em; }
+    .ide-source-diff-row > span {
+        position: sticky; inset-inline-start: 0; flex: 0 0 var(--ide-gutter); width: var(--ide-gutter);
+        border-inline-end: 1px solid var(--border-subtle); color: var(--text-muted);
+        background: var(--code-block-bg); padding-inline: .4rem; text-align: end; user-select: none;
+    }
+    .ide-source-diff-row > code { padding: 0 .6rem; font: inherit; border: 0; background: transparent; color: var(--text-main); }
+    .ide-source-diff[data-wrap="true"] code { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+    .ide-change-added { --ide-change: var(--brand-green); }
+    .ide-change-removed { --ide-change: var(--brand-red); }
+    .ide-change-added, .ide-change-removed {
+        background: color-mix(in srgb, var(--ide-change) 16%, var(--code-block-bg));
+    }
+    .ide-source-diff-row[class*="ide-change-"] > span, .ide-grid-index[class*="ide-change-"] {
+        background: color-mix(in srgb, var(--ide-change) 24%, var(--bg-surface)); color: var(--ide-change);
+    }
     .ide-media > img { display: block; max-width: 100%; margin-inline: auto; }
     .ide-media > img:not([src]) { display: none; }
     .ide-media .chat-pdf { max-width: 100%; margin: 0 auto; }
@@ -269,10 +297,33 @@ export const ideView = () => String.raw`
             return false;
         }
 
+        function ideParentPath(path) {
+            return path.split('/').slice(0, -1).join('/') || '.';
+        }
+
+        function showIDEFolder() {
+            const state = ideDirectory.get(ideWorkspace);
+            if (!state) { openMobileIDE(''); return; }
+            ++ideOpenSequence;
+            document.activeElement?.blur();
+            ideNotice();
+            showIDEPanel(ideBrowser);
+            renderIDEBrowser();
+        }
+
         function handleIDEBack() {
             if (ideConfirm) dismissIDEConfirm();
             else if (!ideActions.hidden) dismissIDEActions();
-            else closeMobileIDE();
+            else if (!ideSettingsForm.hidden && ideActive) activateIDETab(ideActive);
+            else if (ideBrowser.hidden) showIDEFolder();
+            else if (!document.getElementById('ide-new-form').hidden) {
+                document.getElementById('ide-new-form').hidden = true;
+                document.activeElement?.blur();
+            } else {
+                const path = ideDirectory.get(ideWorkspace)?.path;
+                if (path && path !== '.') loadIDEPath(ideParentPath(path));
+                else closeMobileIDE();
+            }
         }
 
         function updateIDEWorkspace(workspace) {
@@ -322,6 +373,7 @@ export const ideView = () => String.raw`
             if (selected?.scrollIntoView) selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             if (tab.mode === 'source') requestAnimationFrame(() => syncIDEEditorScroll(tab));
             if (tab.sheet && tab.mode === 'csv') requestAnimationFrame(() => tab.sheet.paint());
+            if (tab.diffSheet && tab.mode === 'diff') requestAnimationFrame(() => tab.diffSheet?.sheet?.paint());
             if (tab.kind === 'run') requestAnimationFrame(() => { if (ideActive === tab && !ideRoot.hidden) tab.fit.fit(); });
         }
 
@@ -399,8 +451,18 @@ export const ideView = () => String.raw`
                 if (msg.directory) {
                     const previous = ideDirectory.get(msg.workspace);
                     const names = new Set(msg.items.map(item => msg.path === '.' ? item.name : msg.path + '/' + item.name));
-                    const marked = previous?.path === msg.path ? new Set([...previous.marked].filter(path => names.has(path))) : new Set();
-                    const state = { path: msg.path, items: msg.items, marked };
+                    const sameFolder = previous?.path === msg.path;
+                    const marked = previous?.marked || new Set();
+                    for (const path of marked) {
+                        if (ideParentPath(path) === msg.path && !names.has(path)) marked.delete(path);
+                    }
+                    const state = {
+                        path: msg.path, items: msg.items, marked,
+                        expanded: sameFolder ? previous.expanded : new Set(),
+                        children: sameFolder ? previous.children : new Map(),
+                        loading: new Set(),
+                        errors: new Map(),
+                    };
                     ideDirectory.set(msg.workspace, state);
                     const list = document.getElementById('ide-file-list');
                     const position = previous?.path === msg.path ? list.scrollTop : 0;
@@ -408,6 +470,9 @@ export const ideView = () => String.raw`
                     showIDEPanel(ideBrowser);
                     renderIDEBrowser();
                     list.scrollTop = position;
+                    for (const path of state.expanded) {
+                        if (!state.children.has(path)) loadIDETreeBranch(state, path);
+                    }
                 } else {
                     const key = ideFileKey(msg.workspace, msg.path);
                     let file = ideFiles.get(key);
@@ -420,7 +485,10 @@ export const ideView = () => String.raw`
 
         function refreshIDEFolder() {
             const state = ideDirectory.get(ideWorkspace);
-            if (!ideRoot.hidden && !ideBrowser.hidden && state) loadIDEPath(state.path);
+            if (!ideRoot.hidden && !ideBrowser.hidden && state) {
+                state.children.clear();
+                loadIDEPath(state.path);
+            }
         }
 
         const ideActions = document.getElementById('ide-actions');
@@ -461,7 +529,18 @@ export const ideView = () => String.raw`
                         ideFiles.delete(tab.key);
                         tab.node.remove();
                     }
-                    openMobileIDE(ideDirectory.get(workspace)?.path || '');
+                    const state = ideDirectory.get(workspace);
+                    if (state) {
+                        const belongsToDeleted = item => item === path || item.startsWith(path + '/');
+                        for (const marked of state.marked) if (belongsToDeleted(marked)) state.marked.delete(marked);
+                        for (const expanded of state.expanded) if (belongsToDeleted(expanded)) state.expanded.delete(expanded);
+                        for (const folder of state.children.keys()) if (belongsToDeleted(folder)) state.children.delete(folder);
+                        const parent = ideParentPath(path);
+                        if (state.children.has(parent)) {
+                            state.children.set(parent, state.children.get(parent).filter(item => item.name !== path.split('/').pop()));
+                        }
+                    }
+                    openMobileIDE(state?.path || '');
                 });
             }, ideLabels.delete);
         }
@@ -469,7 +548,7 @@ export const ideView = () => String.raw`
         function attachIDEPaths(paths) {
             closeMobileIDE();
             for (const path of paths) {
-                const tag = '&' + path.replace(/ /g, '\ ');
+                const tag = '&' + path.replace(/ /g, '\\ ');
                 if (!chatInput.value.includes(tag)) chatInput.value = chatInput.value.trimEnd() + ' ' + tag + ' ';
             }
             adjustTextareaHeight();
@@ -523,13 +602,13 @@ export const ideView = () => String.raw`
             ideButton(toolbar, ideLabels.delete, () => deleteIDEPath(tab.path));
             const viewer = activityText(node, '');
             viewer.className = 'ide-media';
-            if (msg.media_kind === 'pdf') attachChatPDF(viewer, tab.path, true);
+            if (msg.media_kind === 'pdf') attachChatPDF(viewer, tab.path, true, tab.workspace);
             else {
                 const image = document.createElement('img');
                 image.alt = tab.path.split('/').pop();
                 viewer.appendChild(image);
                 const notice = activityText(viewer, ideLabels.loading);
-                requestChatMedia(tab.path, 'image').then(message => message?.data).then(data => {
+                requestChatMedia(tab.path, 'image', 0, tab.workspace).then(message => message?.data).then(data => {
                     if (!data) { notice.textContent = ideLabels.preview_failed; return; }
                     image.onerror = () => { notice.hidden = false; notice.textContent = ideLabels.preview_failed; };
                     image.src = data;
@@ -537,6 +616,20 @@ export const ideView = () => String.raw`
                 });
             }
             return tab;
+        }
+
+        function loadIDETreeBranch(state, path) {
+            if (state.loading.has(path)) return;
+            const workspace = ideWorkspace;
+            state.errors.delete(path);
+            state.loading.add(path);
+            ideRequest('ide_open', { path, workspace }, msg => {
+                if (ideDirectory.get(workspace) !== state) return;
+                state.loading.delete(path);
+                if (msg.ok && msg.directory) state.children.set(path, msg.items);
+                else state.errors.set(path, msg.error || ideLabels.file_missing);
+                if (!ideBrowser.hidden && !ideRoot.hidden && ideWorkspace === workspace) renderIDEBrowser();
+            });
         }
 
         function renderIDEBrowser() {
@@ -552,41 +645,79 @@ export const ideView = () => String.raw`
                 parts.forEach((part, index) => ideButton(crumbs, part, () => loadIDEPath(parts.slice(0, index + 1).join('/'))));
             }
             const list = document.getElementById('ide-file-list');
+            const position = list.scrollTop;
             list.replaceChildren();
             if (state.path !== '.') {
-                const parent = state.path.split('/').slice(0, -1).join('/') || '.';
-                const up = ideButton(list, '↑  ..', () => loadIDEPath(parent));
+                const up = ideButton(list, '↑  ..', () => loadIDEPath(ideParentPath(state.path)));
                 up.className = 'ide-file-link ide-parent-folder';
                 up.setAttribute('aria-label', ideLabels.parent_folder);
             }
             const filter = document.getElementById('ide-filter').value.toLowerCase();
-            const items = state.items.filter(item => item.name.toLowerCase().includes(filter));
-            if (!items.length) activityText(list, ideLabels.empty);
-            for (const item of items) {
-                const path = state.path === '.' ? item.name : state.path + '/' + item.name;
-                const row = activityText(list, '');
-                row.className = 'ide-file-row';
-                const mark = document.createElement('input');
-                mark.type = 'checkbox';
-                mark.checked = state.marked.has(path);
-                mark.setAttribute('aria-label', formatMobileText(ideLabels.mark, { file: item.name }));
-                mark.onchange = () => {
-                    if (mark.checked) state.marked.add(path); else state.marked.delete(path);
-                    document.getElementById('ide-selection').hidden = state.marked.size === 0;
-                };
-                row.appendChild(mark);
-                const button = ideButton(row, item.name, () => loadIDEPath(path));
-                button.className = 'ide-file-link';
-                button.dataset.kind = item.is_dir ? 'folder' : 'file';
-                const menu = ideButton(row, '⋯', () => openIDEFileActions(path, item.is_dir));
-                menu.className = 'ide-icon';
-                menu.setAttribute('aria-label', formatMobileText(ideLabels.file_actions, { file: item.name }));
+            function hasMatch(item, path) {
+                return !filter || item.name.toLowerCase().includes(filter) ||
+                    (state.expanded.has(path) && state.children.get(path)?.some(child => hasMatch(child, path + '/' + child.name)));
             }
+
+            function renderBranch(parent, items, directory, depth) {
+                for (const item of items) {
+                    const path = directory === '.' ? item.name : directory + '/' + item.name;
+                    if (!hasMatch(item, path)) continue;
+                    const row = activityText(parent, '');
+                    row.className = 'ide-file-row';
+                    row.style.setProperty('--ide-depth', String(Math.min(depth, 8)));
+                    const expanded = state.expanded.has(path);
+                    if (item.is_dir) {
+                        const toggle = ideButton(row, expanded ? '▾' : '▸', () => {
+                            if (state.expanded.has(path)) state.expanded.delete(path);
+                            else {
+                                state.expanded.add(path);
+                                loadIDETreeBranch(state, path);
+                            }
+                            renderIDEBrowser();
+                        });
+                        toggle.className = 'ide-tree-toggle';
+                        toggle.setAttribute('aria-expanded', String(expanded));
+                        toggle.setAttribute('aria-label', formatMobileText(expanded ? ideLabels.collapse_folder : ideLabels.expand_folder, { file: item.name }));
+                    } else {
+                        const spacer = activityText(row, '');
+                        spacer.className = 'ide-tree-spacer';
+                    }
+                    const mark = document.createElement('input');
+                    mark.type = 'checkbox';
+                    mark.checked = state.marked.has(path);
+                    mark.setAttribute('aria-label', formatMobileText(ideLabels.mark, { file: path }));
+                    mark.onchange = () => {
+                        if (mark.checked) state.marked.add(path); else state.marked.delete(path);
+                        document.getElementById('ide-selection').hidden = state.marked.size === 0;
+                    };
+                    row.appendChild(mark);
+                    const button = ideButton(row, item.name, () => loadIDEPath(path));
+                    button.className = 'ide-file-link';
+                    button.dataset.kind = item.is_dir ? 'folder' : 'file';
+                    const menu = ideButton(row, '⋯', () => openIDEFileActions(path, item.is_dir));
+                    menu.className = 'ide-icon';
+                    menu.setAttribute('aria-label', formatMobileText(ideLabels.file_actions, { file: item.name }));
+                    if (item.is_dir && expanded) {
+                        const branch = activityText(parent, '');
+                        const children = state.children.get(path);
+                        if (children?.length) renderBranch(branch, children, path, depth + 1);
+                        if (state.loading.has(path) || state.errors.has(path) || !children?.length) {
+                            const status = activityText(branch, state.loading.has(path) ? ideLabels.loading : state.errors.get(path) || ideLabels.empty);
+                            status.className = 'ide-tree-message';
+                            status.style.setProperty('--ide-depth', String(Math.min(depth + 1, 8)));
+                        }
+                    }
+                }
+            }
+            const root = activityText(list, '');
+            renderBranch(root, state.items, state.path, 0);
+            if (!root.childElementCount) activityText(list, ideLabels.empty);
+            list.scrollTop = position;
             document.getElementById('ide-selection').hidden = state.marked.size === 0;
         }
 
-        document.getElementById('ide-back').onclick = closeMobileIDE;
-        document.getElementById('ide-files').onclick = () => openMobileIDE(ideDirectory.get(ideWorkspace)?.path || '');
+        document.getElementById('ide-back').onclick = handleIDEBack;
+        document.getElementById('ide-files').onclick = showIDEFolder;
         document.getElementById('ide-filter').oninput = renderIDEBrowser;
         document.getElementById('ide-workspace-actions').onclick = () => {
             showIDEActions(ideLabels.workspace_actions, [
@@ -649,19 +780,18 @@ export const ideView = () => String.raw`
             return ideLanguageAliases[extension] || extension;
         }
 
-        function syncIDEHighlight(buffer) {
-            if (!buffer.stack || buffer.stack.hidden) return;
-            const source = buffer.editor.value;
-            const selected = buffer.syntax.value;
-            const code = buffer.highlight;
-            // Full highlighting is useful on ordinary source files. Very large
-            // buffers keep the native editor responsive while still editable.
+        function renderIDESyntax(code, source, language) {
             try {
-                if (source.length <= 160000 && selected && window.hljs?.getLanguage(selected)) {
-                    code.innerHTML = window.hljs.highlight(source, { language: selected, ignoreIllegals: true }).value;
+                if (source.length <= 160000 && language && window.hljs?.getLanguage(language)) {
+                    code.innerHTML = window.hljs.highlight(source, { language, ignoreIllegals: true }).value;
                 } else code.textContent = source;
             } catch (_) { code.textContent = source; }
-            code.appendChild(document.createTextNode('\n'));
+        }
+
+        function syncIDEHighlight(buffer) {
+            if (!buffer.stack || buffer.stack.hidden) return;
+            renderIDESyntax(buffer.highlight, buffer.editor.value, buffer.syntax.value);
+            buffer.highlight.appendChild(document.createTextNode('\n'));
             syncIDEEditorScroll(buffer);
         }
 
@@ -767,15 +897,15 @@ export const ideView = () => String.raw`
                 if (text) copyIDEText(text);
             });
             const wrap = ideButton(view, ideLabels.wrap, () => {
-                showIDEFileMode(file, 'source');
                 const active = file.stack.dataset.wrap !== 'true';
                 file.stack.dataset.wrap = String(active);
                 file.editor.setAttribute('wrap', active ? 'soft' : 'off');
                 wrap.setAttribute('aria-pressed', String(active));
-                syncIDEEditorScroll(file);
+                if (file.mode === 'diff') renderIDEFileDiff(file);
+                else syncIDEEditorScroll(file);
             });
             wrap.setAttribute('aria-pressed', 'false');
-            const diff = ideButton(view, ideLabels.changes, () => showIDEFileMode(file, file.mode === 'diff' ? 'source' : 'diff'));
+            const diff = ideButton(view, ideLabels.changes, () => showIDEFileMode(file, file.mode === 'diff' ? file.diffReturn : 'diff'));
             diff.setAttribute('aria-pressed', 'false');
             file.diffButton = diff;
             if (/\.csv$/i.test(file.path)) {
@@ -788,7 +918,7 @@ export const ideView = () => String.raw`
             for (const name of (window.hljs?.listLanguages() || []).sort()) syntax.add(new Option(window.hljs.getLanguage(name)?.name || name, name));
             const initial = window.hljs?.getLanguage(ideSyntax(file.path));
             syntax.value = initial ? Array.from(syntax.options).find(option => window.hljs.getLanguage(option.value) === initial)?.value || '' : '';
-            syntax.onchange = () => syncIDEHighlight(file);
+            syntax.onchange = () => file.mode === 'diff' ? renderIDEFileDiff(file) : syncIDEHighlight(file);
             file.syntax = syntax;
 
             createIDESearch(file);
@@ -817,9 +947,11 @@ export const ideView = () => String.raw`
                 file.resizeObserver = new ResizeObserver(() => {
                     if (file.mode === 'source') syncIDEEditorScroll(file);
                     if (file.mode === 'csv') file.sheet?.paint();
+                    if (file.mode === 'diff') file.diffSheet?.sheet?.paint();
                 });
                 file.resizeObserver.observe(stack);
                 file.resizeObserver.observe(file.grid);
+                file.resizeObserver.observe(file.diff);
             }
             editor.onscroll = () => syncIDEEditorScroll(file);
             editor.onselect = editor.onkeyup = editor.onclick = () => syncIDEEditorStatus(file);
@@ -982,13 +1114,15 @@ export const ideView = () => String.raw`
                 }
                 renderIDEGrid(file);
             }
+            if (mode === 'diff' && file.mode !== 'diff') file.diffReturn = file.mode;
             file.mode = mode;
-            file.editorRibbon.hidden = mode === 'csv';
+            file.editorRibbon.hidden = mode === 'csv' || (mode === 'diff' && file.diffReturn === 'csv');
             file.stack.hidden = mode !== 'source';
             file.grid.hidden = mode !== 'csv';
             if (mode !== 'source') file.jump.hidden = true;
+            if (mode === 'diff') file.search.hidden = true;
             file.diff.hidden = mode !== 'diff';
-            file.syntax.hidden = mode !== 'source';
+            file.syntax.hidden = mode === 'csv';
             file.csvButton?.setAttribute('aria-pressed', String(mode === 'csv'));
             file.diffButton.setAttribute('aria-pressed', String(mode === 'diff'));
             file.status.hidden = mode !== 'source';
@@ -997,12 +1131,60 @@ export const ideView = () => String.raw`
                 syncIDEEditorStatus(file);
             }
             if (mode === 'csv') requestAnimationFrame(() => file.sheet?.paint());
-            if (mode === 'diff') {
+            if (mode === 'diff') renderIDEFileDiff(file);
+        }
+
+        function ideChangeClass(sign) {
+            return sign === '+' ? 'ide-change-added' : sign === '-' ? 'ide-change-removed' : '';
+        }
+
+        function renderIDEFileDiff(file) {
+            const before = file.externalText ?? file.opened;
+            if (file.draft.length + before.length > 160000) {
                 file.diff.replaceChildren();
-                const before = file.externalText ?? file.opened;
-                if (file.draft.length + before.length > 160000) ideNotice(ideLabels.diff_large, true);
-                else if (!appendDiff(file.diff, {path: file.path, before, after: file.draft}, true)) activityText(file.diff, ideLabels.no_changes);
+                file.diffSheet = null;
+                file.editorRibbon.hidden = false;
+                activityText(file.diff, ideLabels.diff_large);
+            } else if (file.diffReturn === 'csv') {
+                const older = parseCSV(before), newer = parseCSV(file.draft);
+                if (!older || !newer) {
+                    file.diffReturn = 'source';
+                    file.editorRibbon.hidden = false;
+                    renderIDEFileDiff(file);
+                    return;
+                }
+                const edits = diffRows(older.rows.map(row => JSON.stringify(row)), newer.rows.map(row => JSON.stringify(row)));
+                if (!file.diffSheet) {
+                    file.diff.replaceChildren();
+                    file.diffSheet = {
+                        grid: file.diff, csv: {}, diffRows: [],
+                        exitDiff: () => showIDEFileMode(file, file.diffReturn),
+                    };
+                }
+                const sheet = file.diffSheet;
+                sheet.csv.rows = edits.map(([sign, old, next]) => sign === '-' ? older.rows[old - 1] : newer.rows[next - 1]);
+                sheet.diffRows = edits;
+                renderIDEGrid(sheet);
+            } else {
+                const position = file.diffSource ? [file.diffSource.scrollLeft, file.diffSource.scrollTop] : [0, 0];
+                file.diff.replaceChildren();
+                file.diffSheet = null;
+                const surface = activityText(file.diff, '');
+                file.diffSource = surface;
+                surface.className = 'ide-source-diff';
+                surface.dataset.wrap = file.stack.dataset.wrap || 'false';
+                const content = activityText(surface, '');
+                content.className = 'ide-source-diff-inner';
+                for (const [sign, old, next, text] of diffRows(before, file.draft)) {
+                    const row = activityText(content, '');
+                    row.className = 'ide-source-diff-row ' + ideChangeClass(sign);
+                    activityText(row, (sign === '-' ? '−' : sign) + (next || old), 'span');
+                    renderIDESyntax(activityText(row, '', 'code'), text, file.syntax.value);
+                }
+                [surface.scrollLeft, surface.scrollTop] = position;
             }
+            const empty = before === file.draft;
+            if (empty) ideNotice(ideLabels.no_changes);
         }
 
         function saveIDEFileDraft(file, run = false) {

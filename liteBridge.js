@@ -139,7 +139,10 @@ export function webEvents(message) {
     const { action, ok } = message;
     const error = ok ? '' : bridgeError(message.code);
     if (action?.startsWith('ide_')) return [{ ...message, type: 'ide_response', error }];
-    if (action === 'chat_media') return [{ type: 'chat_media_data', value: message.value, ok, data: message.data }];
+    if (action === 'chat_media') return [{
+      type: 'chat_media_data', value: message.value, ok, data: message.data,
+      detail: message.detail, total: message.total, width: message.width, height: message.height,
+    }];
     switch (action) {
       case 'save_agent_data':
         return [
