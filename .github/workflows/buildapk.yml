@@ -154,13 +154,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-npm-
 
-      # --- Install Node Dependencies (Clean Install without destructive audit fix) ---
-      - name: Install Node Modules
-        if: steps.version_check.outputs.should_build == 'true'
-        working-directory: ${{ env.APP_DIR }}
-        run: |
-          npm install --legacy-peer-deps
-
       # --- Configure Gradle Memory Limits ---
       - name: Configure Gradle Properties
         if: steps.version_check.outputs.should_build == 'true'
@@ -176,25 +169,28 @@ jobs:
       # --- TRIGGER THE EXACT buildgradle.sh SCRIPT (Build & Verify Only) ---
       - name: Trigger buildgradle.sh
         if: steps.version_check.outputs.should_build == 'true'
+        id: apk_build
         working-directory: ${{ env.APP_DIR }}
         run: |
           chmod +x buildgradle.sh
           ./buildgradle.sh --build-only
 
-      # --- Verify APK Output ---
-      - name: Locate Generated Release APK
+      # --- Stage Verified APK ---
+      - name: Stage Verified APK
         if: steps.version_check.outputs.should_build == 'true'
         id: apk_location
+        env:
+          APK_SOURCE: ${{ steps.apk_build.outputs.apk_path }}
+          APK_VERSION: ${{ steps.version_check.outputs.VERSION }}
         run: |
-          APK_SOURCE="${{ env.APP_DIR }}/android/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK_SOURCE" ]; then
-            echo "Error: app-release.apk was not found at $APK_SOURCE"
+            echo "Error: no verified APK was found at the path reported by the build: $APK_SOURCE"
             exit 1
           fi
 
-          TARGET_APK="FEDERaiDE-v${{ steps.version_check.outputs.VERSION }}.apk"
+          TARGET_APK="FEDERaiDE-v$APK_VERSION.apk"
           cp "$APK_SOURCE" "./$TARGET_APK"
-          echo "apk_path=./$TARGET_APK" >> $GITHUB_OUTPUT
+          printf 'apk_path=./%s\n' "$TARGET_APK" >> "$GITHUB_OUTPUT"
 
       # --- Tag & Release ---
       - name: Create Git Tag
