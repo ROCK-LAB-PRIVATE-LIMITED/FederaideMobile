@@ -108,6 +108,7 @@ import {
   Linking,
   Platform,
   ActivityIndicator,
+  Alert,
   BackHandler,
   KeyboardAvoidingView,
   ScrollView,
@@ -1305,7 +1306,7 @@ const createClientHTML = () => `
             </button>
             <button class="tray-action-btn" id="btn-tray-directory">
                 <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
-                <span id="tray-cwd-label">${htmlText("mobile_workspace_directory")}</span>
+                <span>${htmlText("mobile_ide_title")}</span>
             </button>
         </div>
     </aside>
@@ -2813,7 +2814,7 @@ const createClientHTML = () => `
             const q = (filter || '').toLowerCase().trim();
             const teamsList = (cachedTeams && cachedTeams.length > 0)
                 ? cachedTeams
-                : [{ name: ${scriptText("mobile_lite_default_team")}, path: "FederateWorkspace", is_active: true }];
+                : [{ name: ${scriptText("mobile_lite_default_team")}, path: chatWorkspace, is_active: true }];
 
             const filtered = teamsList.filter(function(t) {
                 return (t.name || '').toLowerCase().includes(q) || (t.path || '').toLowerCase().includes(q);
@@ -3769,11 +3770,6 @@ const createClientHTML = () => `
             if (msg.mode) {
                 currentAgentMode = msg.mode;
             }
-            const label = document.getElementById('tray-cwd-label');
-            if (label && msg.cwd) {
-                const parts = msg.cwd.split(/[\\/\\\\]/);
-                label.innerText = parts[parts.length - 1] || msg.cwd;
-            }
             const modeMap = {
                 PLAN: ${scriptText("mobile_lite_mode_safe")},
                 INTERMEDIATE: ${scriptText("mobile_lite_mode_semi_auto")},
@@ -3785,12 +3781,12 @@ const createClientHTML = () => `
         }
 
         window.__confirmFullAutoMode = () => {
-            updateStatusBar({ mode: "EXECUTE", agent: activeAgentName, cwd: document.getElementById('tray-cwd-label')?.innerText });
+            updateStatusBar({ mode: "EXECUTE", agent: activeAgentName });
             sendToBridge({ action: "set_mode", mode: "EXECUTE" });
         };
 
         window.__rejectFullAutoMode = () => {
-            updateStatusBar({ mode: "INTERMEDIATE", agent: activeAgentName, cwd: document.getElementById('tray-cwd-label')?.innerText });
+            updateStatusBar({ mode: "INTERMEDIATE", agent: activeAgentName });
             sendToBridge({ action: "set_mode", mode: "INTERMEDIATE" });
         };
 
@@ -4154,7 +4150,7 @@ const createClientHTML = () => `
 
         function resetToSafeMode() {
             if (currentAgentMode !== "PLAN") {
-                updateStatusBar({ mode: "PLAN", agent: activeAgentName, cwd: document.getElementById('tray-cwd-label')?.innerText });
+                updateStatusBar({ mode: "PLAN", agent: activeAgentName });
                 sendToBridge({ action: "set_mode", mode: "PLAN" });
                 if (navigator.vibrate) navigator.vibrate([30, 50]);
             }
@@ -4190,7 +4186,7 @@ const createClientHTML = () => `
             }
             if (currentAgentMode === "PLAN") {
                 // Step 1: SAFE -> SEMI-AUTO (No biometrics required)
-                updateStatusBar({ mode: "INTERMEDIATE", agent: activeAgentName, cwd: document.getElementById('tray-cwd-label')?.innerText });
+                updateStatusBar({ mode: "INTERMEDIATE", agent: activeAgentName });
                 sendToBridge({ action: "set_mode", mode: "INTERMEDIATE" });
             } else if (currentAgentMode === "INTERMEDIATE") {
                 // Step 2: SEMI-AUTO -> FULL-AUTO (Biometrics strictly required!)
@@ -4963,21 +4959,72 @@ export default function App() {
         if (message.type === 'response') {
           if (message.action === 'chat_media' &&
               !['authentication_required', 'authentication_failed'].includes(message.code)) {
+            if (message.ok && message.share_path) {
+              const respond = ok => relayToWeb({ type: 'chat_media_data', value: message.value, ok });
+              const share = (path, filename, mimeType) => {
+                const uri = 'file://' + path.split('/').map(encodeURIComponent).join('/');
+                return Sharing.shareAsync(uri, {
+                  dialogTitle: uiText('mobile_share_filename', { filename }),
+                  mimeType: mimeType || 'application/octet-stream',
+                });
+              };
+              const shareDocument = () => share(message.share_path, message.filename, message.mime_type)
+                .then(() => respond(true)).catch(() => respond(false));
+              if (message.pdf_path) {
+                const sharePage = async () => {
+                  try {
+                    let raw;
+                    try { raw = await TermuxNative.renderFedlitePDFPage(message.pdf_path, message.page); }
+                    catch (_) { raw = await TermuxNative.renderChatPDFPage(message.pdf_path, message.page); }
+                    const { data } = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                    const image = data?.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
+                    if (!image) { respond(false); return; }
+                    const filename = 'page-' + (message.page + 1) + (image[1] === 'image/png' ? '.png' : '.jpg');
+                    const path = message.share_path.slice(0, message.share_path.lastIndexOf('/') + 1) + filename;
+                    const uri = 'file://' + path.split('/').map(encodeURIComponent).join('/');
+                    await FileSystem.writeAsStringAsync(uri, image[2], { encoding: FileSystem.EncodingType.Base64 });
+                    await share(path, filename, image[1]);
+                    respond(true);
+                  } catch (_) { respond(false); }
+                };
+                Alert.alert(uiText('mobile_media_share_pdf_options'), '', [
+                  { text: uiText('mobile_cancel'), style: 'cancel', onPress: () => respond(true) },
+                  { text: uiText('mobile_media_share_page'), onPress: sharePage },
+                  { text: uiText('mobile_media_share_pdf'), onPress: shareDocument },
+                ], { cancelable: true, onDismiss: () => respond(true) });
+              } else shareDocument();
+              return;
+            }
             if (!message.ok || !message.pdf_path) {
               webEvents(message).forEach(relayMedia);
               return;
             }
+            const decodePage = raw => {
+              const page = typeof raw === 'string' ? JSON.parse(raw) : raw;
+              if (!page?.data || !(page.total > 0) || !(page.width > 0) || !(page.height > 0)) {
+                throw new Error(uiText('mobile_media_pdf_invalid_page'));
+              }
+              return page;
+            };
             Promise.resolve()
-              .then(() => TermuxNative.renderChatPDFPage(message.pdf_path, message.page))
-              .then(raw => {
-                const page = typeof raw === 'string' ? JSON.parse(raw) : raw;
-                if (!page?.data || !page.total || !page.width || !page.height) throw new Error(uiText('mobile_media_pdf_invalid_page'));
-                relayMedia({ type: 'chat_media_data', value: message.value, ok: true, ...page });
+              .then(() => TermuxNative.renderFedlitePDFPage(message.pdf_path, message.page))
+              .then(decodePage)
+              .catch(async error => {
+                const rendererDetail = error?.code === 'PDF_RENDER_TIMEOUT'
+                  ? uiText('mobile_media_request_timeout') : error?.message || String(error);
+                addTermuxLog(rendererDetail, 'error');
+                try {
+                  const page = decodePage(await TermuxNative.renderChatPDFPage(message.pdf_path, message.page));
+                  return { ...page, rendererDetail };
+                } catch (nativeError) {
+                  throw new Error([rendererDetail, nativeError?.message || String(nativeError)].join('\n'));
+                }
               })
+              .then(page => relayMedia({ type: 'chat_media_data', value: message.value, ok: true, ...page }))
               .catch(error => {
                 const detail = error?.message || String(error);
                 addTermuxLog(detail, 'error');
-                relayToWeb({ type: 'chat_media_data', value: message.value, ok: false, nativeFailed: true, detail });
+                relayToWeb({ type: 'chat_media_data', value: message.value, ok: false, detail });
               });
             return;
           }

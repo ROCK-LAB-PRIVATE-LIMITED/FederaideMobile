@@ -156,9 +156,12 @@ type bridge struct {
 }
 
 func (b *bridge) initializeMCP() {
+	if err := b.installMobileDisplay(); err != nil {
+		b.hooks.emit(event{"type": "warning", "code": "mcp_init_failed", "detail": err.Error()})
+	}
 	ctx, cancel := context.WithTimeout(b.ctx, 15*time.Second)
 	defer cancel()
-	if err := b.engine.InitMCP(ctx, false); err != nil {
+	if err := b.engine.InitMCP(ctx, true); err != nil {
 		b.hooks.emit(event{"type": "warning", "code": "mcp_init_failed", "detail": err.Error()})
 	}
 }
@@ -318,6 +321,7 @@ func (b *bridge) handle(req request) event {
 				if err := engine.SwitchTeam(req.Path, ""); err != nil {
 					return failure("switch_team_failed", err)
 				}
+				b.initializeMCP()
 				return event{"ok": true, "status": b.status(), "cleared": true}
 			}
 		}
@@ -446,7 +450,12 @@ func (b *bridge) handle(req request) event {
 		if err != nil || !info.IsDir() {
 			return failure("invalid_workspace", err)
 		}
+		previous := engine.Paths.WorkspaceDir()
 		engine.Paths.SetWorkspaceDir(path)
+		if err := b.updateDisplayWorkspace(); err != nil {
+			engine.Paths.SetWorkspaceDir(previous)
+			return failure("workspace_failed", err)
+		}
 	default:
 		return failure("unknown_action", nil)
 	}

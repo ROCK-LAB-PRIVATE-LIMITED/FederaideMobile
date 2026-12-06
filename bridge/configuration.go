@@ -60,6 +60,7 @@ func (b *bridge) saveAgent(req request) event {
 		agent.SetToolPermission(tool, permission)
 	}
 
+	enableMobileDisplayByDefault(&agent)
 	saveCredentials := func() error {
 		if form.APIKey != "" && form.APIKey != "CHATGPT_OAUTH_ACTIVE" {
 			if err := engine.Keystore.SetAgentAPIKey(agent.Name, false, form.APIKey); err != nil {
@@ -101,7 +102,11 @@ func (b *bridge) mcpConfiguration(req request) event {
 		return failure("engine_busy", nil)
 	}
 	if req.Action == "save_mcp_config" {
-		if err := manager.SaveConfigRaw(req.Config); err != nil {
+		merged, err := mobileDisplayConfig(req.Config)
+		if err != nil {
+			return failure("mcp_config_failed", err)
+		}
+		if err := manager.SaveConfigRaw(merged); err != nil {
 			return failure("mcp_config_failed", err)
 		}
 	}

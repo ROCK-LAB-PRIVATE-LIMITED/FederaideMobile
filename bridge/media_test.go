@@ -1,10 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
-	"encoding/base64"
 	"image"
-	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -76,15 +75,22 @@ func TestFedliteCountdownHooksEmitDeadlines(t *testing.T) {
 	}
 }
 
-func TestChatMediaRendersFallbackPDFPage(t *testing.T) {
+func TestChatMediaRoutesPDFAndRendersWithFedliteWorker(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	work := t.TempDir()
 	const name = "Report #1.pdf"
-	content := strings.Repeat("A line in the PDF preview test.\n\n", 72)
-	tools.RenderMarkdownToPDF(t.Context(), work, content, "", name, "", nil, nil)
+	content := strings.Repeat("বাংলা পাঠ · हिन्दी पाठ · $\\frac{a}{b}$ and $\\sqrt{x}$.\n\n", 72)
+	tools.RenderMarkdownToPDF(t.Context(), work, content, "", name, "", []string{"bn", "hi"}, nil)
 	canonical, err := filepath.EvalSymlinks(filepath.Join(work, name))
 	if err != nil {
 		t.Fatal(err)
+	}
+	pdf, err := os.ReadFile(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Count(pdf, []byte("/Subtype /Type3")) < 2 {
+		t.Fatal("multilingual PDF is missing its embedded fonts")
 	}
 	paths := config.NewPaths(work)
 	b := bridge{engine: &orchestrator.Orchestrator{Paths: paths}}
@@ -92,14 +98,18 @@ func TestChatMediaRendersFallbackPDFPage(t *testing.T) {
 	if native["ok"] != true || native["pdf_path"] != canonical || native["page"] != 0 {
 		t.Fatalf("native PDF route: %v", native)
 	}
-	fallback := b.chatMedia(request{Path: name, Operation: "pdf_fallback", Page: 1, Workspace: work, Value: "fallback"})
-	if fallback["ok"] != true || fallback["value"] != "fallback" || fallback["total"].(int) < 2 {
-		t.Fatalf("fallback PDF route: %v", fallback)
+	output := t.TempDir()
+	if code := tools.RunPDFRenderWorker([]string{canonical, output, "200", "12000000", "2", "2", "1", "1", output}); code != 0 {
+		t.Fatalf("Fedlite PDF worker failed: %d", code)
 	}
-	data := strings.TrimPrefix(fallback["data"].(string), "data:image/jpeg;base64,")
-	image, err := jpeg.Decode(base64.NewDecoder(base64.StdEncoding, strings.NewReader(data)))
-	if err != nil || image.Bounds().Dx() != fallback["width"] || image.Bounds().Dy() != fallback["height"] {
-		t.Fatalf("fallback renderer returned an invalid image: %v", err)
+	page, err := os.Open(filepath.Join(output, "page-0002.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Close()
+	image, err := png.Decode(page)
+	if err != nil {
+		t.Fatal(err)
 	}
 	ink := false
 	for y := 0; y < image.Bounds().Dy() && !ink; y++ {
@@ -114,8 +124,7 @@ func TestChatMediaRendersFallbackPDFPage(t *testing.T) {
 	if !ink {
 		t.Fatal("rendered PDF page was blank")
 	}
-	bad := b.chatMedia(request{Path: name, Operation: "pdf_fallback", Page: 100, Workspace: work, Value: "bad"})
-	if bad["ok"] != false || bad["value"] != "bad" || !strings.Contains(bad["detail"].(string), "page 101") {
-		t.Fatalf("out-of-range PDF page: %v", bad)
+	if _, err := os.Stat(filepath.Join(output, "page-0001.png")); !os.IsNotExist(err) {
+		t.Fatalf("worker renders only the requested page: %v", err)
 	}
 }

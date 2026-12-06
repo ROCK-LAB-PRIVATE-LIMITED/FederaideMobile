@@ -9,9 +9,21 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
+	"github.com/rock-lab/fedlite/internal/tools"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--render-pdf" {
+		os.Exit(tools.RunPDFRenderWorker(os.Args[2:]))
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--mobile-display-mcp" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runMobileDisplayMCP(ctx); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) != 1 {
 		os.Exit(2)
 	}

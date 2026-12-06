@@ -153,10 +153,19 @@ export const chatActivity = () => `
         }
 
         function appendDiffSummary(parent, label, added, removed, inline) {
-            const summary = document.createElement(inline ? 'div' : 'summary');
+            const summary = document.createElement(inline ? 'button' : 'summary');
             parent.appendChild(summary);
             if (inline) {
-                summary.className = 'tool-diff-summary';
+                summary.type = 'button';
+                summary.onclick = event => {
+                    const entry = toolRowEntries.get(summary.closest('.tool-activity'));
+                    if (entry) {
+                        event.stopPropagation();
+                        entry.overridden = true;
+                        setToolLevel(entry, 'full');
+                    }
+                };
+                summary.className = 'tool-diff-summary tool-diff-trigger';
                 activityText(summary, label, 'span').className = 'tool-diff-path';
             } else {
                 summary.textContent = label;
@@ -185,13 +194,17 @@ export const chatActivity = () => `
                     if (row[0] !== ' ') for (let n = Math.max(0, index - 2); n <= index + 2; n++) visible.add(n);
                 });
                 let skipped = false;
+                let rendered = 0;
                 for (let index = 0; index < rows.length; index++) {
                     if (!inline && body.childElementCount >= 500) {
                         activityText(body, ${scriptText('mobile_lite_diff_more')});
                         break;
                     }
-                    if (!inline && !visible.has(index)) {
-                        if (!skipped) activityText(body, '⋯');
+                    if (!visible.has(index)) {
+                        if (!skipped && (rendered || index === 0)) {
+                            const gap = activityText(body, '⋯');
+                            if (inline && rendered >= 10) gap.className = 'tool-full-only';
+                        }
                         skipped = true;
                         continue;
                     }
@@ -199,7 +212,8 @@ export const chatActivity = () => `
                     const [kind, oldLine, newLine, code] = rows[index];
                     const line = document.createElement('div');
                     line.className = 'diff-line';
-                    if (inline && rows.length > 12 && index >= 10) line.classList.add('tool-full-only');
+                    if (inline && rendered >= 10) line.classList.add('tool-full-only');
+                    rendered++;
                     line.dataset.kind = kind;
                     activityText(line, oldLine, 'span').className = 'diff-number';
                     activityText(line, newLine, 'span').className = 'diff-number';
@@ -207,7 +221,7 @@ export const chatActivity = () => `
                     activityText(line, code, 'code');
                     body.appendChild(line);
                 }
-                if (inline && rows.length > 12) appendMoreLines(body, rows.length - 10);
+                if (inline && rendered > 10) appendMoreLines(body, rendered - 10);
                 details.appendChild(body);
             }
             if (!inline) details.addEventListener('toggle', expand);
@@ -234,12 +248,7 @@ export const chatActivity = () => `
                     return appendDiff(parent, { path: args.filepath || '', before, after: args.content }, open, inline);
                 }
                 if (inline) {
-                    const added = args.content ? args.content.replace(/\\n$/, '').split('\\n').length : 0;
-                    appendDiffSummary(parent, '+ ' + (args.filepath || ''), added, 0, true);
-                    const detail = activityText(parent, '');
-                    detail.className = 'tool-detail';
-                    showToolOutput(detail, args.content, 8, true);
-                    return true;
+                    return appendDiff(parent, { path: args.filepath || args.path || '', before: '', after: args.content }, open, true);
                 }
                 if (open) return appendDiff(parent, { path: args.filepath || '', before: '', after: args.content }, open);
                 activityText(parent, args.content.slice(0, 12000), 'pre');
@@ -250,7 +259,12 @@ export const chatActivity = () => `
 
         const toolLabels = ${scriptTextMap('mobile_lite_tool_label_')};
 
+        function isMobileDisplayTool(name) {
+            return name === 'show_image' || /^mcp_federaide_app_show_image_[a-f0-9]{24}$/.test(name);
+        }
+
         function toolDisplayName(name) {
+            if (isMobileDisplayTool(name)) return ${scriptText('mobile_lite_tool_label_show_image')};
             return Object.hasOwn(toolLabels, name) ? toolLabels[name] : name;
         }
 
@@ -576,7 +590,11 @@ export const chatActivity = () => `
                         if (entry.workspaceChangePaths.has(JSON.parse(quotedPath))) continue;
                     } catch (_) {}
                 }
-                if (line) activityText(entry.changeLog, line).className = 'tool-diff-summary';
+                if (!line) continue;
+                activityText(entry.changeLog, line).className = 'tool-diff-summary';
+                if (quotedPath) {
+                    activityText(entry.changeLog, ${scriptText('mobile_lite_diff_content_unavailable')}).className = 'tool-full-only tool-more-lines';
+                }
             }
         }
 
@@ -653,9 +671,18 @@ export const chatActivity = () => `
             const { name, paused, truncated, failed } = entry.result;
             const file = entry.args.filepath || entry.args.path || '';
             const path = toolPDFPath(name, output) || (name === 'read' && !failed && /\\.pdf$/i.test(file) ? file : '');
-            if (path) {
+            if (path && name === 'renderpdf') {
+                attachChatPDF(entry.media, path, true, chatWorkspace, 'pdf', true);
+            } else if (path) {
                 entry.pdfPath = path;
                 if (entry.row.dataset.level === 'full') attachChatPDF(entry.pdf, path, true);
+            }
+            if (isMobileDisplayTool(name) && !failed) {
+                output = output.replace(/\\[Mobile Display: ([a-f0-9]{32}\\.(?:png|jpg|gif|webp|bmp|ico|avif|svg|pdf))\\]/g,
+                    (_, id) => {
+                        appendMobileDisplay(entry.media, id, chatWorkspace);
+                        return '';
+                    });
             }
             const extracted = extractChatImages(output, true);
             appendChatImages(entry.media, extracted.images);

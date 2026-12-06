@@ -90,6 +90,9 @@ func (h *bridgeHooks) OnToolCall(agent, color, name string, args map[string]any)
 	if session.PrivateInternalTools[name] {
 		return
 	}
+	if isMobileDisplayTool(name) {
+		args = displayToolArguments(args)
+	}
 	message := event{"type": "tool_call", "agent": agent, "color": color, "tool_name": name, "arguments": args, "started_at": time.Now().UnixMilli()}
 	if paths := h.paths.Load(); paths != nil && name == "save_file" {
 		path, _ := args["filepath"].(string)
@@ -153,6 +156,9 @@ func (h *bridgeHooks) finishTerminalWatch(agent, name string) {
 }
 
 func (h *bridgeHooks) ConfirmToolExecution(ctx context.Context, agent, name string, args map[string]any) (bool, string) {
+	if isMobileDisplayTool(name) {
+		args = displayToolArguments(args)
+	}
 	message := event{"type": "confirm_tool", "agent": agent, "tool_name": name, "arguments": args}
 	if paths := h.paths.Load(); paths != nil && name == "save_file" {
 		path, _ := args["filepath"].(string)

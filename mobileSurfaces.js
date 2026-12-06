@@ -115,6 +115,10 @@ export const mobileSurfaces = `
         .tool-diff .diff-lines { margin: 0; max-height: none; overflow: visible; }
         .tool-diff .diff-line { grid-template-columns: 2em 2em 1em minmax(0, 1fr); }
         .tool-diff-summary { display: flex; align-items: baseline; color: var(--text-main); }
+        .tool-diff-trigger {
+            border: none; padding: 0; background: none; text-align: start;
+            font: inherit; cursor: pointer; max-width: 100%;
+        }
         .tool-diff-path { min-width: 0; }
         .tool-diff-summary .diff-stats { flex: none; white-space: nowrap; }
         .tool-worker-reports > div + div { margin-top: .5em; }
@@ -172,6 +176,7 @@ export const mobileSurfaces = `
         .command-row code { color: var(--brand-teal); font: .79rem var(--font-mono); }
         .command-row span { color: var(--text-main); font-size: .78rem; }
         .chat-bubble img, .chat-media-image { display: block; max-width: 100%; height: auto; margin-top: 8px; border-radius: 7px; }
+        .chat-shareable-media { cursor: pointer; }
         .chat-pdf { margin-top: .5em; min-width: 0; }
         .chat-pdf-error {
             padding: .65rem; margin-top: .4rem; color: var(--text-main); background: var(--bg-surface);
