@@ -115,5 +115,8 @@ if [[ "$launch" == true ]]; then
 else
     echo "Verifying APK at $apk"
     bash "$root/scripts/verify-apk.sh" "$apk" "$FEDERAIDE_ANDROID_ABI"
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+        printf 'apk_path=%s\n' "$apk" >> "$GITHUB_OUTPUT"
+    fi
     echo "APK: $apk"
 fi
