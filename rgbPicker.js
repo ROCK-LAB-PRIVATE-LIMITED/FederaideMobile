@@ -16,7 +16,7 @@ export function rgbPicker(id, label, initial) {
 export const rgbPickerStyles = `
     .rgb-picker summary {
         box-sizing:border-box; width:100%; height:36px; border:1px solid var(--border-subtle);
-        border-radius:var(--ui-radius, 8px); cursor:pointer; list-style:none;
+        border-radius:var(--ui-radius, 6px); cursor:pointer; list-style:none;
     }
     .rgb-picker summary::-webkit-details-marker { display:none; }
     .rgb-picker summary:focus-visible { outline:2px solid var(--brand-primary); outline-offset:2px; }

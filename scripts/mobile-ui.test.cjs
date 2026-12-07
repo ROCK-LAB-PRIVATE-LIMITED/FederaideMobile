@@ -193,6 +193,15 @@ test('appearance loads workspace and Google search results and saves a square ra
         receiveChatMedia({ value: request.value, ok: true, data: 'data:font/ttf;base64,AAEAAA==' });
 
         const radius = document.getElementById('appearance-radius');
+        assert.equal(document.documentElement.style['--ui-radius'], '6px');
+        assert.equal(document.documentElement.style['--panel-feather'], '28px');
+        const feather = document.getElementById('appearance-feather');
+        feather.value = '18';
+        feather.oninput();
+        assert.equal(document.documentElement.style['--panel-feather'], '18px');
+        feather.value = '0';
+        feather.oninput();
+        assert.equal(document.documentElement.style['--panel-feather'], '0px');
         radius.value = '0';
         radius.oninput();
         assert.equal(document.documentElement.style['--ui-radius'], '0px');
@@ -200,13 +209,14 @@ test('appearance loads workspace and Google search results and saves a square ra
         const save = requests.at(-1);
         assert.equal(save.action, 'appearance_set_fonts');
         assert.equal(save.settings.radius, 0);
+        assert.equal(save.settings.feather, 0);
         assert.equal(save.settings.code, 'assets/NovaNerdFont.ttf');
     `);
     await tick();
     evaluate(`assert.equal(document.documentElement.dataset.nerdFont, 'true');`);
     assert.doesNotMatch(evaluate('appearanceMarkup()'), /<datalist/);
     for (const locale of ['en', 'bn', 'hi']) {
-        for (const key of ['mobile_appearance_radius', 'mobile_appearance_tone_hint', 'mobile_startup_loading']) {
+        for (const key of ['mobile_appearance_feather', 'mobile_appearance_radius', 'mobile_appearance_tone_hint', 'mobile_startup_loading']) {
             assert.ok(catalog[locale][key]);
         }
     }

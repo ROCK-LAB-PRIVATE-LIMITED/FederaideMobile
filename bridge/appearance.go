@@ -35,10 +35,11 @@ var appearanceFontPath = regexp.MustCompile(`(?i)\.(woff2?|otf|ttf)$`)
 var appearanceFamily = regexp.MustCompile(`^[\pL\pN][\pL\pM\pN .-]{0,79}$`)
 
 type appearanceFonts struct {
-	Header string `json:"header"`
-	Body   string `json:"body"`
-	Code   string `json:"code"`
-	Radius *int   `json:"radius,omitempty"`
+	Header  string `json:"header"`
+	Body    string `json:"body"`
+	Code    string `json:"code"`
+	Feather *int   `json:"feather,omitempty"`
+	Radius  *int   `json:"radius,omitempty"`
 }
 
 type appearanceCustomTheme struct {
@@ -119,6 +120,10 @@ func readAppearanceFonts() (fonts appearanceFonts) {
 
 func (fonts *appearanceFonts) normalize() bool {
 	valid := true
+	if fonts.Feather != nil && (*fonts.Feather < 0 || *fonts.Feather > 64) {
+		fonts.Feather = nil
+		valid = false
+	}
 	if fonts.Radius != nil && (*fonts.Radius < 0 || *fonts.Radius > 40) {
 		fonts.Radius = nil
 		valid = false

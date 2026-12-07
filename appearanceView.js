@@ -27,6 +27,10 @@ export const appearanceMarkup = () => `
                         ${htmlText('mobile_appearance_radius')}
                         <input id="appearance-radius" type="number" inputmode="numeric" min="0" max="40" step="1" class="form-control">
                     </label>
+                    <label class="appearance-radius" for="appearance-feather">
+                        ${htmlText('mobile_appearance_feather')}
+                        <input id="appearance-feather" type="number" inputmode="numeric" min="0" max="64" step="1" class="form-control">
+                    </label>
                     <label for="appearance-online">${htmlText('mobile_appearance_find_font')}</label>
                     <input id="appearance-online" class="form-control" type="search" autocomplete="off" placeholder="${htmlText('mobile_appearance_font_query')}">
                     <div id="appearance-downloads" class="appearance-font-results" hidden></div>
@@ -99,8 +103,8 @@ export const appearanceStyles = `
     }
     .appearance-font-results button:is(:hover, :focus-visible) { background: var(--bg-hover); color: var(--brand-teal); }
     .appearance-radius { display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
-    #appearance-radius { width: 5rem; margin: 0; }
-    :root { --ui-radius: 12px; }
+    #appearance-radius, #appearance-feather { width: 5rem; margin: 0; }
+    :root { --ui-radius: 6px; --panel-feather: 28px; }
     :is(button, [role="button"], .btn, .chat-bubble, .input-capsule, .modal-dialog, .form-control,
         .appearance-font-sample, .model-selector-pill, .badge-pill, .tool-approval-box, .ide-csv-wrap,
         #terminal-panel, #suggestions-popup, #header-agent-dropdown, #team-dropdown, .tool-result-box,
@@ -169,6 +173,10 @@ export const appearanceView = () => String.raw`
             const radius = localStorage.getItem('federaide-corner-radius');
             if (typeof radius === 'string' && /^\d+$/.test(radius) && Number(radius) <= 40) {
                 savedAppearanceFonts.radius = Number(radius);
+            }
+            const feather = localStorage.getItem('federaide-panel-feather');
+            if (typeof feather === 'string' && /^\d+$/.test(feather) && Number(feather) <= 64) {
+                savedAppearanceFonts.feather = Number(feather);
             }
         } catch (_) {}
         const appearanceToneBase = {
@@ -269,7 +277,10 @@ export const appearanceView = () => String.raw`
             appearanceInvalid = message.invalid || [];
             savedThemeName = message.theme || 'tokyo-night';
             savedAppearanceFonts = message.fonts || {};
-            try { localStorage.setItem('federaide-corner-radius', String(savedAppearanceFonts.radius ?? 12)); } catch (_) {}
+            try {
+                localStorage.setItem('federaide-corner-radius', String(savedAppearanceFonts.radius ?? 6));
+                localStorage.setItem('federaide-panel-feather', String(savedAppearanceFonts.feather ?? 28));
+            } catch (_) {}
         }
 
         function restoreAppearance() {
@@ -311,7 +322,8 @@ export const appearanceView = () => String.raw`
             const light = appearanceTone === 'light';
             const root = document.documentElement;
             root.dataset.theme = appearanceTone;
-            root.style.setProperty('--ui-radius', (fonts.radius ?? 12) + 'px');
+            root.style.setProperty('--panel-feather', (fonts.feather ?? 28) + 'px');
+            root.style.setProperty('--ui-radius', (fonts.radius ?? 6) + 'px');
             updateNerdIcons(fonts.code);
             document.getElementById('theme-sun-icon').style.display = light ? 'none' : 'block';
             document.getElementById('theme-moon-icon').style.display = light ? 'block' : 'none';
@@ -333,7 +345,7 @@ export const appearanceView = () => String.raw`
             });
             activeCodeFont = stacks[2];
             updateAppearanceTerminals();
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: bg, light, radius: fonts.radius ?? 12 }));
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: bg, light, radius: fonts.radius ?? 6 }));
         }
 
         function appearanceFontStack(choice, family, index) {
@@ -438,11 +450,14 @@ export const appearanceView = () => String.raw`
                 [field, document.getElementById('appearance-' + field).value.trim()]));
             const radius = document.getElementById('appearance-radius').value;
             if (radius !== '') fonts.radius = Math.round(Math.min(40, Math.max(0, Number(radius))));
+            const feather = document.getElementById('appearance-feather').value;
+            if (feather !== '') fonts.feather = Math.round(Math.min(64, Math.max(0, Number(feather))));
             return fonts;
         }
 
         function showAppearanceFonts(fonts) {
-            document.getElementById('appearance-radius').value = fonts.radius ?? 12;
+            document.getElementById('appearance-radius').value = fonts.radius ?? 6;
+            document.getElementById('appearance-feather').value = fonts.feather ?? 28;
             closeFontPicker();
             for (const field of appearanceFields) {
                 const input = document.getElementById('appearance-' + field);
@@ -696,7 +711,7 @@ export const appearanceView = () => String.raw`
             input.onchange = () => applyAppearance(selectedAppearancePalette, readAppearanceInputs());
         }
         const appearanceRadius = document.getElementById('appearance-radius');
-        appearanceRadius.oninput = () => {
+        document.getElementById('appearance-feather').oninput = appearanceRadius.oninput = () => {
             applyAppearance(selectedAppearancePalette, readAppearanceInputs());
         };
         appearanceFilter.oninput = () => fillAppearanceThemes();

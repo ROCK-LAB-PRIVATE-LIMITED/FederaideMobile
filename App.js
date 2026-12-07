@@ -553,7 +553,18 @@ const createClientHTML = () => `
             flex: 1 1 0%;
             height: 0;
             min-height: 0;
-            padding: 10px 1rem 12px;
+            /* Keep resting messages inside the fully opaque part of the scrollport. */
+            --edge: min(var(--panel-feather, 28px), 25%);
+            --chat-mask: linear-gradient(to bottom,
+                transparent, rgba(0,0,0,.28) calc(var(--edge) * .1),
+                rgba(0,0,0,.51) calc(var(--edge) * .25), rgba(0,0,0,.74) calc(var(--edge) * .5),
+                rgba(0,0,0,.89) calc(var(--edge) * .75), black var(--edge),
+                black calc(100% - var(--edge)), rgba(0,0,0,.89) calc(100% - var(--edge) * .75),
+                rgba(0,0,0,.74) calc(100% - var(--edge) * .5), rgba(0,0,0,.51) calc(100% - var(--edge) * .25),
+                rgba(0,0,0,.28) calc(100% - var(--edge) * .1), transparent);
+            -webkit-mask-image: var(--chat-mask);
+            mask-image: var(--chat-mask);
+            padding: calc(10px + var(--panel-feather, 28px)) 1rem calc(12px + var(--panel-feather, 28px));
             overflow-y: auto;
             overflow-x: hidden;
             -webkit-overflow-scrolling: touch;
@@ -5363,7 +5374,7 @@ export default function App() {
       const rawData = event.nativeEvent.data;
       const parsed = JSON.parse(rawData);
       if (parsed.type === '_appearance_surface' && /^#[a-f0-9]{6}$/i.test(parsed.background)) {
-        const radius = Number.isInteger(parsed.radius) && parsed.radius >= 0 && parsed.radius <= 40 ? parsed.radius : 12;
+        const radius = Number.isInteger(parsed.radius) && parsed.radius >= 0 && parsed.radius <= 40 ? parsed.radius : 6;
         setAppearanceSurface({ background: parsed.background, light: parsed.light === true, radius });
         return;
       }
@@ -5480,7 +5491,7 @@ export default function App() {
     }
   }, [addTermuxLog, relayToWeb, sendRequest]);
 
-  const nativeRadius = { borderRadius: appearanceSurface.radius ?? 12 };
+  const nativeRadius = { borderRadius: appearanceSurface.radius ?? 6 };
 
   if (fatalError) {
     return (

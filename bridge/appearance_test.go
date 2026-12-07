@@ -23,7 +23,7 @@ func TestMobileAppearancePersistsThemesAndFonts(t *testing.T) {
 		t.Fatalf("select built-in: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_set_fonts", Settings: json.RawMessage(
-		`{"header":"Michroma","body":"Noto Sans Thai","code":"JetBrains Mono","radius":0}`)}); result["ok"] != true {
+		`{"header":"Michroma","body":"Noto Sans Thai","code":"JetBrains Mono","radius":0,"feather":0}`)}); result["ok"] != true {
 		t.Fatalf("set three fonts: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_save_custom", Name: "test-custom",
@@ -40,7 +40,7 @@ func TestMobileAppearancePersistsThemesAndFonts(t *testing.T) {
 	result := b.appearance(request{Action: "appearance_get"})
 	fonts := result["fonts"].(appearanceFonts)
 	if result["theme"] != "tokyo-night" || fonts.Header != "Michroma" || fonts.Body != "Noto Sans Thai" ||
-		fonts.Code != "JetBrains Mono" || fonts.Radius == nil || *fonts.Radius != 0 {
+		fonts.Code != "JetBrains Mono" || fonts.Radius == nil || *fonts.Radius != 0 || fonts.Feather == nil || *fonts.Feather != 0 {
 		t.Fatalf("team theme and global appearance: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_set_fonts", Settings: json.RawMessage(

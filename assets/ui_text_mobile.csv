@@ -2186,3 +2186,4 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_rgb_red","Red","লাল","लाल"
 "mobile_rgb_green","Green","সবুজ","हरा"
 "mobile_rgb_blue","Blue","নীল","नीला"
+"mobile_appearance_feather","Panel edge fade (px)","প্যানেলের প্রান্তে ফেড (px)","पैनल किनारे का फ़ेड (px)"
