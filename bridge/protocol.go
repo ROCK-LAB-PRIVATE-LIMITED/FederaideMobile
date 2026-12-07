@@ -328,6 +328,7 @@ func (b *bridge) handle(req request) event {
 				if err := engine.SwitchTeam(req.Path, ""); err != nil {
 					return failure("switch_team_failed", err)
 				}
+				b.resetChatControls()
 				b.initializeMCP()
 				return event{"ok": true, "status": b.status(), "cleared": true}
 			}
@@ -480,10 +481,14 @@ func (b *bridge) handle(req request) event {
 func (b *bridge) startFreshChat(noMemory bool) event {
 	engine := b.engine
 	engine.ClearAllContexts(noMemory)
-	// A context reset leaves the selected agent unchanged. Restore the team's
-	// default when it still exists; otherwise keep the current selection.
-	engine.SelectAgent(engine.Agents.GetDefaultAgentName())
+	b.resetChatControls()
 	return event{"ok": true, "status": b.status(), "cleared": true}
+}
+
+func (b *bridge) resetChatControls() {
+	b.engine.SetMode(react.ModeSafe)
+	// SelectAgent preserves the valid selection when a stored default is missing.
+	b.engine.SelectAgent(b.engine.Agents.GetDefaultAgentName())
 }
 
 func failure(code string, err error) event {

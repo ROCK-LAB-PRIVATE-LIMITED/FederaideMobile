@@ -98,13 +98,27 @@ func (b *bridge) loadSession(path string) event {
 		if err := b.engine.LoadChatFile(path); err != nil {
 			return failure("session_load_failed", err)
 		}
-		return b.currentChat()
+		// Replay the loaded owner's history even if the default never joined it.
+		owner := b.engine.ActiveAgent()
+		b.resetChatControls()
+		result := b.chatForAgent(owner)
+		active := b.engine.ActiveAgent()
+		sessions := b.engine.Sessions
+		if active.Name != owner.Name && len(sessions.GetHistory(active.Name)) == 0 {
+			// Let the default continue this chat using Fedlite's intercom and
+			// tool-visibility rules for agents joining an existing conversation.
+			sessions.JoinConversation(owner.Name, active, b.engine.Agents.AllAgents())
+		}
+		return result
 	}
 	return failure("session_load_failed", nil)
 }
 
 func (b *bridge) currentChat() event {
-	agent := b.engine.ActiveAgent()
+	return b.chatForAgent(b.engine.ActiveAgent())
+}
+
+func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 	history := b.engine.Sessions.GetHistory(agent.Name)
 	settings := config.LoadGlobalSettings()
 	messages := make([]event, 0, len(history))

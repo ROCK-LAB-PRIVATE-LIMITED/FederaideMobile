@@ -3,9 +3,9 @@ Android version of FEDERaiDE harness, running directly on your phone, with no cl
 
 ## Android build
 
-FederaideMobile compiles its Go bridge against the exact Federaide Lite commit
-in `bridge/federaide-lite.commit` during Expo Android prebuild. It stages that
-commit in a temporary directory and copies the Mobile-owned endpoint into the
+FederaideMobile compiles its Go bridge against the Federaide Lite release tag
+in `bridge/federaide-lite.version` during Expo Android prebuild. It stages that
+tag in a temporary directory and copies the Mobile-owned endpoint into the
 staged Go module. The upstream repository needs no Mobile release or source
 changes. Gradle packages the resulting arm64 executable in the APK's native
 libraries so Android can launch it from the installed app's executable
@@ -16,7 +16,7 @@ The build machine needs Git, rsync, Node.js, curl, Go 1.27.4, and Android NDK r2
 (`27.3.13750724`). The CI APK workflow installs Go and the NDK. For a local
 build with an existing upstream clone, set `FEDLITE_SOURCE_REPO` to its
 directory before running `./buildgradle.sh --build-only`.
-Update the pinned commit deliberately when taking an upstream change. Mobile
+Update the pinned release tag deliberately when taking an upstream change. Mobile
 owns `assets/ui_text_mobile.csv` independently of the upstream catalog.
 
 Build and verify an ARM64 release APK with `./buildgradle.sh --build-only`.

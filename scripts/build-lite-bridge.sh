@@ -2,11 +2,12 @@
 set -euo pipefail
 
 app_root=$(cd "$(dirname "$0")/.." && pwd)
-pin=$(<"$app_root/bridge/federaide-lite.commit")
-if [[ ! "$pin" =~ ^[0-9a-f]{40}$ ]]; then
-    echo "Expected a full upstream commit SHA in bridge/federaide-lite.commit." >&2
+version=$(<"$app_root/bridge/federaide-lite.version")
+if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Expected an upstream release tag (vMAJOR.MINOR.PATCH) in bridge/federaide-lite.version." >&2
     exit 1
 fi
+tag="refs/tags/$version"
 case "${FEDERAIDE_ANDROID_ABI:-arm64-v8a}" in
     arm64-v8a) go_arch=arm64; ndk_target=aarch64-linux-android21 ;;
     x86_64) go_arch=amd64; ndk_target=x86_64-linux-android21 ;;
@@ -38,13 +39,13 @@ trap 'rm -rf "$temporary"' EXIT
 source="$temporary/source"
 mkdir "$source"
 if [[ -n "${FEDLITE_SOURCE_REPO:-}" ]]; then
-    git -C "$FEDLITE_SOURCE_REPO" archive "$pin" | tar -xf - -C "$source"
+    git -C "$FEDLITE_SOURCE_REPO" archive "$tag^{commit}" | tar -xf - -C "$source"
 else
     upstream="$temporary/upstream"
     git init -q "$upstream"
     git -C "$upstream" fetch --quiet --depth=1 \
-        https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite.git "$pin"
-    git -C "$upstream" archive "$pin" | tar -xf - -C "$source"
+        https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite.git "$tag:$tag"
+    git -C "$upstream" archive "$tag^{commit}" | tar -xf - -C "$source"
 fi
 
 # Put the Mobile-owned endpoint under the upstream module for its internal Go packages.

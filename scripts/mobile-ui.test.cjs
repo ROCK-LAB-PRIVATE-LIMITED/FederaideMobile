@@ -331,21 +331,29 @@ test('browser OAuth opens the loopback URL without asking for a device code', ()
     `);
 });
 
-test('new chat refreshes the composer from the bridge-selected default agent', () => {
+test('chat switches refresh the composer with the default agent and Safe mode', () => {
     const evaluate = surface('liteBridge');
     evaluate(`
+        const status = { active_agent: 'Default', default_agent: 'Default', mode: 'PLAN',
+            agents: [{ name: 'Default', color: '#ff0000' }, { name: 'Other' }] };
         for (const [action, cleared, noMemory] of [
             ['clear_all', undefined, false], ['clear_all', true, true],
-            ['input', true, false], ['input', true, true],
+            ['input', true, false], ['input', true, true], ['switch_team', true, false],
         ]) {
-            const status = { active_agent: 'Default', default_agent: 'Default',
-                agents: [{ name: 'Default', color: '#ff0000' }, { name: 'Other' }], is_nomem: noMemory };
-            const result = webEvents({ type: 'response', action, ok: true, cleared, status });
+            const result = webEvents({ type: 'response', action, ok: true, cleared, status: { ...status, is_nomem: noMemory } });
             assert.deepEqual(result.map(event => event.type), ['clear_chat', 'init', 'status_bar']);
             assert.equal(result[0].is_nomem, noMemory);
             assert.equal(result[1].active_agent, 'Default');
             assert.equal(result[1].agents[0].color, '#ff0000');
+            assert.equal(result[2].mode, 'PLAN');
         }
+        const restored = webEvents({ type: 'response', action: 'load_session', ok: true, status,
+            messages: [{ role: 'agent', header: 'Other', content: 'Saved answer' }] });
+        assert.deepEqual(restored.map(event => event.type), ['clear_chat', 'media_workspace', 'message_block', 'init', 'status_bar']);
+        assert.equal(restored[2].header, 'Other');
+        assert.equal(restored[2].silent, true);
+        assert.equal(restored[4].agent, 'Default');
+        assert.equal(restored[4].mode, 'PLAN');
         assert.deepEqual(webEvents({ type: 'response', action: 'input', ok: true, status: {} })
             .map(event => event.type), ['status_bar']);
         assert.deepEqual(webEvents({ type: 'response', action: 'clear_all', ok: false, code: 'engine_busy' })

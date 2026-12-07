@@ -12,6 +12,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
+	"github.com/rock-lab/fedlite/internal/react"
 )
 
 type heldProvider struct{ release chan struct{} }
@@ -28,7 +29,7 @@ func (p heldProvider) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 }
 
-func TestNewChatRestoresDefaultAgent(t *testing.T) {
+func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	config.SetDisableOSKeychain(true)
 	config.SetDefaultEmbeddingProvider("disabled")
@@ -78,11 +79,47 @@ func TestNewChatRestoresDefaultAgent(t *testing.T) {
 	}
 	for _, tc := range tests {
 		send(request{Action: "select_agent", Name: "Other"})
+		send(request{Action: "set_mode", Mode: react.ModeFullAuto})
 		previous := b.engine.Sessions.CurrentSessionID()
 		result := send(tc.req)
 		status := result["status"].(event)
-		if result["cleared"] != true || status["active_agent"] != "Preferred" || status["is_nomem"] != tc.noMemory || status["session_id"] == previous {
+		if result["cleared"] != true || status["active_agent"] != "Preferred" || status["mode"] != react.ModeSafe || status["is_nomem"] != tc.noMemory || status["session_id"] == previous {
 			t.Errorf("%+v did not start a fresh chat with the default: %v", tc.req, result)
+		}
+	}
+
+	for _, saved := range []struct {
+		dir, id  string
+		noMemory bool
+	}{
+		{b.engine.Paths.SessionsDir(), "sess_123", false},
+		{b.engine.Paths.NoMemSessionsDir(), "sess_nomem_456", true},
+	} {
+		path := filepath.Join(saved.dir, saved.id+"_Other.json")
+		if err := os.WriteFile(path, []byte(`[{"role":"human","content":"Saved question"},{"role":"ai","content":"Saved answer"}]`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		send(request{Action: "select_agent", Name: "Other"})
+		send(request{Action: "set_mode", Mode: react.ModeSemiAuto})
+		result := send(request{Action: "load_session", Path: path})
+		status := result["status"].(event)
+		if status["session_id"] != saved.id || status["is_nomem"] != saved.noMemory ||
+			status["active_agent"] != "Preferred" || status["mode"] != react.ModeSafe {
+			t.Fatalf("saved chat did not reset its controls: %v", status)
+		}
+		messages := result["messages"].([]event)
+		if len(messages) != 2 || messages[1]["header"] != "Other" || messages[1]["content"] != "Saved answer" {
+			t.Fatalf("saved chat lost its transcript: %v", messages)
+		}
+		history := b.engine.Sessions.GetHistory("Preferred")
+		if len(history) != 3 || history[1].Content != "Saved question" || !strings.Contains(history[2].Content, "Saved answer") {
+			t.Fatalf("default agent did not join the restored chat: %v", history)
+		}
+		send(request{Action: "select_agent", Name: "Other"})
+		send(request{Action: "set_mode", Mode: react.ModeSemiAuto})
+		status = send(request{Action: "get_current_chat"})["status"].(event)
+		if status["active_agent"] != "Other" || status["mode"] != react.ModeSemiAuto {
+			t.Fatalf("refreshing the same chat reset its controls: %v", status)
 		}
 	}
 
