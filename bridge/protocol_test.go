@@ -3,14 +3,30 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
 )
+
+type heldProvider struct{ release chan struct{} }
+
+func (p heldProvider) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != "fixture.invalid" {
+		return nil, io.EOF
+	}
+	select {
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	case <-p.release:
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"role":"assistant","content":"finished"},"finish_reason":"stop"}]}`))}, nil
+	}
+}
 
 func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 	home := t.TempDir()
@@ -114,6 +130,55 @@ func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 	stop()
 	if readKeys().GetAgentAPIKey("OAuthTest", false) != llm.ChatGPTOAuthMarkerKey {
 		t.Fatal("unlock did not repair existing OAuth agent")
+	}
+
+	// Keep a real orchestrator turn waiting inside the provider while using settings.
+	provider := heldProvider{make(chan struct{})}
+	originalTransport := http.DefaultTransport
+	http.DefaultTransport = provider
+	defer func() { http.DefaultTransport = originalTransport }()
+	encoder, decoder, stop = start()
+	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "")
+	send(encoder, decoder, request{Action: "save_agent_data", Password: "test-password", IsNew: true, Agent: json.RawMessage(`{"name":"Busy","model":"test","base_url":"https://fixture.invalid","api_key":"fixture","enable_streaming":false}`)}, "")
+	send(encoder, decoder, request{Action: "input", Password: "test-password", Text: "hello"}, "")
+	send(encoder, decoder, request{Action: "save_agent_data", Password: "test-password", IsNew: true, Agent: json.RawMessage(`{"name":"Another","model":"test","base_url":"https://fixture.invalid","api_key":"local"}`)}, "")
+	send(encoder, decoder, request{Action: "appearance_set_theme", Password: "test-password", Name: "tokyo-night"}, "")
+	send(encoder, decoder, request{Action: "patch_agent_settings", Password: "test-password", Agent: json.RawMessage(`{"name":"Busy"}`)}, "agent_in_use")
+	close(provider.release)
+	// Drain events before shutdown so the running turn can finish writing to the pipe.
+	for {
+		var msg event
+		if err := decoder.Decode(&msg); err != nil {
+			t.Fatal(err)
+		}
+		if msg["type"] == "turn_end" {
+			break
+		}
+	}
+
+	stop()
+
+	workspace := filepath.Join(home, "FederateWorkspace")
+	if err := os.MkdirAll(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(workspace, "workspace-note")
+	if err := os.WriteFile(sentinel, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	encoder, decoder, stop = start()
+	send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement"}, "authentication_required")
+	send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement", Approved: true}, "")
+	stop()
+	restored := config.NewKeystore(config.NewPaths(""), false)
+	if err := restored.Unlock("replacement"); err != nil {
+		t.Fatal(err)
+	}
+	if restored.GetAgentAPIKey("Another", false) != "" {
+		t.Fatal("reset retained a credential")
+	}
+	if b, err := os.ReadFile(sentinel); err != nil || string(b) != "keep" {
+		t.Fatal("reset touched workspace data")
 	}
 
 }

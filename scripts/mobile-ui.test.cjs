@@ -329,3 +329,88 @@ test('Teams shows presence as a placeholder and only submits newly entered crede
         assert.ok(!JSON.stringify(reply).includes('replacement-token'));
     `);
 });
+
+test('response summaries attach to the finishing agent and worker activity stays with its dispatch', () => {
+    const evaluate = surface('chatActivity');
+    const source = evaluate('chatActivity()');
+    evaluate(source.slice(source.indexOf('const responseTurns'), source.indexOf('function clockText')));
+    evaluate(source.slice(source.indexOf('function beginToolRow'), source.indexOf('function showTerminalOutput')));
+    evaluate(`
+        const isChatFollowing = () => false;
+        const isTerminalTool = () => false, pendingToolRows = new Map();
+        const markToolRunning = () => {}, renderEditPreview = () => {};
+        const makeToolRow = () => ({row:new Element(), output:new Element(), diff:{hasChildNodes:()=>false}});
+        for (const agent of ['Rita','Ben']) recordTurn({agent, at:100, show:true});
+        const bubble = new Element();
+        Object.assign(responseTurns.get('Rita'), {response:{isConnected:true, closest:()=>bubble}, count:2, toolTime:700});
+        recordTurn({agent:'Rita', at:1200, show:false});
+        assert.deepEqual(bubble.children[0].children.map(item => item.textContent), ['◇ done in 1.1s','◇ 2 tool calls in 0.7s']);
+        assert.ok(responseTurns.has('Ben'));
+        const tool_name = 'dispatch_subagent', agent = 'Ben';
+        beginToolRow({agent,tool_name,arguments:{tasks:[{task_description:'one'},{task_description:'two'}]}});
+        const entry = pendingToolRows.get(JSON.stringify([agent, tool_name]))[0];
+        assert.equal(entry.row.children[0].children.length, 2);
+        workerToolProgress({agent, tool_name:'read'});
+        assert.equal(entry.workerProgress.children[0].textContent, 'Subagent tool: read');
+    `);
+});
+
+test('agent editor switches its only save action between add and manage', () => {
+    const app = read('App.js');
+    const evaluate = surface();
+    const script = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)))
+        .replace(/\$\{scriptText\("([^"]+)"\)\}/g, (_, key) => JSON.stringify(catalog.en[key]))
+        .replace(/\$\{htmlText\("([^"]+)"\)\}/g, (_, key) => catalog.en[key]);
+    assert.match(app, /btnManageAgentsDropdown\.onclick[\s\S]*?openAgentConfig\(activeAgentName, 'add'\)/);
+    assert.doesNotMatch(app, /id="btn-save-as-new"/);
+    evaluate(`let requestedAgentName = '', lastAgentData = {name:'Rita'}, activeAgentName = 'Rita';
+        const cachedAgents = [lastAgentData], lastAllTools = [];
+        const populateAgentModal = () => {};
+        document.querySelectorAll = () => [];
+    `);
+    evaluate(script('let agentEditorMode', 'let currentlyEditingTaskId'));
+    evaluate(script("document.getElementById('btn-save-agent').onclick", 'const globalSettingFields'));
+    evaluate(`
+        const save = document.getElementById('btn-save-agent');
+        const del = document.getElementById('btn-delete-agent');
+        for (const adding of [false, true, false]) {
+            openAgentConfig('Rita', adding ? 'add' : undefined);
+            assert.equal(save.innerText, adding ? catalog.en.mobile_save_as_new : catalog.en.mobile_save_changes);
+            assert.equal(del.hidden, adding);
+            document.getElementById('cfg-agent-name').value = adding ? 'New agent' : 'Rita';
+            save.onclick();
+            assert.equal(requests.at(-1).action, 'save_agent_data');
+            assert.equal(requests.at(-1).is_new, adding);
+        }
+    `);
+});
+
+test('agent identity fields stay together and RGB sliders update the saved color and preview', () => {
+    const app = read('App.js');
+    const evaluate = surface('rgbPicker');
+    for (const prefix of ['cfg-agent', 'onboard']) {
+        const fields = ['name', 'color', 'backstory', 'pronouns', 'model'].map(field =>
+            app.indexOf(field === 'color' ? "rgbPicker('" + prefix + "-color'" : 'id="' + prefix + '-' + field + '"'));
+        assert.ok(fields.every((at, index) => at >= 0 && (!index || fields[index - 1] < at)));
+    }
+    assert.equal((app.match(/\$\{rgbPicker\('/g) || []).length, 3);
+    evaluate(evaluate('rgbPickerCode'));
+    evaluate(`
+        const field = document.getElementById('cfg-user-color');
+        const patch = new Element(), sliders = [new Element(),new Element(),new Element()];
+        const outputs = sliders.map(() => new Element());
+        field.dataset.default = '#dda0dd';
+        field.parentElement = {querySelector:()=>patch, querySelectorAll:s=>s==='output' ? outputs : sliders};
+        field.value = '#10a0ef';
+        syncRGBPicker('cfg-user-color');
+        assert.deepEqual(sliders.map(s=>s.value), ['16','160','239']);
+        sliders[1].value = '255';
+        sliders[1].oninput();
+        assert.equal(field.value, '#10ffef');
+        assert.equal(patch.style.backgroundColor, field.value);
+        assert.deepEqual(outputs.map(o=>o.value), ['16','255','239']);
+        field.value = '';
+        syncRGBPicker('cfg-user-color');
+        assert.equal(patch.style.backgroundColor, '#dda0dd');
+    `);
+});

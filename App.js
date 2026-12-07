@@ -25,6 +25,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
 import { htmlText, scriptText, uiText, uiLanguage, setUILanguage } from './uiText';
 import { liteCommands } from './liteCommands';
+import { rgbPicker, rgbPickerStyles, rgbPickerCode } from './rgbPicker';
 import { startupHTML } from './startupView';
 import { fetchGoogleFontFamilies } from './googleFonts';
 import { mobileSurfaces } from './mobileSurfaces';
@@ -337,7 +338,6 @@ const createClientHTML = () => `
 
         .sidebar-footer {
             padding: 1rem 1.25rem calc(1.75rem + env(safe-area-inset-bottom, 16px)) 1.25rem;
-            border-top: 1px solid var(--border-subtle);
             display: flex;
             flex-direction: column;
             gap: 8px;
@@ -1131,6 +1131,7 @@ const createClientHTML = () => `
             border-bottom: 1px dashed var(--border-subtle);
             padding-bottom: 2px;
         }
+        #teams-modal .form-row:has(label) { align-items:end; }
         #teams-modal textarea { height:auto; min-height:6em; resize:vertical; }
         #teams-modal label.form-group { font-size:.78rem; font-weight:600; color:var(--text-muted); }
         #teams-modal .form-row:has(> button) { display:flex; flex-wrap:wrap; }
@@ -1200,33 +1201,7 @@ const createClientHTML = () => `
         .checkbox-group { display: flex; align-items: center; gap: 8px; margin: 0.4rem 0; }
         .checkbox-group label { font-size: 0.78rem; color: var(--text-main); cursor: pointer; }
 
-        .color-picker-wrapper {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            width: 100%;
-        }
-        .color-swatch-input {
-            -webkit-appearance: none;
-            -moz-appearance: none;
-            appearance: none;
-            width: 36px;
-            height: 36px;
-            border: 1px solid var(--border-subtle);
-            border-radius: 8px;
-            background: transparent;
-            cursor: pointer;
-            padding: 0;
-            flex-shrink: 0;
-            overflow: hidden;
-        }
-        .color-swatch-input::-webkit-color-swatch-wrapper {
-            padding: 0;
-        }
-        .color-swatch-input::-webkit-color-swatch {
-            border: none;
-            border-radius: 7px;
-        }
+        ${rgbPickerStyles}
 
         .modal-note { margin: .35rem 0 .65rem; color: var(--text-muted); font-size: .8rem; line-height: 1.45; }
         .abilities-table { width: 100%; border-collapse: collapse; margin-top: 0.4rem; font-size: 0.78rem; }
@@ -1542,6 +1517,32 @@ const createClientHTML = () => `
             <div class="modal-body">
                 <div class="form-row">
                     <div class="form-group">
+                        <label>${htmlText("agent_name")}</label>
+                        <input type="text" id="onboard-name" class="form-control" value="Rita">
+                    </div>
+                    <div class="form-group">
+                        <label>${htmlText("mobile_color")}</label>
+                        ${rgbPicker('onboard-color', 'mobile_color', '#3ddbd9')}
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>${htmlText("agent_backstory")}</label>
+                    <textarea id="onboard-backstory" class="form-control" style="min-height: 60px;">${htmlText("mobile_you_are_rita_a_general_purpose_senior_developer")}</textarea>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>${htmlText("mobile_pronouns")}</label>
+                        <select id="onboard-pronouns" class="form-control">
+                            <option value="she/her">${htmlText("mobile_she_her")}</option>
+                            <option value="he/him">${htmlText("mobile_he_him")}</option>
+                            <option value="neither">${htmlText("mobile_neither")}</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
                         <label>${htmlText("mobile_base_url_preset")}</label>
                         <select id="onboard-base-preset" class="form-control">
                             <option value="https://generativelanguage.googleapis.com/v1beta/openai/">${htmlText("mobile_google_gemini")}</option>
@@ -1568,25 +1569,6 @@ const createClientHTML = () => `
                     <input type="password" id="onboard-api-key" class="form-control" placeholder="${htmlText("mobile_enter_api_key")}">
                     <button type="button" class="modal-btn btn-primary" id="btn-onboard-chatgpt-auth" style="display: none; height: 36px; width: 100%; font-size: 0.8rem; background: var(--brand-green); color: #000;">${htmlText("mobile_authenticate_with_chatgpt_oauth")}</button>
                     <div id="onboard-chatgpt-status" style="font-size: 0.75rem; margin-top: 3px; font-weight: 600; text-align: center; min-height: 14px;"></div>
-                </div>
-
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("agent_name")}</label>
-                        <input type="text" id="onboard-name" class="form-control" value="Rita">
-                    </div>
-                    <div class="form-group">
-                        <label>${htmlText("mobile_color")}</label>
-                        <div class="color-picker-wrapper">
-                            <input type="color" id="onboard-color-picker" class="color-swatch-input" value="#3ddbd9">
-                            <input type="text" id="onboard-color" class="form-control" value="#3ddbd9">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="form-group">
-                    <label>${htmlText("agent_backstory")}</label>
-                    <textarea id="onboard-backstory" class="form-control" style="min-height: 60px;">${htmlText("mobile_you_are_rita_a_general_purpose_senior_developer")}</textarea>
                 </div>
 
                 <div id="onboard-status-msg" style="font-size: 0.78rem; text-align: center; margin-top: 4px; min-height: 18px; font-weight: 600;"></div>
@@ -1624,7 +1606,7 @@ const createClientHTML = () => `
     <!-- AGENT CONFIGURATION MODAL [F4] -->
     <div id="agent-config-modal" class="modal-overlay">
         <div class="modal-dialog">
-            <h2>${htmlText("mobile_agent_configuration")}</h2>
+            <h2 id="agent-editor-title">${htmlText("mobile_agent_configuration")}</h2>
             <div class="modal-body">
                 <div class="section-header">${htmlText("mobile_primary_settings")}</div>
                 <div class="form-row">
@@ -1634,10 +1616,21 @@ const createClientHTML = () => `
                     </div>
                     <div class="form-group">
                         <label>${htmlText("agent_color")}</label>
-                        <div class="color-picker-wrapper">
-                            <input type="color" id="cfg-agent-color-picker" class="color-swatch-input" value="#3ddbd9">
-                            <input type="text" id="cfg-agent-color" class="form-control" placeholder="${htmlText("mobile_3ddbd9")}">
-                        </div>
+                        ${rgbPicker('cfg-agent-color', 'agent_color', '#3ddbd9')}
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>${htmlText("mobile_backstory")}</label>
+                    <textarea id="cfg-agent-backstory" class="form-control"></textarea>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>${htmlText("mobile_pronouns")}</label>
+                        <select id="cfg-agent-pronouns" class="form-control">
+                            <option value="she/her">${htmlText("mobile_she_her")}</option>
+                            <option value="he/him">${htmlText("mobile_he_him")}</option>
+                            <option value="neither">${htmlText("mobile_neither")}</option>
+                        </select>
                     </div>
                 </div>
                 <div class="form-row">
@@ -1680,16 +1673,6 @@ const createClientHTML = () => `
                     <button type="button" class="modal-btn btn-primary" id="btn-chatgpt-auth" hidden>${htmlText("mobile_authenticate_oauth")}</button>
                     <div id="chatgpt-auth-status" role="status"></div>
                 </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("mobile_pronouns")}</label>
-                        <select id="cfg-agent-pronouns" class="form-control">
-                            <option value="she/her">${htmlText("mobile_she_her")}</option>
-                            <option value="he/him">${htmlText("mobile_he_him")}</option>
-                            <option value="neither">${htmlText("mobile_neither")}</option>
-                        </select>
-                    </div>
-                </div>
                 <div class="form-group">
                     <label for="cfg-agent-context">${htmlText('mobile_lite_context_limit')}</label>
                     <input type="number" min="1" id="cfg-agent-context" class="form-control" required>
@@ -1724,10 +1707,6 @@ const createClientHTML = () => `
                         <label for="cfg-agent-resilience">${htmlText('mobile_lite_resilience')}</label>
                         <input type="number" min="0.25" max="4" step="any" id="cfg-agent-resilience" class="form-control" required>
                     </div>
-                </div>
-                <div class="form-group">
-                    <label>${htmlText("mobile_backstory")}</label>
-                    <textarea id="cfg-agent-backstory" class="form-control"></textarea>
                 </div>
                 <div class="form-row">
                     <div class="checkbox-group">
@@ -1785,7 +1764,6 @@ const createClientHTML = () => `
             <div id="cfg-agent-status-msg" style="font-size: 0.78rem; text-align: center; margin-top: 6px; min-height: 18px; font-weight: 600;"></div>
             <div class="modal-actions">
                 <button class="modal-btn btn-danger" id="btn-delete-agent">${htmlText("mobile_delete")}</button>
-                <button class="modal-btn btn-secondary" id="btn-save-as-new">${htmlText("mobile_save_as_new")}</button>
                 <button class="modal-btn btn-primary" id="btn-save-agent">${htmlText("mobile_save_changes")}</button>
                 <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_cancel")}</button>
             </div>
@@ -1807,10 +1785,7 @@ const createClientHTML = () => `
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_user_label_color")}</label>
-                        <div class="color-picker-wrapper">
-                            <input type="color" id="cfg-user-color-picker" class="color-swatch-input" value="#dda0dd">
-                            <input type="text" id="cfg-user-color" class="form-control" placeholder="${htmlText("mobile_dda0dd")}">
-                        </div>
+                        ${rgbPicker('cfg-user-color', 'mobile_user_label_color', '#dda0dd')}
                     </div>
                 </div>
 
@@ -2039,7 +2014,7 @@ const createClientHTML = () => `
                 <div class="form-row">
                     <label class="form-group">${htmlText("mobile_git_username")}<input class="form-control" type="password" id="team-GitUser" autocomplete="off" autocapitalize="none" spellcheck="false">
                     </label>
-                    <label class="form-group">${htmlText("mobile_personal_access_token_pat")}<input class="form-control" type="password" id="team-GitPAT" autocomplete="off" autocapitalize="none" spellcheck="false">
+                    <label class="form-group">${htmlText("mobile_pat_short")}<input class="form-control" type="password" id="team-GitPAT" autocomplete="off" autocapitalize="none" spellcheck="false">
                     </label>
                 </div>
                 <div class="section-header">${htmlText("mobile_team_identity")}</div>
@@ -2051,12 +2026,11 @@ const createClientHTML = () => `
                 <div class="form-row">
                     <label class="form-group">${htmlText("relay_git_username")}<input class="form-control" type="password" id="team-RelayUser" autocomplete="off" autocapitalize="none" spellcheck="false">
                     </label>
-                    <label class="form-group">${htmlText("relay_personal_access_token")}<input class="form-control" type="password" id="team-RelayPAT" autocomplete="off" autocapitalize="none" spellcheck="false">
+                    <label class="form-group">${htmlText("mobile_pat_short")}<input class="form-control" type="password" id="team-RelayPAT" autocomplete="off" autocapitalize="none" spellcheck="false">
                     </label>
                 </div>
                 <label class="form-group">${htmlText("mobile_team_psk")}<input class="form-control" type="password" id="team-Seed" autocomplete="off" autocapitalize="none" spellcheck="false">
                 </label>
-                <p>${htmlText("mobile_team_retained")}</p>
                 <div class="form-row">
                     <button class="modal-btn btn-primary" id="btn-save-team">
                         <span id="btn-save-team-label">${htmlText("mobile_save_team")}</span>
@@ -2715,11 +2689,12 @@ const createClientHTML = () => `
         function pressFeedback(event) {
             if (!event.isTrusted || event.isPrimary === false || event.button > 0) return;
             const control = event.composedPath().find(node => node instanceof Element && (
-                node.matches('button, a[href], summary, select, [role="button"], [role="tab"], [role="option"], label.attach-btn, input:is([type="checkbox"],[type="color"]), .model-selector-pill, #status-mode') ||
+                node.matches('button, a[href], summary, select, [role="button"], [role="tab"], [role="option"], label.attach-btn, input[type="checkbox"], .model-selector-pill, #status-mode') ||
                 (typeof node.onclick === 'function' && node.tabIndex >= 0)
             ));
             if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true') return;
             sendUIHaptic();
+            if (control.closest('#mobile-ide') && !document.getElementById('ide-buffers').hidden) return;
             if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
             const abort = control.id === 'btn-header-abort' || control.classList.contains('btn-abort-mode');
             const target = abort ? control.querySelector('svg') || control : control;
@@ -2743,6 +2718,7 @@ const createClientHTML = () => `
         function closeModals() {
             resetTeamSecrets();
             closeAppearance();
+            queueMicrotask(advanceInteraction);
             document.querySelectorAll('.modal-overlay:not(#tool-modal)').forEach(m => m.style.display = 'none');
             headerAgentDropdown.classList.remove('open');
             resetScheduleForm();
@@ -2754,7 +2730,7 @@ const createClientHTML = () => `
             const modal = document.getElementById('onboarding-modal');
             if (!modal) return;
 
-            syncColorPicker('onboard-color-picker', 'onboard-color', '#3ddbd9');
+            syncRGBPicker('onboard-color');
 
             const presetSelect = document.getElementById('onboard-base-preset');
             const baseUrlInput = document.getElementById('onboard-base-url');
@@ -2852,7 +2828,7 @@ const createClientHTML = () => `
                         temperature: 1.0,
                         base_url: baseUrl,
                         api_key: apiKey,
-                        pronouns: 'she/her',
+                        pronouns: document.getElementById('onboard-pronouns').value,
                         is_capable_vision: true,
                         disable_all_tools: false,
                         use_backup: false,
@@ -3013,7 +2989,7 @@ const createClientHTML = () => `
             btnManageAgentsDropdown.onclick = function(e) {
                 e.stopPropagation();
                 headerAgentDropdown.classList.remove('open');
-                openAgentConfig();
+                openAgentConfig(activeAgentName, 'add');
             };
         }
 
@@ -3739,7 +3715,11 @@ const createClientHTML = () => `
                         finishToolRow(msg);
                         break;
 
+                    case "worker_tool":
+                        workerToolProgress(msg);
+                        break;
                     case "spinner":
+                        recordTurn(msg);
                         updateMultiAgentWorkingState(msg.agent, !!msg.show, msg.color);
                         sendToBridge({ action: 'get_turn_status' });
                         if (!msg.show) {
@@ -3802,18 +3782,16 @@ const createClientHTML = () => `
                     case "agent_data":
                         if (!msg.data || msg.data.name.toLowerCase() !== requestedAgentName.toLowerCase()) break;
                         populateAgentModal(msg.data, msg.all_tools, msg.tool_permissions);
-                        for (const id of ['btn-save-agent', 'btn-save-as-new', 'btn-delete-agent']) document.getElementById(id).disabled = false;
+                        for (const id of ['btn-save-agent', 'btn-delete-agent']) document.getElementById(id).disabled = false;
                         break;
 
                     case "agent_save_status": {
                         const saveBtn = document.getElementById('btn-save-agent');
-                        const saveNewBtn = document.getElementById('btn-save-as-new');
                         const onboardBtn = document.getElementById('btn-onboard-submit');
                         const onboardStatus = document.getElementById('onboard-status-msg');
                         const onboardModal = document.getElementById('onboarding-modal');
 
-                        if (saveBtn) { saveBtn.disabled = false; saveBtn.innerText = ${scriptText("mobile_save_changes")}; }
-                        if (saveNewBtn) { saveNewBtn.disabled = false; saveNewBtn.innerText = ${scriptText("mobile_save_as_new")}; }
+                        if (saveBtn) { saveBtn.disabled = false; saveBtn.innerText = agentSaveLabel(); }
                         if (onboardBtn) { onboardBtn.disabled = false; onboardBtn.innerText = ${scriptText("mobile_initialize_agent_start")}; }
 
                         if (msg.status === "success") {
@@ -4059,6 +4037,8 @@ const createClientHTML = () => `
             const body = createChatBubble('agent', agentName, color);
             if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
             activeAgentMessages.set(agentName, body);
+            const turn = responseTurns.get(agentName);
+            if (turn) turn.response = body;
             return body;
         }
 
@@ -4349,18 +4329,26 @@ const createClientHTML = () => `
             document.getElementById('global-settings-modal').style.display = 'flex';
         }
 
-        function openAgentConfig(targetName) {
+        let agentEditorMode = 'manage';
+        function agentSaveLabel() {
+            return agentEditorMode === 'add' ? ${scriptText("mobile_save_as_new")} : ${scriptText("mobile_save_changes")};
+        }
+        function openAgentConfig(targetName, mode = 'manage') {
+            agentEditorMode = mode;
+            document.getElementById('agent-editor-title').textContent = mode === 'add' ? ${scriptText("mobile_add_agent")} : ${scriptText("mobile_agent_configuration")};
+            document.getElementById('btn-delete-agent').hidden = mode === 'add';
+            document.getElementById('btn-save-agent').innerText = agentSaveLabel();
             const agentNameToFetch = targetName || activeAgentName;
             requestedAgentName = agentNameToFetch;
             sendToBridge({ action: "get_agent_data", name: agentNameToFetch });
             // Pre-populate from cache immediately so the modal never appears blank
-            if (lastAgentData && (!targetName || lastAgentData.name === targetName)) {
+            if (lastAgentData && lastAgentData.name === agentNameToFetch) {
                 populateAgentModal(lastAgentData, lastAllTools);
             } else {
                 const agentObj = cachedAgents.find(a => a.name === agentNameToFetch) || { name: agentNameToFetch };
                 populateAgentModal(agentObj, lastAllTools);
             }
-            for (const id of ['btn-save-agent', 'btn-save-as-new', 'btn-delete-agent']) document.getElementById(id).disabled = true;
+            for (const id of ['btn-save-agent', 'btn-delete-agent']) document.getElementById(id).disabled = true;
             document.getElementById('agent-config-modal').style.display = 'flex';
         }
 
@@ -4525,25 +4513,7 @@ const createClientHTML = () => `
             sendToBridge({ action: "start_chatgpt_oauth" });
         };
 
-        function syncColorPicker(pickerId, textId, defaultColor = "#3ddbd9") {
-            const picker = document.getElementById(pickerId);
-            const text = document.getElementById(textId);
-            if (!picker || !text) return;
-
-            if (!picker._hasSyncListener) {
-                picker.addEventListener('input', () => { text.value = picker.value; });
-                text.addEventListener('input', () => {
-                    let val = text.value.trim();
-                    if (/^#[0-9A-Fa-f]{6}$/.test(val)) picker.value = val;
-                });
-                picker._hasSyncListener = true;
-            }
-
-            let currentVal = text.value.trim() || defaultColor;
-            if (/^#[0-9A-Fa-f]{6}$/.test(currentVal)) {
-                picker.value = currentVal;
-            }
-        }
+        ${rgbPickerCode}
 
         function populateAgentModal(agent, allTools, toolPermissions = {}) {
             if (!agent) return;
@@ -4553,7 +4523,7 @@ const createClientHTML = () => `
             const agentColor = agent.color || "#3ddbd9";
             document.getElementById('cfg-agent-name').value = agent.name || "";
             document.getElementById('cfg-agent-color').value = agentColor;
-            syncColorPicker('cfg-agent-color-picker', 'cfg-agent-color', agentColor);
+            syncRGBPicker('cfg-agent-color');
             document.getElementById('cfg-agent-backstory').value = agent.backstory || "";
             document.getElementById('cfg-agent-model').value = agent.model || "";
             document.getElementById('cfg-agent-reasoning').value = agent.reasoning_effort || "none";
@@ -4640,8 +4610,7 @@ const createClientHTML = () => `
             });
         }
 
-        document.getElementById('btn-save-agent').onclick = () => saveAgent(false);
-        document.getElementById('btn-save-as-new').onclick = () => saveAgent(true);
+        document.getElementById('btn-save-agent').onclick = () => saveAgent(agentEditorMode === 'add');
         document.getElementById('btn-delete-agent').onclick = () => {
             const name = document.getElementById('cfg-agent-name').value;
             sendToBridge({ action: "delete_agent", name });
@@ -4664,9 +4633,7 @@ const createClientHTML = () => `
             });
 
             const saveBtn = document.getElementById('btn-save-agent');
-            const saveNewBtn = document.getElementById('btn-save-as-new');
             if (saveBtn) { saveBtn.disabled = true; saveBtn.innerText = ${scriptText("mobile_verifying")}; }
-            if (saveNewBtn) { saveNewBtn.disabled = true; }
             if (statusEl) statusEl.innerHTML = '<span style="color: var(--brand-yellow);">${htmlText("mobile_saving_agent_settings")}</span>';
 
             const streaming = document.getElementById('cfg-agent-streaming').value;
@@ -4734,7 +4701,7 @@ const createClientHTML = () => `
             for (const [key, id] of Object.entries(globalSettingFields)) {
                 document.getElementById(id).value = key === 'tool_display' ? defaultToolDisplay : data[key] ?? '';
             }
-            syncColorPicker('cfg-user-color-picker', 'cfg-user-color', data.user_color);
+            syncRGBPicker('cfg-user-color');
             globalSave.disabled = false;
         }
 
@@ -4762,7 +4729,8 @@ const createClientHTML = () => `
 
         function advanceInteraction() {
             const modal = document.getElementById('tool-modal');
-            if (activeInteraction) return;
+            if (activeInteraction || ['appearance-modal', 'agent-config-modal', 'onboarding-modal'].some(id =>
+                document.getElementById(id)?.style.display === 'flex')) return;
             const msg = interactionQueue.shift();
             modal.style.display = msg ? 'flex' : 'none';
             if (!msg) return;
@@ -5008,7 +4976,7 @@ export default function App() {
   const [isLocked, setIsLocked] = useState(true);
   const [authError, setAuthError] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
-  const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [resettingKeyring, setResettingKeyring] = useState(false);
   const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
   const [rememberPassword, setRememberPassword] = useState(false);
   const [authPending, setAuthPending] = useState(false);
@@ -5069,14 +5037,14 @@ export default function App() {
     await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
   }, []);
 
-  const unlock = useCallback(async (password, initialize = false, save = false) => {
+  const unlock = useCallback(async (password, initialize = false, save = false, reset = false) => {
     if (!password || pendingUnlock.current) return;
     const id = String(++requestSequence.current);
-    pendingUnlock.current = { id, password, save };
+    pendingUnlock.current = { id, password, save, reset };
     setAuthPending(true);
     setAuthError('');
     try {
-      await sendRequest({ action: initialize ? 'keyring_initialize' : 'keyring_unlock' }, password, id);
+      await sendRequest({ action: reset ? 'keyring_reset' : initialize ? 'keyring_initialize' : 'keyring_unlock', approved: reset }, password, id);
     } catch (_) {
       pendingUnlock.current = null;
       setAuthPending(false);
@@ -5112,9 +5080,25 @@ export default function App() {
       const message = event.key ? uiText(event.key, event.values) : event.message || '';
       addTermuxLog(message, event.level || 'info');
     });
+    // Fedlite streams the complete answer-so-far. Render the latest snapshot per
+    // agent at most once per interval to leave the WebView time for touch input.
+    const drafts = new Map();
+    let draftTimer;
+    const flushDrafts = () => {
+      clearTimeout(draftTimer);
+      draftTimer = undefined;
+      for (const draft of drafts.values()) webEvents(draft).forEach(relayToWeb);
+      drafts.clear();
+    };
     const messageSub = termuxEmitter?.addListener('onLiteMessage', ({ raw }) => {
       try {
         const message = JSON.parse(raw);
+        if (message.type === 'ai_delta') {
+          drafts.set(message.agent, message);
+          if (!draftTimer) draftTimer = setTimeout(flushDrafts, 80);
+          return;
+        }
+        if (drafts.size) flushDrafts();
         if (message.detail && message.ok !== true) addTermuxLog(message.detail, 'error');
         if (message.type === 'ready') {
           if (message.protocol !== PROTOCOL_VERSION) {
@@ -5122,6 +5106,7 @@ export default function App() {
             return;
           }
           setInitError('');
+          setNeedsPasswordSetup(message.needs_password_setup === true);
           setIsInitializing(false);
           return;
         }
@@ -5211,7 +5196,8 @@ export default function App() {
             }
             passwordRef.current = unlockAttempt.password;
             setPasswordInput('');
-            setPasswordConfirmation('');
+            setResettingKeyring(false);
+            if (unlockAttempt.reset && !unlockAttempt.save) SecureStore.deleteItemAsync(KEYSTORE_PASSWORD_KEY).catch(() => setAuthError(uiText('mobile_lite_action_failed')));
             setIsLocked(false);
             setNeedsPasswordSetup(false);
             if (unlockAttempt.save) {
@@ -5294,6 +5280,7 @@ export default function App() {
     return () => {
       mounted = false;
       logSub?.remove();
+      clearTimeout(draftTimer);
       messageSub?.remove();
       exitSub?.remove();
       passwordRef.current = '';
@@ -5574,65 +5561,33 @@ export default function App() {
       </View>
 
       <NativeModalMotion visible={!isInitializing && isLocked}>
-          <KeyboardAvoidingView style={[styles.modalCard, nativeRadius]}>
-            <Text style={styles.debugModalTitle}>{uiText(needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_keyring_locked')}</Text>
-            <TextInput
-              style={styles.passwordInput}
-              value={passwordInput}
-              onChangeText={setPasswordInput}
-              placeholder={uiText('mobile_master_password')}
-              placeholderTextColor="#7e8494"
-              editable={!authPending}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {needsPasswordSetup && (
-              <TextInput
-                style={styles.passwordInput}
-                value={passwordConfirmation}
-                onChangeText={setPasswordConfirmation}
-                placeholder={uiText('mobile_lite_confirm_password')}
-                placeholderTextColor="#7e8494"
-                editable={!authPending}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-            )}
-            {!!authError && <Text style={styles.authError}>{authError}</Text>}
-            <TouchableOpacity onPressIn={tapHaptic} accessibilityRole="checkbox" accessibilityState={{ checked: rememberPassword }}
-              disabled={authPending} onPress={() => setRememberPassword(!rememberPassword)}>
-              <Text style={styles.btnTextWhite}>{rememberPassword ? '☑ ' : '☐ '}{uiText('mobile_lite_save_biometrics')}</Text>
+          <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius]}>
+            <Text accessibilityRole="header" style={[styles.debugModalTitle, styles.authTitle]}>{uiText(needsPasswordSetup || resettingKeyring ? 'mobile_lite_set_password' : 'mobile_keyring_locked')}</Text>
+            <TextInput style={[styles.passwordInput, nativeRadius]} value={passwordInput} onChangeText={setPasswordInput}
+              accessibilityLabel={uiText('mobile_master_password')} placeholder={uiText('mobile_master_password')}
+              placeholderTextColor="#9ca2b1" editable={!authPending} secureTextEntry autoCapitalize="none" autoCorrect={false}
+              returnKeyType="done" onSubmitEditing={() => unlock(passwordInput, needsPasswordSetup, rememberPassword, resettingKeyring)} />
+            {!!authError && <Text accessibilityRole="alert" style={styles.authError}>{authError}</Text>}
+            <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: rememberPassword }}
+              onPressIn={tapHaptic} disabled={authPending} onPress={() => setRememberPassword(!rememberPassword)}>
+              <Text style={styles.authLink}>{rememberPassword ? '☑ ' : '☐ '}{uiText('mobile_lite_save_biometrics')}</Text>
             </TouchableOpacity>
-            {!needsPasswordSetup && (
-              <TouchableOpacity onPressIn={tapHaptic} disabled={authPending} onPress={() => {
-                setAuthError('');
-                setNeedsPasswordSetup(true);
-              }}>
-                <Text style={styles.btnTextWhite}>{uiText('mobile_lite_set_password')}</Text>
+            <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius]} disabled={authPending || !passwordInput}
+              onPressIn={tapHaptic} onPress={() => unlock(passwordInput, needsPasswordSetup, rememberPassword, resettingKeyring)}>
+              <Text style={[styles.btnTextBlack, styles.authTitle]}>{uiText(resettingKeyring ? 'mobile_reset_keyring' : needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_unlock')}</Text>
+            </TouchableOpacity>
+            {!needsPasswordSetup && !resettingKeyring && <>
+              <TouchableOpacity style={[styles.btn, styles.btnCancel, nativeRadius]} disabled={authPending} onPressIn={tapHaptic} onPress={triggerBiometricUnlock}>
+                <Text style={styles.authLink}>{uiText('mobile_lite_biometric_unlock')}</Text>
               </TouchableOpacity>
-            )}
-            <View style={styles.modalBtnRow}>
-              {!needsPasswordSetup && (
-                <TouchableOpacity onPressIn={tapHaptic} style={[styles.btn, styles.btnCancel, nativeRadius]} disabled={authPending} onPress={triggerBiometricUnlock}>
-                  <Text style={styles.btnTextWhite}>{uiText('mobile_lite_biometric_unlock')}</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity onPressIn={tapHaptic}
-                style={[styles.btn, styles.btnSave, nativeRadius]}
-                disabled={authPending || !passwordInput}
-                onPress={() => {
-                  if (needsPasswordSetup && passwordInput !== passwordConfirmation) {
-                    setAuthError(uiText('mobile_lite_password_mismatch'));
-                    return;
-                  }
-                  unlock(passwordInput, needsPasswordSetup, rememberPassword);
-                }}
-              >
-                <Text style={styles.btnTextBlack}>{uiText(needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_unlock')}</Text>
-              </TouchableOpacity>
-            </View>
+              <TouchableOpacity disabled={authPending} onPressIn={tapHaptic} onPress={() => Alert.alert(uiText('mobile_reset_keyring'), uiText('mobile_reset_keyring_warning'), [
+                {text:uiText('mobile_cancel'), style:'cancel'},
+                {text:uiText('mobile_reset_keyring'), style:'destructive', onPress:() => {setPasswordInput(''); setAuthError(''); setResettingKeyring(true);}}
+              ])}><Text style={styles.authLink}>{uiText('mobile_reset_keyring')}</Text></TouchableOpacity>
+            </>}
+            {resettingKeyring && <TouchableOpacity disabled={authPending} onPress={() => {setPasswordInput(''); setResettingKeyring(false);}}>
+              <Text style={styles.authLink}>{uiText('mobile_cancel')}</Text>
+            </TouchableOpacity>}
           </KeyboardAvoidingView>
       </NativeModalMotion>
 
@@ -5690,6 +5645,9 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  authCard: { alignSelf: 'center', gap: 12, width: '90%' },
+  authTitle: { textAlign: 'center' },
+  authLink: { textAlign: 'center', paddingVertical: 5, color: '#d5dbe6' },
   passwordInput: {
     color: '#f0f2f5', backgroundColor: '#060709', borderRadius: 8,
     padding: 10, marginVertical: 8,

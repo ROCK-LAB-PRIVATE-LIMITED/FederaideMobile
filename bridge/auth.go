@@ -24,7 +24,7 @@ func (b *bridge) authenticate(req request) event {
 		}
 		return nil
 	}
-	if req.Action != "keyring_unlock" && req.Action != "keyring_initialize" {
+	if req.Action != "keyring_unlock" && req.Action != "keyring_initialize" && !(req.Action == "keyring_reset" && req.Approved) {
 		return failure("authentication_required", nil)
 	}
 
@@ -54,7 +54,11 @@ func (b *bridge) authenticate(req request) event {
 	}
 
 	keystore := config.NewKeystore(nil, false)
-	if err := keystore.Unlock(req.Password); err != nil {
+	if req.Action == "keyring_reset" {
+		if err := keystore.ResetFallbackKeystore(req.Password); err != nil {
+			return failure("authentication_failed", nil)
+		}
+	} else if err := keystore.Unlock(req.Password); err != nil {
 		return failure("authentication_failed", nil)
 	}
 	if fresh {

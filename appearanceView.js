@@ -49,7 +49,7 @@ export const appearanceMarkup = () => `
             <div class="modal-actions">
                 <button type="button" id="appearance-preview" class="modal-btn btn-secondary" hidden>${htmlText('mobile_appearance_preview')}</button>
                 <button type="button" id="appearance-apply" class="modal-btn btn-primary">${htmlText('mobile_appearance_apply')}</button>
-                <button type="button" id="appearance-close" class="modal-btn btn-secondary">${htmlText('mobile_cancel')}</button>
+                <button type="button" id="appearance-close" class="modal-btn btn-secondary">${htmlText('mobile_close')}</button>
             </div>
         </div>
     </div>`;
@@ -291,7 +291,9 @@ export const appearanceView = () => String.raw`
             const base = appearanceToneBase[tone];
             const matches = (appearanceLuminance(palette[0]) > appearanceLuminance(palette[5])) === (tone === 'light');
             const surfaces = base.slice(0, 8).map((color, index) =>
-                matches ? appearanceBlend(color, palette[index], .55) :
+                tone === 'light' && index < 5
+                    ? appearanceBlend(matches ? appearanceBlend(color, palette[index], .45) : color, palette[8], .15 + index * .025)
+                    : matches ? appearanceBlend(color, palette[index], .55) :
                     index < 5 ? appearanceBlend(color, palette[8], .07) : color);
             const result = [...surfaces, ...palette.slice(8)];
             result[16] = result[0];
@@ -534,6 +536,7 @@ export const appearanceView = () => String.raw`
             if (!appearanceOpen()) return;
             closeFontPicker();
             appearanceForm.style.display = 'none';
+            if (typeof advanceInteraction === 'function') queueMicrotask(advanceInteraction);
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_visibility', visible: false }));
             restoreAppearance();
         }

@@ -36,16 +36,21 @@ var _ react.Hooks = (*bridgeHooks)(nil)
 var searchThrottle = regexp.MustCompile("Throttling search to prevent abuse \\(sleeping ([0-9]+)s\\)")
 
 func (h *bridgeHooks) OnTurnStart(agent string) {
-	h.emit(event{"type": "turn_start", "agent": agent})
+	h.emit(event{"type": "turn_start", "at": time.Now().UnixMilli(), "agent": agent})
 }
 
 func (h *bridgeHooks) OnTurnEnd(agent string) {
 	h.finishTerminalWatch(agent, "run_terminal_command")
 	h.finishTerminalWatch(agent, "resume_terminal_command")
-	h.emit(event{"type": "turn_end", "agent": agent})
+	h.emit(event{"type": "turn_end", "at": time.Now().UnixMilli(), "agent": agent})
 }
 
 func (h *bridgeHooks) OnLog(agent, text string) {
+	workerTool := i18n.Tf("log_subagent_tool", "Subagent tool: %s", "")
+	if tool, ok := strings.CutPrefix(text, workerTool); ok {
+		h.emit(event{"type": "worker_tool", "agent": agent, "tool_name": tool})
+		return
+	}
 	prefix := i18n.Tf("log_exec_error", "Execution Error (%s): %v", agent, "")
 	if strings.HasPrefix(text, prefix) || text == i18n.Tf("log_oauth_required_for", "ChatGPT OAuth authentication required for %s. Run /oauth first. Task cancelled.", agent) {
 		h.emit(event{"type": "notice", "content": text, "error": true})

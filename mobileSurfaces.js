@@ -42,6 +42,15 @@ export const mobileSurfaces = `
         #chat-container > .tool-activity + .tool-activity { margin-block-start: -8px; }
         #chat-container[data-alignment="both_right"] > .tool-activity,
         #chat-container[data-alignment="agents_right"] > .tool-activity { align-self: flex-end; }
+        .response-timing { margin:.35rem .25rem 0; color:var(--text-muted); font: .75rem/1.45 var(--font-mono); }
+        .dispatch-workers { display:none; }
+        .tool-activity:is([data-state="running"], [data-state="waiting"]) .dispatch-workers {
+            display:flex; flex-wrap:wrap; gap:.4em; padding:.2em 0 .2em 1.4em;
+        }
+        .dispatch-spinner { width:.75em; height:.75em; border:2px solid var(--border-subtle);
+            border-top-color:var(--activity-accent); border-radius:50%; animation:dispatch-spin .75s linear infinite; }
+        @keyframes dispatch-spin { to { transform:rotate(1turn); } }
+        @media (prefers-reduced-motion: reduce) { .dispatch-spinner { animation:none; } }
         .tool-heading {
             position: relative; display: flex; align-items: baseline; gap: .35em;
             width: 100%; min-height: 30px; padding: 4px 0;

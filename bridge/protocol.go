@@ -93,7 +93,8 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 			clear(backend.passwordHash[:])
 		}
 	}()
-	emit(event{"type": "ready", "protocol": protocolVersion, "version": fedlite.Version()})
+	_, keyringErr := os.Lstat(filepath.Join(config.HomeDir(), ".fedlite", "keystore.enc.json"))
+	emit(event{"type": "ready", "needs_password_setup": os.IsNotExist(keyringErr), "protocol": protocolVersion, "version": fedlite.Version()})
 
 	lines := make(chan []byte)
 	scanErr := make(chan error, 1)
@@ -198,7 +199,7 @@ func (b *bridge) handle(req request) event {
 	}
 	engine := b.engine
 	switch req.Action {
-	case "get_status", "get_turn_status", "ui_ready", "keyring_unlock", "keyring_initialize":
+	case "get_status", "get_turn_status", "ui_ready", "keyring_reset", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
 	case "appearance_download_font", "appearance_list_fonts", "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":
 		result := b.appearance(req)

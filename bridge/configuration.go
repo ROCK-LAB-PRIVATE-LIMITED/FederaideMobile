@@ -18,14 +18,15 @@ import (
 
 func (b *bridge) saveAgent(req request) event {
 	engine := b.engine
-	if engine.IsBusy() {
-		return failure("engine_busy", nil)
-	}
 	var name struct {
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(req.Agent, &name); err != nil || name.Name == "" {
 		return failure("invalid_agent", nil)
+	}
+	running, queued, _, _ := engine.AgentTurnStatus()
+	if slices.Contains(running, name.Name) || slices.Contains(queued, name.Name) {
+		return failure("agent_in_use", nil)
 	}
 	agent, exists := engine.Agents.GetAgent(name.Name)
 	if req.Action == "patch_agent_settings" && !exists {

@@ -18,6 +18,27 @@ export const chatActivity = () => `
         const runningToolTimers = new Set();
         let activityClock = null;
 
+        const responseTurns = new Map();
+
+        function recordTurn(msg) {
+            if (msg.show) {
+                responseTurns.set(msg.agent, { start: msg.at || Date.now(), count: 0, toolTime: 0 });
+                return;
+            }
+            const turn = responseTurns.get(msg.agent);
+            responseTurns.delete(msg.agent);
+            if (!turn?.response?.isConnected) return;
+            const follow = isChatFollowing();
+            const footer = document.createElement('footer');
+            footer.className = 'response-timing';
+            const seconds = ms => formatMobileText(${scriptText('mobile_timer_seconds')}, {time:(Math.max(0, ms) / 1000).toFixed(1)});
+            activityText(footer, '◇ ' + ${scriptText('done_in_s')}.replace('%s', seconds((msg.at || Date.now()) - turn.start)));
+            const toolsLabel = turn.count === 1 ? ${scriptText('mobile_completed_tool_call')} : ${scriptText('mobile_completed_tool_calls')};
+            activityText(footer, '◇ ' + formatMobileText(toolsLabel, { count:turn.count, time:seconds(turn.toolTime) }));
+            turn.response.closest('.message-block').appendChild(footer);
+            if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
         function clockText(seconds) {
             return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
         }
@@ -480,8 +501,15 @@ export const chatActivity = () => `
             if (isTerminalTool(name) && args.session_id) agentShellRows.set(args.session_id, entry.row);
             if (name === 'dispatch_subagent') {
                 const tasks = Array.isArray(args.tasks) ? args.tasks : [args];
+                const workers = activityText(entry.row, '');
+                workers.className = 'dispatch-workers';
                 for (const task of tasks) {
+                    const spinner = activityText(workers, '', 'span');
+                    spinner.className = 'dispatch-spinner';
+                    spinner.title = task?.worker_id || task?.task_description || '';
+                    spinner.setAttribute('aria-label', spinner.title);
                     if (task?.task_description || task?.worker_id) activityText(entry.output, task.task_description || task.worker_id);
+                    if (task?.guidance) activityText(entry.output, task.guidance);
                     if (task?.stop_criteria) activityText(entry.output, task.stop_criteria, 'small');
                 }
             }
@@ -489,6 +517,17 @@ export const chatActivity = () => `
             entry.hasEditPreview = entry.diff.hasChildNodes();
             queue.push(entry);
             pendingToolRows.set(key, queue);
+        }
+
+        function workerToolProgress(msg) {
+            const queue = pendingToolRows.get(JSON.stringify([msg.agent, 'dispatch_subagent']));
+            for (const entry of queue || []) {
+                if (!entry.workerProgress) {
+                    entry.workerProgress = activityText(entry.output, '');
+                    entry.workerProgress.setAttribute('role', 'log');
+                }
+                activityText(entry.workerProgress, ${scriptText('log_subagent_tool')}.replace('%s', msg.tool_name));
+            }
         }
 
         function showTerminalOutput(entry, text, lastLine = '') {
@@ -719,6 +758,11 @@ export const chatActivity = () => `
             const queue = pendingToolRows.get(key);
             const entry = queue?.shift() || makeToolRow(msg);
             if (!queue?.length) pendingToolRows.delete(key);
+            const turn = responseTurns.get(msg.agent);
+            if (turn && !msg.silent && entry.startedAt) {
+                turn.count++;
+                turn.toolTime += Math.max(0, (msg.finished_at || Date.now()) - entry.startedAt);
+            }
             const output = msg.reindex
                 ? formatMobileText(msg.type === 'tool_error' ? ${scriptText('mobile_timer_reindex_stopped')} :
                     ${scriptText('mobile_timer_reindex_progress')}, msg.reindex)
@@ -803,6 +847,7 @@ export const chatActivity = () => `
         }
 
         function clearLiteActivity() {
+            responseTurns.clear();
             hideTerminal();
             for (const row of chatContainer.querySelectorAll('.tool-activity')) {
                 toolRowEntries.get(row)?.scrollAnimation?.cancel();

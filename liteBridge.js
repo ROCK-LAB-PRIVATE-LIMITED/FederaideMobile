@@ -40,6 +40,7 @@ export function bridgeError(code) {
       return uiText('mobile_lite_engine_in_use');
     case 'unknown_agent':
       return uiText('mobile_lite_unknown_agent');
+    case 'agent_in_use': return uiText('mobile_agent_in_use');
     case 'engine_busy':
       return uiText('mobile_lite_engine_in_use');
     case 'unknown_mcp_tool':
@@ -239,7 +240,7 @@ export function webEvents(message) {
         if (!ok) return [{ type: 'notice', content: error }];
         return [
           ...((action === 'clear_all' || message.cleared) ? [{ type: 'clear_chat', is_nomem: message.status.is_nomem }] : []),
-          ...statusEvents(message.status, ['get_status', 'keyring_unlock', 'keyring_initialize', 'select_agent', 'delete_agent', 'switch_team'].includes(action)),
+          ...statusEvents(message.status, ['get_status', 'keyring_reset', 'keyring_unlock', 'keyring_initialize', 'select_agent', 'delete_agent', 'switch_team'].includes(action)),
         ];
     }
   }

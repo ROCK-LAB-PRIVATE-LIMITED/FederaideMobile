@@ -13,7 +13,7 @@ export const startupHTML = `<!doctype html>
   h1 { margin: 0; font: clamp(20px, 7vw, 38px) Michroma, sans-serif; letter-spacing: .09em; }
   .mark::after { content: ''; position: absolute; inset: auto 0 0; height: 2px;
     background: linear-gradient(90deg,transparent,#72d9c5 36%,#b5adf4 68%,transparent);
-    transform-origin: center; animation: tide 3.8s ease-in-out infinite alternate; }
+    transform-origin: center; animation: tide .64s ease-in-out infinite alternate; }
   @keyframes tide { from { transform: translateX(-4%) scaleX(.52); opacity: .4; }
     to { transform: translateX(4%) scaleX(.96); opacity: .92; } }
   @media (prefers-reduced-motion: reduce) { .mark::after { animation: none; } }

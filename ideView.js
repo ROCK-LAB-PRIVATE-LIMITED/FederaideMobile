@@ -169,7 +169,7 @@ export const ideStyles = `
     #mobile-ide .ide-ribbon-tabs { padding-block: 0; }
     #mobile-ide .ide-ribbon-tabs button { border-radius: 0; border-bottom: 2px solid transparent; }
     #mobile-ide .ide-ribbon-tabs button[aria-pressed="true"] { border-bottom-color: var(--brand-teal); background: transparent; }
-    #mobile-ide .ide-ribbon-actions { background: var(--bg-surface); min-height: 2.7rem; animation: ide-enter 150ms ease-out; }
+    #mobile-ide .ide-ribbon-actions { background: var(--bg-surface); min-height: 2.7rem; }
     #mobile-ide .ide-ribbon-actions button:active { background: var(--bg-base); }
     .ide-buffer, .ide-run { flex: 1; min-width: 0; min-height: 0; }
     .ide-stack { flex: 1; position: relative; min-height: 0; overflow: hidden; background: var(--code-block-bg); }
@@ -267,7 +267,6 @@ export const ideStyles = `
         #ide-confirm:not([hidden]), #ide-actions:not([hidden]) { opacity: 0; }
         #ide-confirm:not([hidden]) > div, #ide-actions:not([hidden]) > div { transform: translateY(12px) scale(.98); }
     }
-    @keyframes ide-enter { from { opacity: .55; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
     @media (prefers-reduced-motion: reduce) {
         #mobile-ide *, #mobile-ide *::before, #mobile-ide *::after { animation: none !important; transition: none !important; }
     }

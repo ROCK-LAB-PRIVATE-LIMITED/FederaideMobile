@@ -3,7 +3,7 @@
     "slug": "FederaideMobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/federate_circle.png",
+    "icon": "./assets/launcher.png",
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
@@ -11,7 +11,7 @@
     "scheme": "federaide",
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/federate_circle.png",
+        "foregroundImage": "./assets/launcher-foreground.png",
         "backgroundColor": "#060709"
       },
       "package": "in.rocklab.federaide",
@@ -52,6 +52,7 @@
       "./plugins/withCustomNetworkSecurity",
       "./plugins/withTermuxNative",
       "./plugins/withLiteBridge",
+      "./plugins/withLaunchBrand",
       "expo-notifications",
       "expo-share-intent",
       [
