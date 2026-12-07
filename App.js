@@ -1203,6 +1203,7 @@ const createClientHTML = () => `
         
         .checkbox-group { display: flex; align-items: center; gap: 8px; margin: 0.4rem 0; }
         .checkbox-group label { font-size: 0.78rem; color: var(--text-main); cursor: pointer; }
+        .form-row > .emotions-control { align-self: end; min-height: 36px; margin: 0 0 0.65rem; }
 
         ${rgbPickerStyles}
 
@@ -1540,7 +1541,7 @@ const createClientHTML = () => `
                             <option value="neither">${htmlText("mobile_neither")}</option>
                         </select>
                     </div>
-                    <div class="checkbox-group">
+                    <div class="checkbox-group emotions-control">
                         <input type="checkbox" checked id="onboard-emotions">
                         <label for="onboard-emotions">${htmlText('mobile_lite_emotions_enable')}</label>
                     </div>
@@ -1636,7 +1637,7 @@ const createClientHTML = () => `
                             <option value="neither">${htmlText("mobile_neither")}</option>
                         </select>
                     </div>
-                    <div class="checkbox-group">
+                    <div class="checkbox-group emotions-control">
                         <input type="checkbox" id="cfg-agent-emotions">
                         <label for="cfg-agent-emotions">${htmlText('mobile_lite_emotions_enable')}</label>
                     </div>
@@ -3789,6 +3790,7 @@ const createClientHTML = () => `
                         break;
 
                     case "agent_save_status": {
+                        document.getElementById('cfg-agent-status-msg').textContent = '';
                         const saveBtn = document.getElementById('btn-save-agent');
                         const onboardBtn = document.getElementById('btn-onboard-submit');
                         const onboardStatus = document.getElementById('onboard-status-msg');
@@ -3798,6 +3800,7 @@ const createClientHTML = () => `
                         if (onboardBtn) { onboardBtn.disabled = false; onboardBtn.innerText = ${scriptText("mobile_initialize_agent_start")}; }
 
                         if (msg.status === "success") {
+                            if (onboardStatus) onboardStatus.textContent = '';
                             closeModals();
                             const hero = document.getElementById('welcome-hero');
                             if (hero) hero.style.display = 'block';
@@ -4338,6 +4341,7 @@ const createClientHTML = () => `
         }
         function openAgentConfig(targetName, mode = 'manage') {
             agentEditorMode = mode;
+            document.getElementById('cfg-agent-status-msg').textContent = '';
             document.getElementById('agent-editor-title').textContent = mode === 'add' ? ${scriptText("mobile_add_agent")} : ${scriptText("mobile_agent_configuration")};
             document.getElementById('btn-delete-agent').hidden = mode === 'add';
             document.getElementById('btn-save-agent').innerText = agentSaveLabel();
