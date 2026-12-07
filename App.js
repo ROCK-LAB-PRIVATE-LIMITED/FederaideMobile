@@ -469,7 +469,7 @@ const createClientHTML = () => `
         }
 
         :root {
-            --nomem-color: var(--brand-primary); /* <-- ONE-LINER: Change this color to change both button & badge */
+            --nomem-color: var(--brand-teal); /* <-- ONE-LINER: Change this color to change both button & badge */
         }
 
         #btn-header-new-chat.btn-chat-empty { color: var(--text-muted); }
@@ -5087,16 +5087,16 @@ export default function App() {
     const responsePreviews = new Map();
     let sessionRunning = true;
     function showSessionBanner() {
-      if (sessionRunning && AppState?.currentState === 'active') {
-        TermuxNative?.showSessionBanner?.(uiText('mobile_session_channel'), uiText('mobile_session_banner'))
-          ?.catch?.(error => addTermuxLog(String(error), 'warn'));
+      if (sessionRunning && AppState.currentState === 'active') {
+        TermuxNative.showSessionBanner(uiText('mobile_session_channel'), uiText('mobile_session_banner'))
+          .catch(error => addTermuxLog(String(error), 'warn'));
       }
     }
     function stopSessionBanner() {
       sessionRunning = false;
-      TermuxNative?.hideSessionBanner?.()?.catch?.(() => {});
+      TermuxNative.hideSessionBanner().catch(() => {});
     }
-    const visibility = AppState?.addEventListener?.('change', state => {
+    const visibility = AppState.addEventListener('change', state => {
       if (state === 'active') showSessionBanner();
     });
     showSessionBanner();
@@ -5308,7 +5308,7 @@ export default function App() {
     start();
     return () => {
       mounted = false;
-      visibility?.remove?.();
+      visibility.remove();
       stopSessionBanner();
       logSub?.remove();
       clearTimeout(draftTimer);
