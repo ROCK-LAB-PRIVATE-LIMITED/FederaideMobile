@@ -34,25 +34,28 @@ import { chatActivity } from './chatActivity';
 import { chatMediaView } from './chatMedia';
 import { innerLifeView } from './innerLifeView';
 import { ideMarkup, ideStyles, ideView } from './ideView';
-import { appearanceMarkup, appearanceStyles, appearanceView } from './appearanceView';
+import { appearanceMarkup, appearanceStyles, appearanceView, defaultNativeColors } from './appearanceView';
 import rendererScripts from './rendererBundle.generated';
 import { PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
 
 // Configure system notification presentation
-const agentNotificationChannel = 'agent-responses';
+const agentNotificationChannel = 'agent-activity-v2';
 
 async function configureAgentNotifications() {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(agentNotificationChannel, {
       name: uiText('mobile_lite_notification_channel'),
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: Notifications.AndroidImportance.HIGH,
+      sound: 'default',
+      enableVibrate: true,
     });
   }
 }
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
     shouldVibrate: true,
@@ -156,6 +159,7 @@ const createClientHTML = () => `
     <style>
         ${ideStyles}
         :root {
+            --chat-canvas: #060709;
             --bg-base: #1a1b26;
             --bg-surface: #1f2335;
             --bg-card: #24283b;
@@ -182,7 +186,7 @@ const createClientHTML = () => `
         * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
         
         html, body {
-            background-color: var(--bg-base);
+            background-color: var(--chat-canvas);
             color: var(--text-main);
             font-family: var(--font-sans);
             height: 100%;
@@ -368,7 +372,7 @@ const createClientHTML = () => `
             left: 0;
             right: 0;
             bottom: 0;
-            background: var(--bg-base);
+            background: var(--chat-canvas);
             min-width: 0;
             overflow: hidden;
             overscroll-behavior: none;
@@ -383,7 +387,7 @@ const createClientHTML = () => `
             justify-content: space-between;
             padding: 0 1rem;
             z-index: 200;
-            background: linear-gradient(to bottom, var(--bg-base) 45%, transparent);
+            background: linear-gradient(to bottom, var(--chat-canvas) 45%, transparent);
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
             mask-image: linear-gradient(to bottom, black 60%, transparent);
@@ -468,22 +472,9 @@ const createClientHTML = () => `
             --nomem-color: var(--brand-teal); /* <-- ONE-LINER: Change this color to change both button & badge */
         }
 
-        #btn-header-new-chat.btn-chat-empty {
-            border: 1.5px dotted var(--text-muted);
-            color: var(--text-muted);
-            background: transparent;
-        }
-        #btn-header-new-chat.btn-chat-empty:hover {
-            border-color: var(--text-main);
-            color: var(--text-main);
-        }
-        #btn-header-new-chat.btn-chat-nomem {
-            border: 1.5px solid var(--nomem-color) !important;
-            color: var(--nomem-color) !important;
-            background: color-mix(in srgb, var(--brand-teal) 15%, transparent) !important;
-            box-shadow: 0 0 10px color-mix(in srgb, var(--brand-teal) 35%, transparent);
-        }
-        #btn-header-new-chat .nomem-ghost { display: none; }
+        #btn-header-new-chat.btn-chat-empty { color: var(--text-muted); }
+        #btn-header-new-chat.btn-chat-nomem { color: var(--nomem-color); }
+        #btn-header-new-chat .nomem-ghost { display: none; width: 28px; height: 28px; flex: none; }
         #btn-header-new-chat:is(.btn-chat-empty,.btn-chat-nomem) .nomem-ghost { display: block; }
         #btn-header-new-chat:is(.btn-chat-empty,.btn-chat-nomem) .new-chat-glyph { display: none; }
 
@@ -578,6 +569,7 @@ const createClientHTML = () => `
             position: relative;
         }
 
+        a:any-link { color: var(--brand-primary); }
         .welcome-hero {
             margin: 3.5rem auto 2rem auto;
             text-align: center;
@@ -862,7 +854,7 @@ const createClientHTML = () => `
             left: 0;
             right: 0;
             bottom: 0;
-            background: linear-gradient(to top, var(--bg-base) 30%, transparent 100%);
+            background: linear-gradient(to top, var(--chat-canvas) 30%, transparent 100%);
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
             mask-image: linear-gradient(to top, black 30%, transparent 100%);
@@ -1019,7 +1011,7 @@ const createClientHTML = () => `
 
         .send-btn {
             background: var(--active-agent-color, var(--brand-primary));
-            color: #000;
+            color: var(--theme-on-primary);
             border: none;
             width: 30px;
             height: 30px;
@@ -1034,7 +1026,7 @@ const createClientHTML = () => `
         .send-btn svg { width: 14px; height: 14px; fill: currentColor; }
         .send-btn.btn-abort-mode, .send-btn.btn-interrupt-mode {
             background: var(--brand-red, #da6057) !important;
-            color: #ffffff;
+            color: var(--theme-on-primary);
         }
 
         /* Suggestions Popup */
@@ -1237,7 +1229,7 @@ const createClientHTML = () => `
         }
         .btn-primary { background: var(--brand-primary); color: var(--theme-on-primary, #000); }
         .btn-secondary { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-subtle); }
-        .btn-danger { background: var(--brand-red); color: #fff; }
+        .btn-danger { background: var(--brand-red); color: var(--theme-on-primary); }
 
         /* Clear Cache Broom & Glow Animations */
         @keyframes broom-sweep {
@@ -1331,10 +1323,6 @@ const createClientHTML = () => `
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l3-6 4 12 3-6h4M4.8 8A8 8 0 0 1 19 7M5 17a8 8 0 0 0 14-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span>${htmlText("mobile_lite_inner_life")}</span>
             </button>
-            <button class="tray-action-btn" id="btn-tray-diagnostics">
-                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14v16H5zm3 4v2h8V8zm0 4v2h8v-2zm0 4v2h5v-2z"/></svg>
-                <span>${htmlText("mobile_termux_backend_console")}</span>
-            </button>
             <button class="tray-action-btn" id="btn-tray-schedules" style="display: none;">
                 <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
                 <span>${htmlText("mobile_task_schedules")}</span>
@@ -1376,7 +1364,8 @@ const createClientHTML = () => `
             <div class="header-right">
                 <button class="icon-btn btn-chat-empty" id="btn-header-new-chat" title="${htmlText("mobile_new_conversation_2")}">
                     <svg class="new-chat-glyph" viewBox="0 0 24 24"><path d="M21.99 6c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18zM17 13h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
-                    <svg class="nomem-ghost" viewBox="0 0 24 24" aria-hidden="true">
+                    <svg class="nomem-ghost" viewBox="-4 -4 32 32" aria-hidden="true">
+                        <circle cx="12" cy="12" r="14.7" fill="none" stroke="currentColor" stroke-width="1.3"/>
                         <path fill="currentColor" d="M12 2.8c-4.3 0-7.7 3.6-7.7 8.2 0 2.8-.5 4.7-1.6 6.2-.5.7-.2 1.6.5 1.9 1.3.5 2.5-.2 3.5-.9.8-.5 1.4-.3 2 .5 1 1.2 2.3 2.2 3.4 2.2s2.4-1 3.4-2.2c.6-.8 1.2-1 2-.5 1 .7 2.2 1.4 3.5.9.7-.3 1-1.2.5-1.9-1.1-1.5-1.6-3.4-1.6-6.2 0-4.6-3.5-8.2-7.9-8.2Z"/>
                         <circle cx="9" cy="10.2" r="1.35" fill="var(--bg-base)"/>
                         <circle cx="15" cy="10.2" r="1.35" fill="var(--bg-base)"/>
@@ -1437,8 +1426,8 @@ const createClientHTML = () => `
                 <button class="terminal-destructive" id="terminal-stop" type="button" disabled>${htmlText('mobile_lite_terminal_end')}</button>
             </div>
             <div class="terminal-controls">
-                <button class="modal-btn btn-secondary" data-terminal-key="controlC">${htmlText("mobile_lite_terminal_ctrl_c")}</button>
-                <button class="modal-btn btn-secondary" data-terminal-key="controlD">${htmlText("mobile_lite_terminal_ctrl_d")}</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="ctrl" aria-pressed="false">${htmlText("mobile_terminal_ctrl")}</button>
+                <button class="modal-btn btn-secondary" data-terminal-key="alt" aria-pressed="false">${htmlText("mobile_terminal_alt")}</button>
                 <button class="modal-btn btn-secondary" data-terminal-key="tab">${htmlText("mobile_lite_terminal_tab")}</button>
                 <button class="modal-btn btn-secondary" data-terminal-key="escape">${htmlText("mobile_lite_terminal_esc")}</button>
                 <button class="modal-btn btn-secondary" data-terminal-key="left" aria-label="${htmlText('mobile_lite_left')}">←</button>
@@ -1551,6 +1540,10 @@ const createClientHTML = () => `
                             <option value="neither">${htmlText("mobile_neither")}</option>
                         </select>
                     </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" checked id="onboard-emotions">
+                        <label for="onboard-emotions">${htmlText('mobile_lite_emotions_enable')}</label>
+                    </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
@@ -1578,7 +1571,7 @@ const createClientHTML = () => `
                 <div class="form-group">
                     <label id="onboard-api-key-label">${htmlText("api_key")}</label>
                     <input type="password" id="onboard-api-key" class="form-control" placeholder="${htmlText("mobile_enter_api_key")}">
-                    <button type="button" class="modal-btn btn-primary" id="btn-onboard-chatgpt-auth" style="display: none; height: 36px; width: 100%; font-size: 0.8rem; background: var(--brand-green); color: #000;">${htmlText("mobile_authenticate_with_chatgpt_oauth")}</button>
+                    <button type="button" class="modal-btn btn-primary" id="btn-onboard-chatgpt-auth" style="display: none; height: 36px; width: 100%; font-size: 0.8rem; background: var(--brand-green); color: var(--theme-on-primary);">${htmlText("mobile_authenticate_with_chatgpt_oauth")}</button>
                     <div id="onboard-chatgpt-status" style="font-size: 0.75rem; margin-top: 3px; font-weight: 600; text-align: center; min-height: 14px;"></div>
                 </div>
 
@@ -1586,7 +1579,7 @@ const createClientHTML = () => `
             </div>
 
             <div class="modal-actions" style="border: none; padding-top: 4px;">
-                <button class="modal-btn btn-primary" id="btn-onboard-submit" style="background: var(--brand-green); color: #000; width: 100%; padding: 10px; font-size: 0.88rem;">${htmlText("mobile_initialize_agent_start")}</button>
+                <button class="modal-btn btn-primary" id="btn-onboard-submit" style="background: var(--brand-green); color: var(--theme-on-primary); width: 100%; padding: 10px; font-size: 0.88rem;">${htmlText("mobile_initialize_agent_start")}</button>
             </div>
         </div>
     </div>
@@ -1643,6 +1636,10 @@ const createClientHTML = () => `
                             <option value="neither">${htmlText("mobile_neither")}</option>
                         </select>
                     </div>
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="cfg-agent-emotions">
+                        <label for="cfg-agent-emotions">${htmlText('mobile_lite_emotions_enable')}</label>
+                    </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
@@ -1697,10 +1694,7 @@ const createClientHTML = () => `
                     </select>
                 </div>
                 <div class="section-header">${htmlText('mobile_lite_inner_life')}</div>
-                <div class="checkbox-group">
-                    <input type="checkbox" id="cfg-agent-emotions">
-                    <label for="cfg-agent-emotions">${htmlText('mobile_lite_emotions_enable')}</label>
-                </div>
+
                 <div class="form-group">
                     <label for="cfg-agent-expressiveness">${htmlText('mobile_lite_expressiveness')}</label>
                     <select id="cfg-agent-expressiveness" class="form-control">
@@ -2195,6 +2189,7 @@ const createClientHTML = () => `
         },
         // Double electronic tech blip for tool calls & tool authorization
         toolCall: () => {
+            sendUIHaptic();
             try {
                 const ctx = getAudioCtx(); if (!ctx) return;
                 const now = ctx.currentTime;
@@ -2209,7 +2204,6 @@ const createClientHTML = () => `
                     osc.connect(gain); gain.connect(ctx.destination);
                     osc.start(start); osc.stop(start + 0.06);
                 });
-                if (navigator.vibrate) navigator.vibrate([20, 30, 20]);
             } catch(e) {}
         },
         // Soft confirmation blip for tool results
@@ -2229,6 +2223,7 @@ const createClientHTML = () => `
         },
         // Harmonic 3-tone chime for incoming agent response
         agentChime: () => {
+            sendUIHaptic(true);
             try {
                 const ctx = getAudioCtx(); if (!ctx) return;
                 const now = ctx.currentTime;
@@ -2243,7 +2238,6 @@ const createClientHTML = () => `
                     osc.connect(gain); gain.connect(ctx.destination);
                     osc.start(start); osc.stop(start + 0.35);
                 });
-                if (navigator.vibrate) navigator.vibrate(35);
             } catch(e) {}
         }
     };
@@ -2840,6 +2834,7 @@ const createClientHTML = () => `
                         base_url: baseUrl,
                         api_key: apiKey,
                         pronouns: document.getElementById('onboard-pronouns').value,
+                        enable_emotions: document.getElementById('onboard-emotions').checked,
                         is_capable_vision: true,
                         disable_all_tools: false,
                         use_backup: false,
@@ -3254,10 +3249,6 @@ const createClientHTML = () => `
             toggleDrawer(false);
             showTerminal(false);
         };
-        document.getElementById('btn-tray-diagnostics').onclick = () => {
-            toggleDrawer(false);
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_open_termux_console' }));
-        };
         document.getElementById('btn-tray-inner-life').onclick = () => {
             toggleDrawer(false);
             openInnerLife();
@@ -3577,7 +3568,7 @@ const createClientHTML = () => `
                                 authBtn.disabled = false;
                                 authBtn.innerText = ${scriptText("mobile_authenticated_with_chatgpt")};
                                 authBtn.style.background = 'var(--brand-green)';
-                                authBtn.style.color = '#000';
+                                authBtn.style.color = 'var(--theme-on-primary)';
                             }
                             if (statusEl) {
                                 statusEl.innerHTML = '<span style="color: var(--brand-green);">✓ ' + window.electronAPI.escapeHtml(msg.message) + '</span>';
@@ -3591,7 +3582,7 @@ const createClientHTML = () => `
                                 onboardAuthBtn.disabled = false;
                                 onboardAuthBtn.innerText = ${scriptText("mobile_authenticated_with_chatgpt")};
                                 onboardAuthBtn.style.background = 'var(--brand-green)';
-                                onboardAuthBtn.style.color = '#000';
+                                onboardAuthBtn.style.color = 'var(--theme-on-primary)';
                             }
                             if (onboardStatusEl) {
                                 onboardStatusEl.innerHTML = '<span style="color: var(--brand-green);">✓ ' + window.electronAPI.escapeHtml(msg.message) + '</span>';
@@ -3604,7 +3595,7 @@ const createClientHTML = () => `
                                 authBtn.disabled = false;
                                 authBtn.innerText = ${scriptText("mobile_authenticate_oauth")};
                                 authBtn.style.background = 'var(--brand-primary)';
-                                authBtn.style.color = '#000';
+                                authBtn.style.color = 'var(--theme-on-primary)';
                             }
                             if (statusEl) {
                                 statusEl.innerHTML = '<span style="color: var(--brand-red);">✗ ' + window.electronAPI.escapeHtml(msg.message) + '</span>';
@@ -3613,7 +3604,7 @@ const createClientHTML = () => `
                                 onboardAuthBtn.disabled = false;
                                 onboardAuthBtn.innerText = ${scriptText("mobile_authenticate_with_chatgpt_oauth")};
                                 onboardAuthBtn.style.background = 'var(--brand-green)';
-                                onboardAuthBtn.style.color = '#000';
+                                onboardAuthBtn.style.color = 'var(--theme-on-primary)';
                             }
                             if (onboardStatusEl) {
                                 onboardStatusEl.innerHTML = '<span style="color: var(--brand-red);">✗ ' + window.electronAPI.escapeHtml(msg.message) + '</span>';
@@ -3688,6 +3679,7 @@ const createClientHTML = () => `
                         break;
 
                     case "tool_call":
+                        if (!msg.silent) soundFX.toolCall();
                         beginToolRow(msg);
                         break;
 
@@ -4874,8 +4866,8 @@ const createClientHTML = () => `
                 range.setEnd(m.node, m.pos + m.len);
                 const mark = document.createElement('mark');
                 mark.className = 'fr-highlight';
-                mark.style.backgroundColor = '#f2a813';
-                mark.style.color = '#000';
+                mark.style.backgroundColor = 'var(--brand-yellow)';
+                mark.style.color = 'var(--theme-on-primary)';
                 mark.style.borderRadius = '2px';
                 range.surroundContents(mark);
             });
@@ -4884,7 +4876,7 @@ const createClientHTML = () => `
             if (allMarks.length > 0) {
                 activeMatchIdx = (activeMatchIdx + direction + allMarks.length) % allMarks.length;
                 allMarks.forEach((m, idx) => {
-                    m.style.backgroundColor = (idx === activeMatchIdx) ? '#3ddbd9' : '#f2a813';
+                    m.style.backgroundColor = (idx === activeMatchIdx) ? 'var(--brand-teal)' : 'var(--brand-yellow)';
                 });
                 allMarks[activeMatchIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
@@ -4961,7 +4953,7 @@ function NativeModalMotion({ visible, children, backdropStyle }) {
 export default function App() {
   const { width, height } = useWindowDimensions();
   const [navigationInset, setNavigationInset] = useState(0);
-  const [appearanceSurface, setAppearanceSurface] = useState({ background: '#1a1b26', light: false });
+  const [appearanceSurface, setAppearanceSurface] = useState({ background: '#060709', light: false, colors: defaultNativeColors });
   useEffect(() => {
     if (Platform.OS !== 'android' || !TermuxNative?.getNavigationBarInset) return;
     let active = true;
@@ -4973,7 +4965,6 @@ export default function App() {
   const [clientHTML, setClientHTML] = useState(createClientHTML);
   const refreshChatForLocale = useRef(false);
   const webViewRef = useRef(null);
-  const termuxScrollRef = useRef(null);
 
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
 
@@ -4982,7 +4973,6 @@ export default function App() {
   const googleFontsRequest = useRef(null);
   const tapHaptic = useCallback(() => TermuxNative?.uiHaptic?.(false)?.catch(() => {}), []);
   const [termuxLogs, setTermuxLogs] = useState([]);
-  const [showTermuxModal, setShowTermuxModal] = useState(false);
   const [fatalError, setFatalError] = useState(null);
   const [isLocked, setIsLocked] = useState(true);
   const [authError, setAuthError] = useState('');
@@ -5094,6 +5084,22 @@ export default function App() {
     // Fedlite streams the complete answer-so-far. Render the latest snapshot per
     // agent at most once per interval to leave the WebView time for touch input.
     const drafts = new Map();
+    const responsePreviews = new Map();
+    let sessionRunning = true;
+    function showSessionBanner() {
+      if (sessionRunning && AppState.currentState === 'active') {
+        TermuxNative.showSessionBanner(uiText('mobile_session_channel'), uiText('mobile_session_banner'))
+          .catch(error => addTermuxLog(String(error), 'warn'));
+      }
+    }
+    function stopSessionBanner() {
+      sessionRunning = false;
+      TermuxNative.hideSessionBanner().catch(() => {});
+    }
+    const visibility = AppState.addEventListener('change', state => {
+      if (state === 'active') showSessionBanner();
+    });
+    showSessionBanner();
     let draftTimer;
     const flushDrafts = () => {
       clearTimeout(draftTimer);
@@ -5105,11 +5111,13 @@ export default function App() {
       try {
         const message = JSON.parse(raw);
         if (message.type === 'ai_delta') {
+          responsePreviews.set(message.agent, (message.content || '').slice(0, 1024));
           drafts.set(message.agent, message);
           if (!draftTimer) draftTimer = setTimeout(flushDrafts, 80);
           return;
         }
         if (drafts.size) flushDrafts();
+        if (message.type === 'ai_start') responsePreviews.delete(message.agent);
         if (message.detail && message.ok !== true) addTermuxLog(message.detail, 'error');
         if (message.type === 'ready') {
           if (message.protocol !== PROTOCOL_VERSION) {
@@ -5236,6 +5244,7 @@ export default function App() {
             terminalVisible.current = false;
             setClientHTML(createClientHTML());
             configureAgentNotifications().catch(() => {});
+            showSessionBanner();
           }
           if (message.action === 'ide_share' && message.ok) {
             const uri = 'file://' + message.path.split('/').map(encodeURIComponent).join('/');
@@ -5259,8 +5268,15 @@ export default function App() {
             }
           }
         }
-        if (message.type === 'ai_end' && AppState.currentState !== 'active') {
-          triggerBackgroundNotification(message.agent, uiText('mobile_new_response_ready'));
+        if (message.type === 'ai_end') {
+          if (AppState.currentState !== 'active') {
+            triggerBackgroundNotification(message.agent, responsePreviews.get(message.agent) || uiText('mobile_new_response_ready'));
+          }
+          responsePreviews.delete(message.agent);
+        } else if (AppState.currentState !== 'active' && ['tool_result', 'tool_error'].includes(message.type)) {
+          const label = message.type === 'tool_error' ? 'mobile_notify_tool_failed' : 'mobile_notify_tool_done';
+          triggerBackgroundNotification(uiText(label, { agent: message.agent, tool: message.tool_name }),
+            message.summary || uiText('mobile_tool_finished_execution'));
         }
         webEvents(message).forEach(relayToWeb);
       } catch (_) {
@@ -5268,6 +5284,7 @@ export default function App() {
       }
     });
     const exitSub = termuxEmitter?.addListener('onLiteExit', ({ code }) => {
+      stopSessionBanner();
       passwordRef.current = '';
       ideVisible.current = false;
       pendingUnlock.current = null;
@@ -5284,12 +5301,15 @@ export default function App() {
         await TermuxNative.setupEnvironment();
         await TermuxNative.startLiteBridge();
       } catch (err) {
+        if (mounted) stopSessionBanner();
         if (mounted) setInitError(uiText('mobile_initialization_failed_error', { error: err.message }));
       }
     }
     start();
     return () => {
       mounted = false;
+      visibility.remove();
+      stopSessionBanner();
       logSub?.remove();
       clearTimeout(draftTimer);
       messageSub?.remove();
@@ -5301,10 +5321,6 @@ export default function App() {
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (showTermuxModal) {
-        setShowTermuxModal(false);
-        return true;
-      }
       if (appearanceVisible.current) {
         webViewRef.current?.injectJavaScript('closeAppearance(); true;');
         return true;
@@ -5325,13 +5341,7 @@ export default function App() {
       return false;
     });
     return () => backHandler.remove();
-  }, [showTermuxModal]);
-
-  useEffect(() => {
-      if (termuxScrollRef.current && showTermuxModal) {
-          termuxScrollRef.current.scrollToEnd({ animated: true });
-      }
-  }, [termuxLogs, showTermuxModal]);
+  }, []);
 
   useEffect(() => {
     if (!hasShareIntent || isInitializing || isLocked || !shareIntent) return;
@@ -5375,7 +5385,9 @@ export default function App() {
       const parsed = JSON.parse(rawData);
       if (parsed.type === '_appearance_surface' && /^#[a-f0-9]{6}$/i.test(parsed.background)) {
         const radius = Number.isInteger(parsed.radius) && parsed.radius >= 0 && parsed.radius <= 40 ? parsed.radius : 6;
-        setAppearanceSurface({ background: parsed.background, light: parsed.light === true, radius });
+        const colors = Object.fromEntries(Object.entries(parsed.colors || {}).filter(([key, color]) =>
+          ['surface', 'card', 'border', 'fg', 'muted', 'primary', 'onPrimary', 'error'].includes(key) && /^#[a-f0-9]{6}$/i.test(color)));
+        setAppearanceSurface({ background: parsed.background, light: parsed.light === true, colors: { ...defaultNativeColors, ...colors }, radius });
         return;
       }
       if (parsed.type === '_ui_haptic') {
@@ -5475,11 +5487,6 @@ export default function App() {
         return;
       }
 
-      if (parsed.type === '_open_termux_console') {
-          setShowTermuxModal(true);
-          return;
-      }
-
       if (parsed.action === 'set_mode' && parsed.mode === 'EXECUTE') {
         if (!fullAutoAuthorized.current) return;
         fullAutoAuthorized.current = false;
@@ -5491,6 +5498,7 @@ export default function App() {
     }
   }, [addTermuxLog, relayToWeb, sendRequest]);
 
+  const authColors = appearanceSurface.colors;
   const nativeRadius = { borderRadius: appearanceSurface.radius ?? 6 };
 
   if (fatalError) {
@@ -5532,7 +5540,7 @@ export default function App() {
             allowFileAccess={false}
           />
           {!!initError && (
-            <TouchableOpacity onPressIn={tapHaptic} style={styles.startupError} onPress={() => setShowTermuxModal(true)}>
+            <TouchableOpacity onPressIn={tapHaptic} style={styles.startupError} onPress={() => Alert.alert(initError, termuxLogs.slice(-8).map(log => log.message).join('\n'))}>
               <Text style={styles.loadingText}>{initError}</Text>
             </TouchableOpacity>
           )}
@@ -5572,82 +5580,33 @@ export default function App() {
       </View>
 
       <NativeModalMotion visible={!isInitializing && isLocked}>
-          <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius]}>
-            <Text accessibilityRole="header" style={[styles.debugModalTitle, styles.authTitle]}>{uiText(needsPasswordSetup || resettingKeyring ? 'mobile_lite_set_password' : 'mobile_keyring_locked')}</Text>
-            <TextInput style={[styles.passwordInput, nativeRadius]} value={passwordInput} onChangeText={setPasswordInput}
+          <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius, { backgroundColor: authColors.surface, borderColor: authColors.border }]}>
+            <Text accessibilityRole="header" style={[styles.debugModalTitle, styles.authTitle, { color: authColors.fg }]}>{uiText(needsPasswordSetup || resettingKeyring ? 'mobile_lite_set_password' : 'mobile_keyring_locked')}</Text>
+            <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]} value={passwordInput} onChangeText={setPasswordInput}
               accessibilityLabel={uiText('mobile_master_password')} placeholder={uiText('mobile_master_password')}
-              placeholderTextColor="#9ca2b1" editable={!authPending} secureTextEntry autoCapitalize="none" autoCorrect={false}
+              placeholderTextColor={authColors.muted} editable={!authPending} secureTextEntry autoCapitalize="none" autoCorrect={false}
               returnKeyType="done" onSubmitEditing={() => unlock(passwordInput, needsPasswordSetup, rememberPassword, resettingKeyring)} />
-            {!!authError && <Text accessibilityRole="alert" style={styles.authError}>{authError}</Text>}
+            {!!authError && <Text accessibilityRole="alert" style={[styles.authError, { color: authColors.error }]}>{authError}</Text>}
             <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: rememberPassword }}
               onPressIn={tapHaptic} disabled={authPending} onPress={() => setRememberPassword(!rememberPassword)}>
-              <Text style={styles.authLink}>{rememberPassword ? '☑ ' : '☐ '}{uiText('mobile_lite_save_biometrics')}</Text>
+              <Text style={[styles.authLink, { color: authColors.primary }]}>{rememberPassword ? '☑ ' : '☐ '}{uiText('mobile_lite_save_biometrics')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius]} disabled={authPending || !passwordInput}
+            <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]} disabled={authPending || !passwordInput}
               onPressIn={tapHaptic} onPress={() => unlock(passwordInput, needsPasswordSetup, rememberPassword, resettingKeyring)}>
-              <Text style={[styles.btnTextBlack, styles.authTitle]}>{uiText(resettingKeyring ? 'mobile_reset_keyring' : needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_unlock')}</Text>
+              <Text style={[styles.btnTextBlack, styles.authTitle, { color: authColors.onPrimary }]}>{uiText(resettingKeyring ? 'mobile_reset_keyring' : needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_unlock')}</Text>
             </TouchableOpacity>
             {!needsPasswordSetup && !resettingKeyring && <>
-              <TouchableOpacity style={[styles.btn, styles.btnCancel, nativeRadius]} disabled={authPending} onPressIn={tapHaptic} onPress={triggerBiometricUnlock}>
-                <Text style={styles.authLink}>{uiText('mobile_lite_biometric_unlock')}</Text>
+              <TouchableOpacity style={[styles.btn, styles.btnCancel, nativeRadius, { backgroundColor: authColors.card }]} disabled={authPending} onPressIn={tapHaptic} onPress={triggerBiometricUnlock}>
+                <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_lite_biometric_unlock')}</Text>
               </TouchableOpacity>
               <TouchableOpacity disabled={authPending} onPressIn={tapHaptic} onPress={() => Alert.alert(uiText('mobile_reset_keyring'), uiText('mobile_reset_keyring_warning'), [
                 {text:uiText('mobile_cancel'), style:'cancel'},
                 {text:uiText('mobile_reset_keyring'), style:'destructive', onPress:() => {setPasswordInput(''); setAuthError(''); setResettingKeyring(true);}}
-              ])}><Text style={styles.authLink}>{uiText('mobile_reset_keyring')}</Text></TouchableOpacity>
+              ])}><Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_reset_keyring')}</Text></TouchableOpacity>
             </>}
             {resettingKeyring && <TouchableOpacity disabled={authPending} onPress={() => {setPasswordInput(''); setResettingKeyring(false);}}>
-              <Text style={styles.authLink}>{uiText('mobile_cancel')}</Text>
+              <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_cancel')}</Text>
             </TouchableOpacity>}
-          </KeyboardAvoidingView>
-      </NativeModalMotion>
-
-      {/* Termux Console Debug Modal */}
-      <NativeModalMotion visible={showTermuxModal}>
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.modalCard, styles.debugModalCard, nativeRadius]}>
-            <View style={styles.debugHeaderRow}>
-              <Text style={styles.debugModalTitle}>{uiText("mobile_termux_backend_console")}</Text>
-              <View style={[styles.statusDot, { backgroundColor: '#3ddbd9' }]} />
-            </View>
-
-            <ScrollView 
-              ref={termuxScrollRef}
-              style={styles.debugLogScroll} 
-              contentContainerStyle={styles.debugLogContent}
-              nestedScrollEnabled={true}
-            >
-              {termuxLogs.length === 0 ? (
-                <Text style={styles.debugEmptyText}>{uiText("mobile_no_output_intercepted_yet")}</Text>
-              ) : (
-                termuxLogs.map((log, index) => {
-                  let color = '#f0f2f5';
-                  if (log.level === 'error') color = '#da6057';
-                  else if (log.level === 'warn') color = '#f2a813';
-                  else if (log.level === 'success') color = '#8cc84b';
-                  return (
-                    <Text key={index} style={[styles.debugLogLine, { color }]}>
-                      <Text style={styles.debugLogTime}>[{log.time}] </Text>
-                      {log.message}
-                    </Text>
-                  );
-                })
-              )}
-            </ScrollView>
-
-            <View style={styles.modalBtnRow}>
-              <TouchableOpacity onPressIn={tapHaptic}
-                style={[styles.btn, styles.btnCancel, nativeRadius]}
-                onPress={() => setTermuxLogs([])}
-              >
-                <Text style={styles.btnTextWhite}>{uiText("mobile_clear")}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPressIn={tapHaptic}
-                style={[styles.btn, styles.btnSave, nativeRadius]}
-                onPress={() => setShowTermuxModal(false)}
-              >
-                <Text style={styles.btnTextBlack}>{uiText("mobile_close")}</Text>
-              </TouchableOpacity>
-            </View>
           </KeyboardAvoidingView>
       </NativeModalMotion>
 

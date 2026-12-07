@@ -33,8 +33,10 @@ export const chatActivity = () => `
             footer.className = 'response-timing';
             const seconds = ms => formatMobileText(${scriptText('mobile_timer_seconds')}, {time:(Math.max(0, ms) / 1000).toFixed(1)});
             activityText(footer, '◇ ' + ${scriptText('done_in_s')}.replace('%s', seconds((msg.at || Date.now()) - turn.start)));
-            const toolsLabel = turn.count === 1 ? ${scriptText('mobile_completed_tool_call')} : ${scriptText('mobile_completed_tool_calls')};
-            activityText(footer, '◇ ' + formatMobileText(toolsLabel, { count:turn.count, time:seconds(turn.toolTime) }));
+            if (turn.count > 0) {
+                const toolsLabel = turn.count === 1 ? ${scriptText('mobile_completed_tool_call')} : ${scriptText('mobile_completed_tool_calls')};
+                activityText(footer, '◇ ' + formatMobileText(toolsLabel, { count:turn.count, time:seconds(turn.toolTime) }));
+            }
             turn.response.closest('.message-block').appendChild(footer);
             if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
         }

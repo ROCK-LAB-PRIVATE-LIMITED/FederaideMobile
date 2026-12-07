@@ -41,6 +41,33 @@ export const terminalView = () => `
             }
         }
 
+        const terminalModifiers = new Map();
+        function resetTerminalModifiers() {
+            for (const button of terminalModifiers.values()) button.setAttribute('aria-pressed', 'false');
+            terminalModifiers.clear();
+        }
+
+        function sendTerminalKey(text) {
+            if (terminalModifiers.size && text) {
+                const ctrl = terminalModifiers.has('ctrl');
+                const alt = terminalModifiers.has('alt');
+                resetTerminalModifiers();
+                const modifier = 1 + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+                if (/^\\x1b(?:\\[|O)[A-FHP-S]$/.test(text)) {
+                    text = '\\x1b[1;' + modifier + text.slice(-1);
+                } else if (/^\\x1b\\[\\d+~$/.test(text)) {
+                    text = text.slice(0, -1) + ';' + modifier + '~';
+                } else {
+                    const code = text[0].toUpperCase().charCodeAt(0);
+                    const aliases = { ' ': 0, '2': 0, '3': 27, '4': 28, '5': 29, '6': 30, '7': 31, '8': 127, '?': 127, '/': 31 };
+                    const control = aliases[text[0]] ?? (code >= 64 && code <= 95 ? code - 64 : null);
+                    if (ctrl && control !== null) text = String.fromCharCode(control) + text.slice(1);
+                    if (alt) text = '\\x1b' + text;
+                }
+            }
+            writeShell(text);
+        }
+
         function startShell() {
             if (!shell || shellOpening || shellID) return;
             shellFit.fit();
@@ -74,7 +101,7 @@ export const terminalView = () => `
                 shell.loadAddon(shellFit);
                 shell.open(terminalScreen);
                 shell.options.linkHandler = { activate() {} };
-                shell.onData(writeShell);
+                shell.onData(sendTerminalKey);
                 shell.onBinary(data => {
                     if (shellID) sendToBridge({ action: 'terminal_write', session_id: shellID, data: btoa(data) });
                 });
@@ -117,6 +144,7 @@ export const terminalView = () => `
         function hideTerminal() {
             if (terminalPanel.hidden || terminalClosing) return;
             terminalClosing = true;
+            resetTerminalModifiers();
             terminalPanel.style.pointerEvents = 'none';
             shell?.blur();
             const finish = () => {
@@ -146,15 +174,24 @@ export const terminalView = () => `
         terminalPanel.querySelectorAll('[data-terminal-key]').forEach(button => {
             button.addEventListener('pointerdown', event => event.preventDefault());
             button.onclick = () => {
-                const keys = { controlC: '\\x03', controlD: '\\x04', tab: '\\t', escape: '\\x1b',
+                const key = button.dataset.terminalKey;
+                if (key === 'ctrl' || key === 'alt') {
+                    if (terminalModifiers.has(key)) terminalModifiers.delete(key);
+                    else terminalModifiers.set(key, button);
+                    button.setAttribute('aria-pressed', String(terminalModifiers.has(key)));
+                    shell?.focus();
+                    return;
+                }
+                const keys = { tab: '\\t', escape: '\\x1b',
                     up: '\\x1b[A', down: '\\x1b[B', left: '\\x1b[D', right: '\\x1b[C' };
-                writeShell(keys[button.dataset.terminalKey]);
+                sendTerminalKey(keys[key]);
             };
         });
 
         function receiveTerminalEvent(msg) {
             if (msg.type === 'terminal_started') {
                 if (!shell) return;
+                resetTerminalModifiers();
                 shellID = msg.session_id;
                 shellOpening = false;
                 terminalStart.hidden = true;

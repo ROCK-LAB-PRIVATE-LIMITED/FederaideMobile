@@ -1,6 +1,9 @@
 import fedliteThemes from './bridge/theme-palettes.json';
 import { htmlText, scriptTextMap } from './uiText';
 
+const [ , surface, card, , border, fg, muted, , , primary, , , error, , , , onPrimary] = fedliteThemes.palettes['tokyo-night'];
+export const defaultNativeColors = { surface, card, border, fg, muted, primary, onPrimary, error };
+
 export const appearanceMarkup = () => `
     <div id="appearance-modal" class="modal-overlay">
         <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="appearance-title">
@@ -179,10 +182,6 @@ export const appearanceView = () => String.raw`
                 savedAppearanceFonts.feather = Number(feather);
             }
         } catch (_) {}
-        const appearanceToneBase = {
-            dark: ['#060709', '#0e1015', '#151821', '#1f2330', '#303340', '#f0f2f5', '#8b92a5', '#5c6275'],
-            light: ['#f8f9fa', '#ffffff', '#f0f4f9', '#e3e7ed', '#d4dae2', '#1f1f1f', '#444746', '#747775'],
-        };
         let selectedAppearancePalette = appearanceCatalog['tokyo-night'];
         let activeAppearancePalette = selectedAppearancePalette;
         let activeAppearanceFonts = {};
@@ -298,28 +297,14 @@ export const appearanceView = () => String.raw`
             };
         }
 
-        function paletteInAppearanceTone(palette, tone) {
-            const base = appearanceToneBase[tone];
-            const matches = (appearanceLuminance(palette[0]) > appearanceLuminance(palette[5])) === (tone === 'light');
-            const surfaces = base.slice(0, 8).map((color, index) =>
-                tone === 'light' && index < 5
-                    ? appearanceBlend(matches ? appearanceBlend(color, palette[index], .45) : color, palette[8], .15 + index * .025)
-                    : matches ? appearanceBlend(color, palette[index], .55) :
-                    index < 5 ? appearanceBlend(color, palette[8], .07) : color);
-            const result = [...surfaces, ...palette.slice(8)];
-            result[16] = result[0];
-            result[17] = appearanceBlend(result[0], result[15], .14);
-            result[18] = appearanceBlend(result[0], result[12], .14);
-            return result;
-        }
-
         function applyAppearance(palette, fonts) {
             selectedAppearancePalette = palette;
             activeAppearanceFonts = fonts;
-            activeAppearancePalette = paletteInAppearanceTone(palette, appearanceTone);
+            activeAppearancePalette = palette;
             const [bg, surface, card, hover, border, fg, muted, dim, accent, primary, secondary, keyword,
                 error, warning, attention, success, onPrimary, insert, remove] = activeAppearancePalette;
             const light = appearanceTone === 'light';
+            const canvas = light ? '#f8f9fa' : '#060709';
             const root = document.documentElement;
             root.dataset.theme = appearanceTone;
             root.style.setProperty('--panel-feather', (fonts.feather ?? 28) + 'px');
@@ -328,7 +313,7 @@ export const appearanceView = () => String.raw`
             document.getElementById('theme-sun-icon').style.display = light ? 'none' : 'block';
             document.getElementById('theme-moon-icon').style.display = light ? 'block' : 'none';
             const colors = {
-                '--bg-base': bg, '--bg-surface': surface, '--bg-card': card, '--bg-hover': hover,
+                '--chat-canvas': canvas, '--bg-base': bg, '--bg-surface': surface, '--bg-card': card, '--bg-hover': hover,
                 '--border-subtle': border, '--border-focus': primary, '--text-main': fg, '--text-muted': muted,
                 '--text-dim': dim, '--user-bubble-bg': card, '--code-block-bg': bg, '--brand-primary': primary,
                 '--brand-teal': accent, '--brand-green': success, '--brand-yellow': warning, '--brand-orange': attention,
@@ -345,7 +330,8 @@ export const appearanceView = () => String.raw`
             });
             activeCodeFont = stacks[2];
             updateAppearanceTerminals();
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: bg, light, radius: fonts.radius ?? 6 }));
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: canvas, light, radius: fonts.radius ?? 6,
+                colors: { surface, card, border, fg, muted, primary, onPrimary, error } }));
         }
 
         function appearanceFontStack(choice, family, index) {

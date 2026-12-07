@@ -89,10 +89,12 @@ test('the original header toggle preserves team accent and reveals brightness in
             fonts: { header: 'Inter', body: 'fonts/readable.woff2', code: 'JetBrains Mono' } });
         assert.equal(root.dataset.theme, 'dark');
         assert.equal(document.getElementById('theme-moon-icon').style.display, 'none');
-        const accent = root.style['--brand-teal'], surface = root.style['--bg-base'];
+        const accent = root.style['--brand-teal'], canvas = root.style['--chat-canvas'], terminalColors = appearanceTerminalTheme();
         document.getElementById('btn-theme-toggle').onclick({ currentTarget: document.getElementById('btn-theme-toggle') });
         assert.equal(root.dataset.theme, 'light');
-        assert.notEqual(root.style['--bg-base'], surface);
+        assert.notEqual(root.style['--chat-canvas'], canvas);
+        assert.deepEqual(appearanceTerminalTheme(), terminalColors);
+        assert.deepEqual(activeAppearancePalette, appearanceCatalog['default-light']);
         assert.equal(root.style['--brand-teal'], accent);
         assert.equal(appearanceOpen(), false);
         assert.equal(animations.at(-1), 'circle');
@@ -157,6 +159,30 @@ test('terminal mode switches animate and closing waits for the transition', asyn
     assert.match(read('App.js'), /display 240ms allow-discrete/);
 });
 
+
+test('terminal modifiers combine, unlatch after input, and encode modified arrow keys', () => {
+    const evaluate = surface('terminalView');
+    evaluate(`
+        const buttons = ['ctrl', 'alt', 'up'].map(key => {
+            const button = new Element();
+            button.dataset.terminalKey = key;
+            return button;
+        });
+        document.getElementById('terminal-panel').querySelectorAll = () => buttons;
+    `);
+    evaluate(evaluate('terminalView()'));
+    evaluate(`
+        shellID = 'term_1';
+        const [ctrl, alt, up] = buttons;
+        ctrl.onclick(); sendTerminalKey('c'); sendTerminalKey('d');
+        alt.onclick(); sendTerminalKey('b');
+        ctrl.onclick(); alt.onclick(); up.onclick();
+        ctrl.onclick(); ctrl.onclick(); sendTerminalKey('x');
+        assert.deepEqual(requests.map(request => request.text), [String.fromCharCode(3), 'd', '\\x1bb', '\\x1b[1;7A', 'x']);
+        assert.equal(ctrl.attributes['aria-pressed'], 'false');
+        assert.equal(alt.attributes['aria-pressed'], 'false');
+    `);
+});
 
 test('appearance loads workspace and Google search results and saves a square radius', async () => {
     const evaluate = surface('chatMedia', 'appearanceView');
@@ -355,7 +381,9 @@ test('response summaries attach to the finishing agent and worker activity stays
         Object.assign(responseTurns.get('Rita'), {response:{isConnected:true, closest:()=>bubble}, count:2, toolTime:700});
         recordTurn({agent:'Rita', at:1200, show:false});
         assert.deepEqual(bubble.children[0].children.map(item => item.textContent), ['◇ done in 1.1s','◇ 2 tool calls in 0.7s']);
-        assert.ok(responseTurns.has('Ben'));
+        responseTurns.get('Ben').response = {isConnected:true, closest:()=>bubble};
+        recordTurn({agent:'Ben', at:1100, show:false});
+        assert.deepEqual(bubble.children[1].children.map(item => item.textContent), ['◇ done in 1.0s']);
         const tool_name = 'dispatch_subagent', agent = 'Ben';
         beginToolRow({agent,tool_name,arguments:{tasks:[{task_description:'one'},{task_description:'two'}]}});
         const entry = pendingToolRows.get(JSON.stringify([agent, tool_name]))[0];

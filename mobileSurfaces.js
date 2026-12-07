@@ -31,6 +31,7 @@ export const mobileSurfaces = `
             font: 600 .72rem var(--font-sans); white-space: nowrap;
         }
         .terminal-controls button:disabled { opacity: .45; }
+        .terminal-controls button[aria-pressed="true"] { background: var(--brand-primary); color: var(--theme-on-primary); }
         .terminal-controls button[data-terminal-key] { font-family: var(--font-mono); }
         .terminal-controls .terminal-destructive { color: var(--brand-red); }
         #terminal-changes:not(:empty) { max-height: 28%; overflow: auto; }
