@@ -469,7 +469,7 @@ const createClientHTML = () => `
         }
 
         :root {
-            --nomem-color: var(--brand-teal); /* <-- ONE-LINER: Change this color to change both button & badge */
+            --nomem-color: var(--brand-primary); /* <-- ONE-LINER: Change this color to change both button & badge */
         }
 
         #btn-header-new-chat.btn-chat-empty { color: var(--text-muted); }
