@@ -28,6 +28,74 @@ func (p heldProvider) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 }
 
+func TestNewChatRestoresDefaultAgent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	config.SetDisableOSKeychain(true)
+	config.SetDefaultEmbeddingProvider("disabled")
+	memory.SetLocalEmbeddingsDisabled(true)
+	t.Cleanup(func() {
+		config.SetDisableOSKeychain(false)
+		config.SetDefaultEmbeddingProvider("")
+		memory.SetLocalEmbeddingsDisabled(false)
+	})
+
+	b := bridge{ctx: t.Context(), hooks: &bridgeHooks{ctx: t.Context(), emit: func(event) {}}}
+	send := func(req request) event {
+		t.Helper()
+		req.Password = "test-password"
+		result := b.handle(req)
+		if result["ok"] != true {
+			t.Fatalf("%s failed: %v", req.Action, result)
+		}
+		return result
+	}
+	send(request{Action: "keyring_initialize"})
+	t.Cleanup(func() {
+		_ = b.engine.Close()
+		_ = b.lock.Close()
+	})
+	for _, name := range []string{"Preferred", "Other"} {
+		if err := b.engine.Agents.SaveAgent(config.DefaultAgentConfig(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		req      request
+		noMemory bool
+	}{
+		{request{Action: "clear_all"}, false},
+		{request{Action: "clear_all", NoMemory: true}, true},
+		{request{Action: "input", Text: "/new"}, false},
+		{request{Action: "input", Text: "/clear"}, false},
+		{request{Action: "input", Text: "/clear_all"}, false},
+		{request{Action: "input", Text: "/new_nomem"}, true},
+		{request{Action: "input", Text: "/clear_nomem"}, true},
+	}
+	send(request{Action: "select_agent", Name: "Other"})
+	status := send(request{Action: "set_default_agent", Name: "Preferred"})["status"].(event)
+	if status["active_agent"] != "Other" || status["default_agent"] != "Preferred" {
+		t.Fatalf("setting the default should not switch the current agent: %v", status)
+	}
+	for _, tc := range tests {
+		send(request{Action: "select_agent", Name: "Other"})
+		previous := b.engine.Sessions.CurrentSessionID()
+		result := send(tc.req)
+		status := result["status"].(event)
+		if result["cleared"] != true || status["active_agent"] != "Preferred" || status["is_nomem"] != tc.noMemory || status["session_id"] == previous {
+			t.Errorf("%+v did not start a fresh chat with the default: %v", tc.req, result)
+		}
+	}
+
+	// A stale preference must not prevent starting a new chat.
+	send(request{Action: "select_agent", Name: "Other"})
+	if err := b.engine.Agents.SetDefaultAgentName("Missing"); err != nil {
+		t.Fatal(err)
+	}
+	if status := send(request{Action: "clear_all"})["status"].(event); status["active_agent"] != "Other" {
+		t.Fatalf("missing default should leave the current selection intact: %v", status)
+	}
+}
+
 func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

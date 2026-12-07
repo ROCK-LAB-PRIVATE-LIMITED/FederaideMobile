@@ -236,12 +236,14 @@ export function webEvents(message) {
           ...(message.messages || []).map(entry => ({ type: 'message_block', ...entry, is_markdown: true, silent: true })),
           ...statusEvents(message.status, true),
         ] : [{ type: 'log', content: error }];
-      default:
+      default: {
         if (!ok) return [{ type: 'notice', content: error }];
+        const cleared = action === 'clear_all' || message.cleared;
         return [
-          ...((action === 'clear_all' || message.cleared) ? [{ type: 'clear_chat', is_nomem: message.status.is_nomem }] : []),
-          ...statusEvents(message.status, ['get_status', 'keyring_reset', 'keyring_unlock', 'keyring_initialize', 'select_agent', 'delete_agent', 'switch_team'].includes(action)),
+          ...(cleared ? [{ type: 'clear_chat', is_nomem: message.status.is_nomem }] : []),
+          ...statusEvents(message.status, cleared || ['get_status', 'keyring_reset', 'keyring_unlock', 'keyring_initialize', 'select_agent', 'delete_agent', 'switch_team'].includes(action)),
         ];
+      }
     }
   }
   switch (message.type) {

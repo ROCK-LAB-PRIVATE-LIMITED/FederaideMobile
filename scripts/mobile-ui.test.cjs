@@ -331,6 +331,28 @@ test('browser OAuth opens the loopback URL without asking for a device code', ()
     `);
 });
 
+test('new chat refreshes the composer from the bridge-selected default agent', () => {
+    const evaluate = surface('liteBridge');
+    evaluate(`
+        for (const [action, cleared, noMemory] of [
+            ['clear_all', undefined, false], ['clear_all', true, true],
+            ['input', true, false], ['input', true, true],
+        ]) {
+            const status = { active_agent: 'Default', default_agent: 'Default',
+                agents: [{ name: 'Default', color: '#ff0000' }, { name: 'Other' }], is_nomem: noMemory };
+            const result = webEvents({ type: 'response', action, ok: true, cleared, status });
+            assert.deepEqual(result.map(event => event.type), ['clear_chat', 'init', 'status_bar']);
+            assert.equal(result[0].is_nomem, noMemory);
+            assert.equal(result[1].active_agent, 'Default');
+            assert.equal(result[1].agents[0].color, '#ff0000');
+        }
+        assert.deepEqual(webEvents({ type: 'response', action: 'input', ok: true, status: {} })
+            .map(event => event.type), ['status_bar']);
+        assert.deepEqual(webEvents({ type: 'response', action: 'clear_all', ok: false, code: 'engine_busy' })
+            .map(event => event.type), ['notice']);
+    `);
+});
+
 test('composer holds a fixed send slot and labels nomem through the CSV', () => {
     const source = read('App.js');
     assert.match(source, /grid-template-columns: auto minmax\(0, 1fr\) 30px;\s*grid-template-rows: 30px;/);
@@ -393,34 +415,61 @@ test('response summaries attach to the finishing agent and worker activity stays
     `);
 });
 
-test('agent editor switches its only save action between add and manage', () => {
+test('agent editor clears save status on reply and reopen in add and manage modes', () => {
     const app = read('App.js');
     const evaluate = surface();
     const script = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)))
-        .replace(/\$\{scriptText\("([^"]+)"\)\}/g, (_, key) => JSON.stringify(catalog.en[key]))
+        .replace(/\$\{scriptText\((['"])([^'"]+)\1\)\}/g, (_, quote, key) => JSON.stringify(catalog.en[key]))
         .replace(/\$\{htmlText\("([^"]+)"\)\}/g, (_, key) => catalog.en[key]);
     assert.match(app, /btnManageAgentsDropdown\.onclick[\s\S]*?openAgentConfig\(activeAgentName, 'add'\)/);
     assert.doesNotMatch(app, /id="btn-save-as-new"/);
     evaluate(`let requestedAgentName = '', lastAgentData = {name:'Rita'}, activeAgentName = 'Rita';
         const cachedAgents = [lastAgentData], lastAllTools = [];
-        const populateAgentModal = () => {};
+        const populateAgentModal = () => {}, closeAppearance = () => {};
         document.querySelectorAll = () => [];
+        const status = document.getElementById('cfg-agent-status-msg');
+        Object.defineProperty(status, 'textContent', {
+            set(value) { this.innerHTML = value; },
+        });
     `);
     evaluate(script('let agentEditorMode', 'let currentlyEditingTaskId'));
     evaluate(script("document.getElementById('btn-save-agent').onclick", 'const globalSettingFields'));
+    evaluate('function saveReply(msg) { switch (msg.type) {' +
+        script('case "agent_save_status":', 'case "appearance_google_fonts":') + '} }');
     evaluate(`
         const save = document.getElementById('btn-save-agent');
         const del = document.getElementById('btn-delete-agent');
-        for (const adding of [false, true, false]) {
+        for (const adding of [true, false]) {
+            status.innerHTML = 'old save status';
             openAgentConfig('Rita', adding ? 'add' : undefined);
+            assert.equal(status.innerHTML, '');
             assert.equal(save.innerText, adding ? catalog.en.mobile_save_as_new : catalog.en.mobile_save_changes);
             assert.equal(del.hidden, adding);
             document.getElementById('cfg-agent-name').value = adding ? 'New agent' : 'Rita';
             save.onclick();
             assert.equal(requests.at(-1).action, 'save_agent_data');
             assert.equal(requests.at(-1).is_new, adding);
+            assert.ok(status.innerHTML.includes(catalog.en.mobile_saving_agent_settings));
+            saveReply({ type: 'agent_save_status', status: adding ? 'success' : 'failed', error: 'connection failed' });
+            assert.equal(status.innerHTML, '');
+            assert.equal(save.disabled, false);
+            if (!adding) assert.ok(notifications.at(-1).includes('connection failed'));
         }
+        const onboardModal = document.getElementById('onboarding-modal');
+        const onboardStatus = document.getElementById('onboard-status-msg');
+        onboardModal.style.display = 'flex';
+        saveReply({ type: 'agent_save_status', status: 'failed', error: 'onboarding failed' });
+        assert.ok(onboardStatus.textContent.includes('onboarding failed'));
+        saveReply({ type: 'agent_save_status', status: 'success' });
+        assert.equal(onboardStatus.textContent, '');
     `);
+});
+
+test('only the emotions checkbox groups opt into dropdown alignment', () => {
+    const app = read('App.js');
+    const groups = [...app.matchAll(/<div class="checkbox-group emotions-control">\s*<input type="checkbox"(?: checked)? id="([^"]+)"/g)];
+    assert.deepEqual(groups.map(match => match[1]), ['onboard-emotions', 'cfg-agent-emotions']);
+    assert.match(app, /\.form-row > \.emotions-control\s*\{[^}]*align-self:\s*end/);
 });
 
 test('agent identity fields stay together and RGB sliders update the saved color and preview', () => {

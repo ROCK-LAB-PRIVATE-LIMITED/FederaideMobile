@@ -241,18 +241,16 @@ func (b *bridge) handle(req request) event {
 	case "input":
 		switch strings.TrimSpace(req.Text) {
 		case "/new", "/clear", "/clear_all":
-			engine.ClearAllContexts(false)
-			return event{"ok": true, "status": b.status(), "cleared": true}
+			return b.startFreshChat(false)
 		case "/new_nomem", "/clear_nomem":
-			engine.ClearAllContexts(true)
-			return event{"ok": true, "status": b.status(), "cleared": true}
+			return b.startFreshChat(true)
 		default:
 			if err := engine.SubmitPrompt(req.Text); err != nil {
 				return failure("prompt_failed", err)
 			}
 		}
 	case "clear_all":
-		engine.ClearAllContexts(req.NoMemory)
+		return b.startFreshChat(req.NoMemory)
 	case "select_agent":
 		if !engine.SelectAgent(req.Name) {
 			return failure("unknown_agent", nil)
@@ -477,6 +475,15 @@ func (b *bridge) handle(req request) event {
 		return failure("unknown_action", nil)
 	}
 	return event{"ok": true, "status": b.status()}
+}
+
+func (b *bridge) startFreshChat(noMemory bool) event {
+	engine := b.engine
+	engine.ClearAllContexts(noMemory)
+	// A context reset leaves the selected agent unchanged. Restore the team's
+	// default when it still exists; otherwise keep the current selection.
+	engine.SelectAgent(engine.Agents.GetDefaultAgentName())
+	return event{"ok": true, "status": b.status(), "cleared": true}
 }
 
 func failure(code string, err error) event {
