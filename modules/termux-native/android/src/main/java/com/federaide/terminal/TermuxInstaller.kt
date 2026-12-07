@@ -28,7 +28,7 @@ object TermuxInstaller {
     private const val TAG = "TermuxInstaller"
 
     interface LogCallback {
-        fun onLog(message: String)
+        fun onLog(key: String, values: Map<String, Any> = emptyMap())
     }
 
     @JvmStatic
@@ -102,7 +102,7 @@ object TermuxInstaller {
         File(stagingDir, "tmp").mkdirs()
 
         val bootstrapAssetName = bootstrapAssetName()
-        logCb?.onLog("[INSTALLER] Unpacking Termux rootfs from $bootstrapAssetName...")
+        logCb?.onLog("mobile_lite_native_unpack", mapOf("asset" to bootstrapAssetName))
 
         val buffer = ByteArray(8192)
         val symlinks = mutableListOf<Pair<String, String>>()
@@ -140,7 +140,7 @@ object TermuxInstaller {
             }
         }
 
-        logCb?.onLog("[INSTALLER] Creating POSIX symlinks (${symlinks.size} links)...")
+        logCb?.onLog("mobile_lite_native_links", mapOf("count" to symlinks.size))
         for (link in symlinks) {
             val linkFile = File(link.second)
             linkFile.parentFile?.mkdirs()
@@ -178,7 +178,7 @@ object TermuxInstaller {
         // Fix all permissions across entire rootfs and home
         fixPermissionsRecursive(filesDir)
 
-        logCb?.onLog("[INSTALLER] Termux rootfs installation completed successfully.")
+        logCb?.onLog("mobile_lite_native_complete")
     }
 
     private fun deleteRecursive(fileOrDir: File) {

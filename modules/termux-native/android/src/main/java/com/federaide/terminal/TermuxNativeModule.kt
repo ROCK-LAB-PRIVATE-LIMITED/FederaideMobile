@@ -18,17 +18,38 @@
 
 package com.federaide.terminal
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.view.WindowInsets
+import android.util.Base64
 import android.util.Log
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.Promise
+import org.json.JSONObject
 import java.io.*
 import java.nio.charset.StandardCharsets
+import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
 class TermuxNativeModule : Module() {
     private val bridgeExecutor = Executors.newSingleThreadExecutor()
+    private val pdfExecutor = Executors.newSingleThreadExecutor()
     private var bridgeProcess: Process? = null
     private var bridgeInput: BufferedWriter? = null
 
@@ -39,6 +60,95 @@ class TermuxNativeModule : Module() {
         Name("TermuxNative")
 
         Events("onTermuxLog", "onLiteMessage", "onLiteExit")
+
+        AsyncFunction("showSessionBanner") { channel: String, body: String ->
+            val intent = Intent(context, AgentSessionService::class.java)
+                .putExtra("channel", channel).putExtra("body", body)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            true
+        }
+        AsyncFunction("hideSessionBanner") {
+            context.stopService(Intent(context, AgentSessionService::class.java))
+        }
+
+        AsyncFunction("uiHaptic") { hold: Boolean ->
+            val view = appContext.currentActivity?.window?.decorView
+            val effect = if (hold) android.view.HapticFeedbackConstants.LONG_PRESS
+                else android.view.HapticFeedbackConstants.KEYBOARD_TAP
+            if (view != null && !view.performHapticFeedback(effect) &&
+                android.provider.Settings.System.getInt(context.contentResolver,
+                    android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1) {
+                val vibrator = context.getSystemService(android.os.Vibrator::class.java)
+                if (Build.VERSION.SDK_INT >= 26) {
+                    vibrator?.vibrate(android.os.VibrationEffect.createOneShot(if (hold) 30L else 16L,
+                        android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                } else vibrator?.vibrate(if (hold) 30L else 16L)
+            }
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("copyIDEText") { text: String, label: String ->
+            val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("readIDEClipboard") {
+            val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+            val clip = clipboard.primaryClip
+            if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString().orEmpty() else ""
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("renderFedlitePDFPage") { path: String, index: Int, promise: Promise ->
+            pdfExecutor.execute {
+                try {
+                    promise.resolve(renderFedlitePDFPage(path, index))
+                } catch (error: TimeoutException) {
+                    promise.reject("PDF_RENDER_TIMEOUT", null, error)
+                } catch (error: Exception) {
+                    promise.reject("PDF_RENDER_FAILED", error.message, error)
+                }
+            }
+        }
+
+        AsyncFunction("renderChatPDFPage") { path: String, index: Int ->
+            ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    renderer.openPage(index).use { page ->
+                        val scale = minOf(1200.0 / page.width, 1600.0 / page.height)
+                        val width = (page.width * scale).toInt().coerceAtLeast(1)
+                        val height = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        try {
+                            bitmap.eraseColor(Color.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val encoded = ByteArrayOutputStream().use { output ->
+                                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
+                                    throw IOException("Could not encode PDF page")
+                                }
+                                Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                            }
+                            JSONObject().put("total", renderer.pageCount)
+                                .put("data", "data:image/jpeg;base64,$encoded")
+                                .put("width", width)
+                                .put("height", height)
+                                .toString()
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+            }
+        }
+
+        AsyncFunction("getNavigationBarInset") {
+            val insets = appContext.currentActivity?.window?.decorView?.rootWindowInsets
+            val bottom = when {
+                insets == null -> 0
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                    insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+                else -> insets.stableInsetBottom
+            }
+            bottom / context.resources.displayMetrics.density.toDouble()
+        }
 
         AsyncFunction("getLastCrashLog") { promise: Promise ->
             try {
@@ -62,14 +172,14 @@ class TermuxNativeModule : Module() {
                     homeDir.mkdirs()
 
                     if (!TermuxInstaller.isInstalled(context)) {
-                        this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[INIT] Initializing Termux rootfs bootstrap..."))
+                        emitLog("mobile_lite_native_initializing")
                         TermuxInstaller.installEnvironment(context, object : TermuxInstaller.LogCallback {
-                            override fun onLog(message: String) {
-                                this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to message))
+                            override fun onLog(key: String, values: Map<String, Any>) {
+                                emitLog(key, values)
                             }
                         })
                     } else {
-                        this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[INIT] Existing Termux rootfs verified. Ensuring permissions..."))
+                        emitLog("mobile_lite_native_verified")
                         
                         // Copy real GPG keys from share/termux-keyring into etc/apt/trusted.gpg.d safely
                         try {
@@ -92,8 +202,8 @@ class TermuxNativeModule : Module() {
 
                     promise.resolve(true)
                 } catch (e: Exception) {
-                    this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[STDERR] Setup Failed: ${e.message}"))
-                    promise.reject("SETUP_ERROR", e.message ?: "Setup failed", e)
+                    emitLog("mobile_lite_native_failed", mapOf("detail" to e.message.orEmpty()), "error")
+                    promise.reject("SETUP_ERROR", e.message, e)
                 }
             }.start()
         }
@@ -123,7 +233,7 @@ class TermuxNativeModule : Module() {
                         commandLine
                     )
 
-                    this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[EXEC] $commandLine"))
+                    emitLog("mobile_lite_native_exec", mapOf("command" to commandLine))
 
                     val pb = ProcessBuilder(cmdList)
                     pb.directory(homeDir)
@@ -164,8 +274,8 @@ class TermuxNativeModule : Module() {
                         "output" to output
                     ))
                 } catch (e: Exception) {
-                    this@TermuxNativeModule.sendEvent("onTermuxLog", mapOf("message" to "[STDERR] Exec Error: ${e.message}"))
-                    promise.reject("EXEC_FAILED", e.message ?: "Execution failed", e)
+                    emitLog("mobile_lite_native_exec_failed", mapOf("detail" to e.message.orEmpty()), "error")
+                    promise.reject("EXEC_FAILED", e.message, e)
                 }
             }.start()
         }
@@ -179,6 +289,7 @@ class TermuxNativeModule : Module() {
                     }
                     val usrDir = File(context.filesDir, "usr")
                     val homeDir = File(context.filesDir, "home")
+                    registerAndroidFonts(homeDir)
                     val keystore = File(homeDir, ".fedlite/keystore.enc.json")
                     if (keystore.isFile) android.system.Os.chmod(keystore.absolutePath, 384) // 0600
                     val binary = File(context.applicationInfo.nativeLibraryDir, "libfedlite_mobile.so")
@@ -192,7 +303,7 @@ class TermuxNativeModule : Module() {
                     Thread {
                         try {
                             process.errorStream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
-                                lines.forEach { sendEvent("onTermuxLog", mapOf("message" to "[STDERR] $it")) }
+                                lines.forEach { sendEvent("onTermuxLog", mapOf("message" to it, "level" to "error")) }
                             }
                         } catch (_: IOException) {}
                     }.start()
@@ -230,6 +341,8 @@ class TermuxNativeModule : Module() {
         }
 
         OnDestroy {
+            appContext.reactContext?.let { it.stopService(Intent(it, AgentSessionService::class.java)) }
+            pdfExecutor.shutdownNow()
             bridgeExecutor.execute {
                 try { bridgeInput?.close() } catch (_: IOException) {}
                 bridgeProcess?.destroy()
@@ -238,6 +351,107 @@ class TermuxNativeModule : Module() {
             }
             bridgeExecutor.shutdown()
         }
+    }
+
+    private fun registerAndroidFonts(homeDir: File) {
+        // Fedlite already searches this font cache before requesting missing fonts.
+        val catalog = File(homeDir, ".fedlite/fonts/android-system")
+        val extensions = setOf("ttf", "otf", "ttc", "otc")
+        for (partition in listOf("system", "product", "system_ext")) {
+            val source = File("/$partition/fonts")
+            val fonts = source.listFiles() ?: continue
+            val destination = File(catalog, partition)
+            if (!destination.mkdirs() && !destination.isDirectory) continue
+            for (font in fonts) {
+                if (font.extension.lowercase() !in extensions || !font.isFile || !font.canRead()) continue
+                try {
+                    Os.symlink(font.absolutePath, File(destination, font.name).absolutePath)
+                } catch (error: ErrnoException) {
+                    if (error.errno != OsConstants.EEXIST) {
+                        Log.d("FedliteFonts", font.name, error)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderFedlitePDFPage(path: String, index: Int): String {
+        val page = (index.toLong() + 1).toString()
+        val directory = File(context.cacheDir, "fedlite-pdf-" + UUID.randomUUID())
+        if (!directory.mkdir()) throw IOException(directory.path)
+        try {
+            val home = File(context.filesDir, "home")
+            val usr = File(context.filesDir, "usr")
+            val binary = File(context.applicationInfo.nativeLibraryDir, "libfedlite_mobile.so")
+            val log = File(directory, "worker.log")
+            val process = ProcessBuilder(
+                binary.absolutePath, "--render-pdf", path, directory.absolutePath,
+                "200", "12000000", page, page, "1", "1", directory.absolutePath
+            ).directory(home)
+                .apply { environment().putAll(buildEnvironment(usr, home)) }
+                .redirectErrorStream(true)
+                .start()
+            val capture = thread(isDaemon = true) {
+                try {
+                    process.inputStream.use { input -> log.outputStream().use { input.copyTo(it) } }
+                } catch (_: IOException) {}
+            }
+            try {
+                val status = waitForPDFWorker(process)
+                capture.join(1000)
+                if (status != 0) throw IOException(log.readText().trim().takeLast(1600))
+            } finally {
+                process.destroy()
+            }
+            val output = File(directory, "page-" + page.padStart(4, '0') + ".png")
+            val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(output.absolutePath, dimensions)
+            var width = dimensions.outWidth
+            var height = dimensions.outHeight
+            var mime = "image/png"
+            val bytes = if (output.length() <= 768 * 1024) output.readBytes() else {
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = if (maxOf(width, height) > 3000) 2 else 1
+                }
+                val bitmap = BitmapFactory.decodeFile(output.absolutePath, options) ?: throw IOException(output.name)
+                try {
+                    width = bitmap.width
+                    height = bitmap.height
+                    mime = "image/jpeg"
+                    ByteArrayOutputStream().use { stream ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) throw IOException(output.name)
+                        stream.toByteArray()
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            val data = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            return JSONObject().put("total", File(directory, "count.txt").readText().trim().toInt())
+                .put("data", "data:$mime;base64,$data")
+                .put("width", width)
+                .put("height", height)
+                .put("missingFonts", File(directory, output.name + ".font-retry").isFile)
+                .toString()
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun waitForPDFWorker(process: Process): Int {
+        val deadline = SystemClock.elapsedRealtime() + 45_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try {
+                return process.exitValue()
+            } catch (_: IllegalThreadStateException) {
+                Thread.sleep(50)
+            }
+        }
+        throw TimeoutException()
+    }
+
+    private fun emitLog(key: String, values: Map<String, Any> = emptyMap(), level: String = "info") {
+        sendEvent("onTermuxLog", mapOf("key" to key, "values" to values, "level" to level))
     }
 
     private fun buildEnvironment(usrDir: File, homeDir: File): Map<String, String> {
@@ -271,6 +485,10 @@ class TermuxNativeModule : Module() {
             "HOME" to homeDir.absolutePath,
             "PREFIX" to usrDir.absolutePath,
             "TERMUX_PREFIX" to usrDir.absolutePath,
+            "TERMUX__PREFIX" to usrDir.absolutePath,
+            "TERMUX__HOME" to homeDir.absolutePath,
+            "SHELL" to "$usrBin/bash",
+            "TERMINFO" to File(usrDir, "share/terminfo").absolutePath,
             "CACHE_DIR" to cacheDir,
             "PATH" to "$homeLocalBin:$usrBin:/system/bin",
             "LD_LIBRARY_PATH" to "$nativeLibDir:$usrLib",
