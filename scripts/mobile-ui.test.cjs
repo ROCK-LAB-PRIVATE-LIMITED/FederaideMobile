@@ -364,6 +364,33 @@ test('IDE Git keeps its own panel and hands remote credentials to native UI', ()
     `);
 });
 
+test('IDE Git can save a repository identity while keeping the commit draft', () => {
+    const evaluate = surface('ideCsv', 'ideGitView', 'ideView', 'liteBridge');
+    evaluate(evaluate('ideView()'));
+    evaluate(`
+        ideWorkspace = '/work';
+        openIDEGit();
+        receiveIDE({ ok: true, value: requests.at(-1).value, repository: true, root: '.', snapshot: { Files: [] } });
+        gitForm('commit', 'commit_message', 'Keep this draft');
+        gitBody.children[0].onsubmit({ preventDefault() {} });
+        receiveIDE({ ...webEvents({ type:'response', action:'ide_git', ok:false, code:'ide_git_author_required',
+            value:requests.at(-1).value })[0] });
+        assert.match(gitNotice.textContent, /Git needs an author name and email/);
+        gitActions.children[0].onclick();
+        const form = gitBody.children[0];
+        const inputs = form.children.filter(child => child.id?.startsWith('ide-git-author_'));
+        inputs[0].value = 'Test Author'; inputs[0].oninput();
+        inputs[1].value = 'test@example.invalid'; inputs[1].oninput();
+        form.onsubmit({ preventDefault() {} });
+        const request = requests.at(-1);
+        assert.equal(request.operation, 'set_author');
+        assert.equal(request.git.author_email, 'test@example.invalid');
+        receiveIDE({ ok:true, value:request.value });
+        assert.equal(gitView.form.value, 'Keep this draft');
+        assert.equal(gitView.authorForm, null);
+    `);
+});
+
 test('browser OAuth opens the loopback URL without asking for a device code', () => {
     const evaluate = surface('liteBridge');
     evaluate(`

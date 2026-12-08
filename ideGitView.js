@@ -63,7 +63,10 @@ export const ideGitView = () => String.raw`
             gitBody.replaceChildren();
         }
         document.getElementById('ide-git-back').onclick = () => {
-            if (gitView?.detail || gitView?.form) {
+            if (gitView?.authorForm) {
+                gitView.authorForm = null;
+                renderIDEGit();
+            } else if (gitView?.detail || gitView?.form) {
                 gitView.detail = null;
                 gitView.form = null;
                 renderIDEGit();
@@ -148,15 +151,46 @@ export const ideGitView = () => String.raw`
             form.appendChild(input);
             const submit = gitAction(form, config.operation, null);
             submit.type = 'submit';
+            if (config.operation === 'commit' || config.operation === 'amend') {
+                gitAction(gitActions, 'author', () => {
+                    state.authorForm = { author_name: '', author_email: '' };
+                    renderIDEGit();
+                    gitBody.querySelector('input')?.focus();
+                });
+            }
             form.onsubmit = event => {
                 event.preventDefault();
                 const text = input.value.trim();
                 if (!text || state.busy) return;
+                config.value = text;
                 if (config.operation === 'amend') {
                     gitConfirm('amend', {}, 'confirm_amend', {}, text);
                 } else {
                     gitRequest(config.operation, config.fields, { text, receive() { state.form = null; state.detail = null; } });
                 }
+            };
+        }
+
+        function renderGitAuthorForm(state) {
+            const draft = state.authorForm;
+            const form = activityText(gitBody, '', 'form');
+            activityText(form, gitLabel('author_scope'), 'p');
+            for (const [key, type] of [['author_name', 'text'], ['author_email', 'email']]) {
+                const label = activityText(form, gitLabel(key), 'label');
+                const input = document.createElement('input');
+                label.htmlFor = input.id = 'ide-git-' + key;
+                input.className = 'form-control';
+                input.type = type;
+                input.required = true;
+                input.autocomplete = 'off';
+                input.value = draft[key];
+                input.oninput = () => { draft[key] = input.value; };
+                form.appendChild(input);
+            }
+            gitAction(form, 'save_author', null).type = 'submit';
+            form.onsubmit = event => {
+                event.preventDefault();
+                gitRequest('set_author', draft, { receive() { state.authorForm = null; } });
             };
         }
 
@@ -358,6 +392,7 @@ export const ideGitView = () => String.raw`
                 const button = gitAction(gitTabs, tab, () => {
                     state.detail = null;
                     state.form = null;
+                    state.authorForm = null;
                     state.tab = tab;
                     gitBody.scrollTop = 0;
                     renderIDEGit();
@@ -365,7 +400,8 @@ export const ideGitView = () => String.raw`
                 button.setAttribute('role', 'tab');
                 button.setAttribute('aria-selected', String(tab === state.tab));
             }
-            if (state.form) renderGitForm(state);
+            if (state.authorForm) renderGitAuthorForm(state);
+            else if (state.form) renderGitForm(state);
             else if (state.detail) renderGitDiff(state);
             else ({ changes: renderGitChanges, history: renderGitHistory, branches: renderGitBranches, remote: renderGitRemote })[state.tab](state);
             gitBody.scrollTop = scroll;

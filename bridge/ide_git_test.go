@@ -20,6 +20,8 @@ func TestIDEGitDelegatesRepositoryAndKeepsRemoteCredentialsPrivate(t *testing.T)
 		t.Skip("git unavailable")
 	}
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	workspace := t.TempDir()
 	nested := filepath.Join(workspace, "nested")
 	if err := os.Mkdir(nested, 0700); err != nil {
@@ -44,12 +46,10 @@ func TestIDEGitDelegatesRepositoryAndKeepsRemoteCredentialsPrivate(t *testing.T)
 		t.Fatalf("unexpected repo: %v", msg)
 	}
 	run(request{Operation: "init", Approved: true})
-	for _, setting := range [][]string{{"user.name", "Test"}, {"user.email", "test@example.invalid"}} {
-		cmd := exec.Command("git", append([]string{"config", "--local"}, setting...)...)
-		cmd.Dir = workspace
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("Git config: %s", out)
-		}
+	cmd := exec.Command("git", "config", "--local", "user.useConfigOnly", "true")
+	cmd.Dir = workspace
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("Git config: %s", out)
 	}
 	if err := os.WriteFile(filepath.Join(nested, "file.txt"), []byte("first line\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -63,9 +63,18 @@ func TestIDEGitDelegatesRepositoryAndKeepsRemoteCredentialsPrivate(t *testing.T)
 		t.Fatalf("untracked diff missing: %v", diff)
 	}
 	run(request{Operation: "stage", Git: input})
+	firstCommit := request{Operation: "commit", Text: "Initial commit", Workspace: workspace}
+	if msg := b.ideGit(firstCommit); msg["code"] != "ide_git_author_required" || msg["detail"] != nil {
+		t.Fatalf("commit without identity did not report a safe actionable error: %v", msg)
+	}
+	run(request{Operation: "set_author", Git: ideGitInput{AuthorName: "Test Author", AuthorEmail: "test@example.invalid"}})
+
 	snapshot := run(request{Operation: "commit", Text: "Initial commit"})["snapshot"].(gitrepo.Snapshot)
-	if len(snapshot.Commits) != 1 || snapshot.Commits[0].Subject != "Initial commit" {
+	if len(snapshot.Commits) != 1 || snapshot.Commits[0].Subject != "Initial commit" || snapshot.Commits[0].Author != "Test Author" {
 		t.Fatalf("commit history missing: %#v", snapshot)
+	}
+	if msg := b.ideGit(firstCommit); msg["code"] != "ide_git_nothing_staged" {
+		t.Fatalf("empty commit did not report its cause: %v", msg)
 	}
 	if msg := run(request{Operation: "commit_diff", Git: ideGitInput{Commit: snapshot.Head}}); len(msg["files"].([]gitrepo.File)) != 1 {
 		t.Fatalf("commit file list missing: %v", msg)

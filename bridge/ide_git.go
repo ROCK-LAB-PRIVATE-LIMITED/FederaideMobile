@@ -12,21 +12,24 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 )
 
 type ideGitInput struct {
-	Page       int      `json:"page"`
-	Index      bool     `json:"index"`
-	Commit     string   `json:"commit"`
-	Remote     string   `json:"remote"`
-	BaseRemote string   `json:"base_remote"`
-	Branch     string   `json:"branch"`
-	Paths      []string `json:"paths"`
-	Username   string   `json:"username"`
-	PAT        string   `json:"pat"`
-	ClearPAT   bool     `json:"clear_pat"`
+	Page        int      `json:"page"`
+	Index       bool     `json:"index"`
+	Commit      string   `json:"commit"`
+	Remote      string   `json:"remote"`
+	BaseRemote  string   `json:"base_remote"`
+	Branch      string   `json:"branch"`
+	Paths       []string `json:"paths"`
+	Username    string   `json:"username"`
+	PAT         string   `json:"pat"`
+	ClearPAT    bool     `json:"clear_pat"`
+	AuthorName  string   `json:"author_name"`
+	AuthorEmail string   `json:"author_email"`
 }
 
 // Only allowlisted error codes leave the bridge. Git diagnostics can include
@@ -53,6 +56,28 @@ func ideGitFailure(fallback string, err error) event {
 		return failure("ide_git_worktree_required", nil)
 	}
 	return failure(fallback, nil)
+}
+
+func ideGitCommitFailure(err error) event {
+	text := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(text, "identity unknown"),
+		strings.Contains(text, "unable to auto-detect email address"),
+		strings.Contains(text, "no email was given"),
+		strings.Contains(text, "no name was given"),
+		strings.Contains(text, "empty ident name"):
+		return failure("ide_git_author_required", nil)
+	case strings.Contains(text, "failed to sign"), strings.Contains(text, "no signing key"),
+		strings.Contains(text, "usersigningkey"):
+		return failure("ide_git_signing_failed", nil)
+	case strings.Contains(text, "nothing to commit"), strings.Contains(text, "no changes added to commit"):
+		return failure("ide_git_nothing_staged", nil)
+	case strings.Contains(text, "unmerged files"):
+		return failure("ide_git_commit_conflicts", nil)
+	case strings.Contains(text, "index.lock") && strings.Contains(text, "file exists"):
+		return failure("ide_git_index_locked", nil)
+	}
+	return ideGitFailure("ide_git_commit_failed", err)
 }
 
 func termuxGitAvailable() bool {
@@ -130,6 +155,22 @@ func (b *bridge) ideGit(req request) event {
 	}
 	keys := b.engine.Keystore
 	result := event{"ok": true, "repository": true, "root": root}
+	if req.Operation == "set_author" {
+		name, email := strings.TrimSpace(input.AuthorName), strings.TrimSpace(input.AuthorEmail)
+		at := strings.IndexByte(email, '@')
+		if name == "" || at <= 0 || at == len(email)-1 || strings.Count(email, "@") != 1 ||
+			strings.ContainsAny(name+email, "<>") || strings.ContainsFunc(name+email, unicode.IsControl) ||
+			strings.ContainsFunc(email, unicode.IsSpace) {
+			return failure("ide_git_author_invalid", nil)
+		}
+		if err := repo.Do(ctx, "config", "--local", "--replace-all", "user.name", name); err != nil {
+			return ideGitFailure("ide_git_author_save_failed", err)
+		}
+		if err := repo.Do(ctx, "config", "--local", "--replace-all", "user.email", email); err != nil {
+			return ideGitFailure("ide_git_author_save_failed", err)
+		}
+		return result
+	}
 	if req.Operation == "remote_settings" || req.Operation == "remote_save" {
 		settings, err := repo.RemoteSettings(ctx, keys)
 		if err != nil {
@@ -293,6 +334,9 @@ func (b *bridge) ideGit(req request) event {
 		return failure("ide_git_failed", nil)
 	}
 	if err != nil {
+		if req.Operation == "commit" || req.Operation == "amend" {
+			return ideGitCommitFailure(err)
+		}
 		return ideGitFailure("ide_git_failed", err)
 	}
 	snapshot, err = repo.Snapshot(ctx, input.Page)

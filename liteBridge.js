@@ -54,6 +54,14 @@ export function bridgeError(code) {
     case 'ide_git_config': return uiText('mobile_git_config');
     case 'ide_git_worktree_required': return uiText('mobile_git_worktree_required');
     case 'ide_git_timeout': return uiText('mobile_git_timeout');
+    case 'ide_git_author_required': return uiText('mobile_git_author_required');
+    case 'ide_git_author_invalid': return uiText('mobile_git_author_invalid');
+    case 'ide_git_author_save_failed': return uiText('mobile_git_author_save_failed');
+    case 'ide_git_signing_failed': return uiText('mobile_git_signing_failed');
+    case 'ide_git_nothing_staged': return uiText('mobile_git_nothing_staged');
+    case 'ide_git_commit_conflicts': return uiText('mobile_git_commit_conflicts');
+    case 'ide_git_index_locked': return uiText('mobile_git_index_locked');
+    case 'ide_git_commit_failed': return uiText('mobile_git_commit_failed');
     case 'ide_git_failed': return uiText('mobile_git_failed');
     case 'ide_git_remote_failed': return uiText('mobile_git_remote_failed');
     case 'ide_git_credential_alert': return uiText('mobile_git_credential_alert');
