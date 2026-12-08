@@ -955,6 +955,33 @@ static void to_absolute_path(const char *in, char *out, size_t out_len) {
     }
 }
 
+// A Linux shebang has an interpreter path and at most one optional
+// argument. Preserve that argument as one value (including for env -S).
+static char *script_interpreter(const char *path, char *header, size_t size, char **argument) {
+    *argument = NULL;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return NULL;
+    ssize_t length = read(fd, header, size - 1);
+    close(fd);
+    if (length <= 2 || header[0] != '#' || header[1] != '!') return NULL;
+    header[length] = 0;
+    char *end = strchr(header, 10);
+    if (end) *end = 0;
+
+    char *interp = header + 2;
+    while (*interp == 32 || *interp == 9) interp++;
+    if (!*interp) return NULL;
+    char *separator = interp + strcspn(interp, " " "\t");
+    if (*separator) {
+        *separator++ = 0;
+        while (*separator == 32 || *separator == 9) separator++;
+        char *tail = separator + strlen(separator);
+        while (tail > separator && (tail[-1] == 32 || tail[-1] == 9)) *--tail = 0;
+        if (*separator) *argument = separator;
+    }
+    return interp;
+}
+
 // 7. Intercept execve()
 int execve(const char *pathname, char *const argv[], char *const envp[]) {
     if (!real_execve) {
@@ -987,47 +1014,40 @@ int execve(const char *pathname, char *const argv[], char *const envp[]) {
         return -1;
     }
 
-    int fd = open(resolved_path, O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        char header[512];
-        ssize_t n = read(fd, header, sizeof(header) - 1);
-        close(fd);
-        if (n > 2 && header[0] == '#' && header[1] == '!') {
-            header[n] = 0;
-            char *eol = strchr(header, 10);
-            if (eol) *eol = 0;
-            char *interp = header + 2;
-            while (*interp == 32 || *interp == 9) interp++;
+    char header[512];
+    char *interp_arg;
+    const char *interp = script_interpreter(resolved_path, header, sizeof(header), &interp_arg);
+    if (interp) {
+        char abs_interp[PATH_MAX];
+        to_absolute_path(interp, abs_interp, sizeof(abs_interp));
 
-            char abs_interp[PATH_MAX];
-            to_absolute_path(interp, abs_interp, sizeof(abs_interp));
+        char resolved_interp[PATH_MAX];
+        rewrite_path(abs_interp, resolved_interp, sizeof(resolved_interp));
 
-            char resolved_interp[PATH_MAX];
-            rewrite_path(abs_interp, resolved_interp, sizeof(resolved_interp));
+        int argc = 0;
+        while (argv && argv[argc]) argc++;
 
-            int argc = 0;
-            while (argv && argv[argc]) argc++;
-
-            char **new_argv = (char **)malloc((argc + 5) * sizeof(char *));
-            new_argv[0] = (argv && argv[0]) ? argv[0] : (char *)LINKER;
-            new_argv[1] = resolved_interp;
-            new_argv[2] = resolved_path;
-            for (int i = 1; i < argc; i++) {
-                if (argv[i]) {
-                    size_t rarg_len = strlen(argv[i]) + 1024;
-                    char *rarg = (char *)malloc(rarg_len);
-                    if (rewrite_path(argv[i], rarg, rarg_len)) {
-                        new_argv[i + 2] = rarg;
-                    } else {
-                        free(rarg);
-                        new_argv[i + 2] = argv[i];
-                    }
-                }
+        char **new_argv = (char **)malloc((argc + 5) * sizeof(char *));
+        if (!new_argv) { errno = ENOMEM; return -1; }
+        new_argv[0] = (argv && argv[0]) ? argv[0] : (char *)LINKER;
+        new_argv[1] = resolved_interp;
+        int offset = 2;
+        if (interp_arg) new_argv[offset++] = interp_arg;
+        new_argv[offset] = resolved_path;
+        int next = offset + 1;
+        for (int i = 1; i < argc; i++) {
+            size_t rarg_len = strlen(argv[i]) + 1024;
+            char *rarg = (char *)malloc(rarg_len);
+            if (rarg && rewrite_path(argv[i], rarg, rarg_len)) {
+                new_argv[next++] = rarg;
+            } else {
+                free(rarg);
+                new_argv[next++] = argv[i];
             }
-            new_argv[argc + 2] = NULL;
-            char **passed_env = ensure_env(envp, resolved_interp);
-            return real_execve(LINKER, new_argv, passed_env);
         }
+        new_argv[next] = NULL;
+        char **passed_env = ensure_env(envp, resolved_interp);
+        return real_execve(LINKER, new_argv, passed_env);
     }
 
     int argc = 0;
@@ -1148,50 +1168,43 @@ int posix_spawn(pid_t *pid, const char *path,
     char resolved_path[PATH_MAX];
     rewrite_path(abs_target, resolved_path, sizeof(resolved_path));
 
-    int fd = open(resolved_path, O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        char header[512];
-        ssize_t n = read(fd, header, sizeof(header) - 1);
-        close(fd);
-        if (n > 2 && header[0] == '#' && header[1] == '!') {
-            header[n] = 0;
-            char *eol = strchr(header, 10);
-            if (eol) *eol = 0;
-            char *interp = header + 2;
-            while (*interp == 32 || *interp == 9) interp++;
+    char header[512];
+    char *interp_arg;
+    const char *interp = script_interpreter(resolved_path, header, sizeof(header), &interp_arg);
+    if (interp) {
+        char abs_interp[PATH_MAX];
+        to_absolute_path(interp, abs_interp, sizeof(abs_interp));
 
-            char abs_interp[PATH_MAX];
-            to_absolute_path(interp, abs_interp, sizeof(abs_interp));
+        char resolved_interp[PATH_MAX];
+        rewrite_path(abs_interp, resolved_interp, sizeof(resolved_interp));
 
-            char resolved_interp[PATH_MAX];
-            rewrite_path(abs_interp, resolved_interp, sizeof(resolved_interp));
+        int argc = 0;
+        while (argv && argv[argc]) argc++;
 
-            int argc = 0;
-            while (argv && argv[argc]) argc++;
-
-            char **new_argv = (char **)malloc((argc + 5) * sizeof(char *));
-            new_argv[0] = (argv && argv[0]) ? argv[0] : (char *)LINKER;
-            new_argv[1] = resolved_interp;
-            new_argv[2] = resolved_path;
-            for (int i = 1; i < argc; i++) {
-                if (argv[i]) {
-                    size_t rarg_len = strlen(argv[i]) + 1024;
-                    char *rarg = (char *)malloc(rarg_len);
-                    if (rewrite_path(argv[i], rarg, rarg_len)) {
-                        new_argv[i + 2] = rarg;
-                    } else {
-                        free(rarg);
-                        new_argv[i + 2] = argv[i];
-                    }
-                }
+        char **new_argv = (char **)malloc((argc + 5) * sizeof(char *));
+        if (!new_argv) return ENOMEM;
+        new_argv[0] = (argv && argv[0]) ? argv[0] : (char *)LINKER;
+        new_argv[1] = resolved_interp;
+        int offset = 2;
+        if (interp_arg) new_argv[offset++] = interp_arg;
+        new_argv[offset] = resolved_path;
+        int next = offset + 1;
+        for (int i = 1; i < argc; i++) {
+            size_t rarg_len = strlen(argv[i]) + 1024;
+            char *rarg = (char *)malloc(rarg_len);
+            if (rarg && rewrite_path(argv[i], rarg, rarg_len)) {
+                new_argv[next++] = rarg;
+            } else {
+                free(rarg);
+                new_argv[next++] = argv[i];
             }
-            new_argv[argc + 2] = NULL;
-            char **passed_env = ensure_env(envp, resolved_interp);
-            int ret = real_posix_spawn(pid, LINKER, file_actions, attrp, new_argv, passed_env);
-            for (int i = 1; i < argc; i++) if (new_argv[i + 2] && new_argv[i + 2] != argv[i]) free(new_argv[i + 2]);
-            free(new_argv);
-            return ret;
         }
+        new_argv[next] = NULL;
+        char **passed_env = ensure_env(envp, resolved_interp);
+        int ret = real_posix_spawn(pid, LINKER, file_actions, attrp, new_argv, passed_env);
+        for (int i = 1; i < argc; i++) if (new_argv[i + offset] != argv[i]) free(new_argv[i + offset]);
+        free(new_argv);
+        return ret;
     }
 
     int argc = 0;

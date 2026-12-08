@@ -1,11 +1,10 @@
 # FederaideMobile
 Android version of FEDERaiDE harness, running directly on your phone, with no cloud dependencies or subscriptions.
 
-## Go and Zig in the embedded terminal
+## Go in the embedded terminal
 
 ```sh
 fpkg install go
-fpkg install zig
 ```
 
 `fpkg` downloads verified, prebuilt packages from the public

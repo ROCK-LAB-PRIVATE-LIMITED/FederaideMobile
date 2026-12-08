@@ -58,7 +58,7 @@ func init() {
 }
 EOF
     export GOTOOLCHAIN=local GOPROXY=off
-    go version && go env GOROOT &&
+    go version && go env GOROOT && go tool compile -V=full &&
         CGO_ENABLED=0 go build -o smoke-go main.go && ./smoke-go 'two words' last &&
         CGO_ENABLED=0 go run main.go 'two words' last &&
         CGO_ENABLED=1 go build -o smoke-go-cgo main.go cgo.go && ./smoke-go-cgo 'two words' last
