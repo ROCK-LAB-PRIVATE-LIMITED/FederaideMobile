@@ -1216,7 +1216,7 @@ int posix_spawn(pid_t *pid, const char *path,
 
     char **passed_env = ensure_env(envp, resolved_path);
     int ret = real_posix_spawn(pid, LINKER, file_actions, attrp, new_argv, passed_env);
-    for (int i = 1; i < argc; i++) if (new_argv[i + 1]) free(new_argv[i + 1]);
+    for (int i = 1; i < argc; i++) if (new_argv[i + 1] != argv[i]) free(new_argv[i + 1]);
     free(new_argv);
     return ret;
 }

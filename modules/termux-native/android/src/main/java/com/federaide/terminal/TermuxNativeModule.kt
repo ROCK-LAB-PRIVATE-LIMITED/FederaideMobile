@@ -514,7 +514,8 @@ class TermuxNativeModule : Module() {
             "TERMINFO" to File(usrDir, "share/terminfo").absolutePath,
             "CACHE_DIR" to cacheDir,
             "PATH" to "$homeLocalBin:$usrBin:/system/bin",
-            "LD_LIBRARY_PATH" to "$nativeLibDir:$usrLib",
+            // Termux packages must resolve their own C++ runtime before APK libraries.
+            "LD_LIBRARY_PATH" to "$usrLib:$nativeLibDir",
             "TMPDIR" to File(usrDir, "tmp").absolutePath,
             "TERM" to "xterm-256color",
             "LANG" to "en_US.UTF-8",
