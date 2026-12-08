@@ -51,6 +51,8 @@ esac
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
 unzip -tq "$apk"
+unzip -p "$apk" assets/fpkg > "$temporary/fpkg"
+cmp "$root/modules/termux-native/android/src/main/assets/fpkg" "$temporary/fpkg"
 unzip -p "$apk" "assets/$bootstrap" > "$temporary/bootstrap.zip"
 if [[ "$abi" == arm64-v8a ]]; then
     cmp "$root/assets/$bootstrap" "$temporary/bootstrap.zip"

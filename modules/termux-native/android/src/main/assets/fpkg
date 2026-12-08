@@ -1,0 +1,66 @@
+#!/system/bin/sh
+set -eu
+
+fail() {
+    printf 'fpkg: %s\n' "$1" >&2
+    exit 1
+}
+
+if [ "$#" -ne 2 ] || [ "$1" != install ]; then
+    fail 'usage: fpkg install go | zig'
+fi
+case "$2" in
+    go|golang) package=golang ;;
+    zig) package=zig ;;
+    *) fail 'available packages: go, zig' ;;
+esac
+case "${PREFIX:-}" in
+    */in.rocklab.federaide/files/usr) ;;
+    *) fail 'run this command in the FEDERaiDE terminal' ;;
+esac
+
+arch=$(dpkg --print-architecture)
+case "$arch" in
+    aarch64|x86_64) ;;
+    *) fail "unsupported package architecture: $arch" ;;
+esac
+
+repo=https://github.com/ROCK-LAB-PRIVATE-LIMITED/FedPackages
+download() {
+    curl --fail --silent --show-error --location --retry 2 \
+        --proto '=https' --proto-redir '=https' "$@"
+}
+
+release=$(download --output /dev/null --write-out '%{url_effective}' "$repo/releases/latest") ||
+    fail 'could not find a public FEDERaiDE toolchain release'
+tag=${release##*/}
+case "$release" in
+    "$repo/releases/tag/toolchains-"*) ;;
+    *) fail 'could not find a FEDERaiDE toolchain release' ;;
+esac
+case "${tag#toolchains-}" in
+    ''|*[!0-9-]*) fail 'invalid FEDERaiDE toolchain release tag' ;;
+esac
+[ "$release" = "$repo/releases/tag/$tag" ] || fail 'invalid FEDERaiDE toolchain release URL'
+
+scratch=$(mktemp -d "${TMPDIR:-$PREFIX/tmp}/fpkg.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 1' HUP INT TERM
+cd "$scratch"
+
+asset="federaide-$package-$arch.deb"
+base="$repo/releases/download/$tag"
+download --output "$asset.sha256" "$base/$asset.sha256"
+read -r checksum filename < "$asset.sha256" || fail 'invalid package checksum file'
+case "$checksum" in
+    ''|*[!0-9a-f]*) fail 'invalid package checksum' ;;
+esac
+[ "${#checksum}" -eq 64 ] && [ "$filename" = "$asset" ] || fail 'invalid package checksum'
+download --output "$asset" "$base/$asset"
+actual=$(sha256sum "$asset")
+[ "${actual%% *}" = "$checksum" ] || fail 'package checksum mismatch'
+
+[ "$(dpkg-deb -f "$asset" Package)" = "$package" ] || fail 'unexpected package name'
+[ "$(dpkg-deb -f "$asset" Architecture)" = "$arch" ] || fail 'unexpected package architecture'
+apt-get install --reinstall --allow-change-held-packages "./$asset"
+apt-mark hold "$package"

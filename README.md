@@ -1,6 +1,18 @@
 # FederaideMobile
 Android version of FEDERaiDE harness, running directly on your phone, with no cloud dependencies or subscriptions.
 
+## Go and Zig in the embedded terminal
+
+```sh
+fpkg install go
+fpkg install zig
+```
+
+`fpkg` downloads verified, prebuilt packages from the public
+[FEDERaiDE toolchain releases](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FedPackages/releases).
+The packages are built by GitHub Actions. Run the same command to install a
+new release.
+
 ## Android build
 
 FederaideMobile compiles its Go bridge against the Federaide Lite release tag

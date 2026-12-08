@@ -200,6 +200,7 @@ class TermuxNativeModule : Module() {
                         TermuxInstaller.fixPermissionsRecursive(filesDir)
                     }
 
+                    installPackageCommand(filesDir)
                     promise.resolve(true)
                 } catch (e: Exception) {
                     emitLog("mobile_lite_native_failed", mapOf("detail" to e.message.orEmpty()), "error")
@@ -477,10 +478,24 @@ class TermuxNativeModule : Module() {
         sendEvent("onTermuxLog", mapOf("key" to key, "values" to values, "level" to level))
     }
 
+    private fun installPackageCommand(filesDir: File) {
+        val bin = File(filesDir, "federaide-bin")
+        bin.mkdirs()
+        val temporary = File.createTempFile("fpkg-", ".tmp", bin)
+        try {
+            context.assets.open("fpkg").use { input -> temporary.outputStream().use { input.copyTo(it) } }
+            Os.chmod(temporary.absolutePath, 448) // 0700
+            Os.rename(temporary.absolutePath, File(bin, "fpkg").absolutePath)
+        } finally {
+            temporary.delete()
+        }
+    }
+
     private fun buildEnvironment(usrDir: File, homeDir: File): Map<String, String> {
         val usrLib = File(usrDir, "lib").absolutePath
         val usrBin = File(usrDir, "bin").absolutePath
         val homeLocalBin = File(homeDir, ".local/bin").absolutePath
+        val appBin = File(context.filesDir, "federaide-bin").absolutePath
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
         val termuxExec = File(nativeLibDir, "libtermux-exec.so")
         val cacheDir = context.cacheDir.absolutePath
@@ -513,7 +528,7 @@ class TermuxNativeModule : Module() {
             "SHELL" to "$usrBin/bash",
             "TERMINFO" to File(usrDir, "share/terminfo").absolutePath,
             "CACHE_DIR" to cacheDir,
-            "PATH" to "$homeLocalBin:$usrBin:/system/bin",
+            "PATH" to "$homeLocalBin:$appBin:$usrBin:/system/bin",
             // Termux packages must resolve their own C++ runtime before APK libraries.
             "LD_LIBRARY_PATH" to "$usrLib:$nativeLibDir",
             "TMPDIR" to File(usrDir, "tmp").absolutePath,
