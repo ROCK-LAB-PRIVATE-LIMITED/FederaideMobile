@@ -362,6 +362,7 @@ const createClientHTML = () => `
 
         /* --- MAIN APP VIEWPORT --- */
         #app-main {
+            --chat-header-height: 56px;
             display: flex;
             flex-direction: column;
             width: 100%;
@@ -381,21 +382,29 @@ const createClientHTML = () => `
 
         header {
             flex-shrink: 0;
-            height: 56px;
+            height: var(--chat-header-height);
             display: flex;
             align-items: center;
             justify-content: space-between;
             padding: 0 1rem;
             z-index: 200;
-            background: linear-gradient(to bottom, var(--chat-canvas) 45%, transparent);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            mask-image: linear-gradient(to bottom, black 60%, transparent);
-            -webkit-mask-image: linear-gradient(to bottom, black 60%, transparent);
             border-bottom: none;
             position: relative;
             touch-action: none;
         }
+        #app-main:not(.terminal-mode) > header::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            background: linear-gradient(to bottom, var(--chat-canvas) 45%, transparent);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            clip-path: inset(0 0 clamp(0px, -1 * var(--panel-feather-top, 0px), 100%) 0);
+        }
+        :root[data-chat-top-overlap="true"] #app-main:not(.terminal-mode) > header { pointer-events: none; }
+        :root[data-chat-top-overlap="true"] #app-main:not(.terminal-mode) > header button { pointer-events: auto; }
         .header-left { display: flex; align-items: center; gap: 8px; position: relative; }
         .header-center { position: absolute; inset-inline-start: 50%; transform: translateX(-50%); }
         .composer-activity { position: relative; z-index: 1; display: flex; justify-content: center; }
@@ -547,8 +556,8 @@ const createClientHTML = () => `
             /* Move the scrollport edge with the mask so a negative offset can
                show scrolling content behind the header or composer. */
             --edge: min(var(--panel-feather, 28px), 25%);
-            --top-offset: var(--panel-feather-top, 0px);
-            --bottom-offset: var(--panel-feather-bottom, 0px);
+            --top-offset: max(-1 * var(--chat-header-height), var(--panel-feather-top, 0px));
+            --bottom-offset: max(-1 * var(--chat-dock-height, 0px), var(--panel-feather-bottom, 0px));
             margin-block: min(var(--top-offset), 20%) min(var(--bottom-offset), 20%);
             -webkit-mask-image: var(--chat-mask, none);
             mask-image: var(--chat-mask, none);
@@ -859,10 +868,14 @@ const createClientHTML = () => `
             -webkit-backdrop-filter: blur(12px);
             mask-image: linear-gradient(to top, black 30%, transparent 100%);
             -webkit-mask-image: linear-gradient(to top, black 30%, transparent 100%);
+            clip-path: inset(clamp(0px, -1 * var(--panel-feather-bottom, 0px), 100%) 0 0);
             z-index: -1;
             pointer-events: none;
             transition: background 0.3s ease;
         }
+        :root[data-chat-bottom-overlap="true"] #input-dock { pointer-events: none; }
+        :root[data-chat-bottom-overlap="true"] #input-dock > :not(.composer-activity),
+        :root[data-chat-bottom-overlap="true"] #input-dock #header-mood { pointer-events: auto; }
 
         /* Staged Attachment Chips */
         #pending-attachments-bar {

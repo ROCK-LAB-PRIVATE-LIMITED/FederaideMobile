@@ -8,8 +8,8 @@ const appearanceNumbers = {
     radius: { label: 'mobile_appearance_radius', min: 0, max: 40, step: 1, default: 6, storage: 'federaide-corner-radius' },
     feather: { label: 'mobile_appearance_feather', min: 0, max: 64, step: 1, default: 28, storage: 'federaide-panel-feather' },
     feather_base: { label: 'mobile_appearance_feather_base', min: 1.1, max: 100, step: .1, default: 10 },
-    feather_top: { label: 'mobile_appearance_feather_top', min: -96, max: 96, step: 1, default: 0 },
-    feather_bottom: { label: 'mobile_appearance_feather_bottom', min: -96, max: 96, step: 1, default: 0 },
+    feather_top: { label: 'mobile_appearance_feather_top', min: -512, max: 96, step: 1, default: 0 },
+    feather_bottom: { label: 'mobile_appearance_feather_bottom', min: -512, max: 96, step: 1, default: 0 },
 };
 
 export const appearanceMarkup = () => `
@@ -188,6 +188,11 @@ export const appearanceView = () => String.raw`
         let activeAppearanceFonts = {};
         let activeCodeFont = "'Space Mono', monospace";
         const appearanceLoadedFonts = new Set(Object.values(appearanceDefaultFonts));
+        const chatDock = document.getElementById('input-dock');
+        function updateChatDockHeight() {
+            document.documentElement.style.setProperty('--chat-dock-height', chatDock.offsetHeight + 'px');
+        }
+        if (typeof ResizeObserver === 'function') new ResizeObserver(updateChatDockHeight).observe(chatDock);
 
         function appearanceBlend(first, second, ratio) {
             return '#' + [1, 3, 5].map(index => Math.round(
@@ -303,8 +308,13 @@ export const appearanceView = () => String.raw`
             const width = fonts.feather ?? appearanceNumberFields.feather.default;
             const base = fonts.feather_base ?? appearanceNumberFields.feather_base.default;
             root.style.setProperty('--panel-feather', width + 'px');
-            root.style.setProperty('--panel-feather-top', (width ? fonts.feather_top ?? 0 : 0) + 'px');
-            root.style.setProperty('--panel-feather-bottom', (width ? fonts.feather_bottom ?? 0 : 0) + 'px');
+            const topOffset = fonts.feather_top ?? 0;
+            const bottomOffset = fonts.feather_bottom ?? 0;
+            root.style.setProperty('--panel-feather-top', topOffset + 'px');
+            root.style.setProperty('--panel-feather-bottom', bottomOffset + 'px');
+            root.dataset.chatTopOverlap = String(topOffset < 0);
+            root.dataset.chatBottomOverlap = String(bottomOffset < 0);
+            updateChatDockHeight();
             if (!width) {
                 chatContainer.style.setProperty('--chat-mask', 'none');
                 return;

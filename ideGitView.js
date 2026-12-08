@@ -53,7 +53,7 @@ export const ideGitView = () => String.raw`
 
         function openIDEGit() {
             gitView = { folder: ideDirectory.get(ideWorkspace)?.path || '.', workspace: ideWorkspace,
-                tab: 'changes', filter: 'unstaged', marks: new Set(), page: 0, filePage: 0 };
+                tab: 'changes', filter: 'changed_files', marks: new Set(), page: 0, filePage: 0 };
             gitPanel.hidden = false;
             gitRequest('snapshot');
         }
@@ -230,13 +230,14 @@ export const ideGitView = () => String.raw`
             if (snapshot.FilesTruncated) activityText(gitBody, gitLabel('truncated'), 'p');
             if (snapshot.MergeInProgress) activityText(gitBody, gitLabel('merge_pending'), 'p');
             const filters = activityText(gitBody, '');
-            for (const filter of ['unstaged', 'staged', 'all_files']) {
+            for (const filter of ['changed_files', 'unstaged', 'staged', 'all_files']) {
                 const button = gitAction(filters, filter, () => { state.filter = filter; state.filePage = 0; state.marks.clear(); renderIDEGit(); });
                 button.setAttribute('aria-pressed', String(state.filter === filter));
             }
             const index = state.filter === 'staged';
-            const files = state.filter === 'all_files' ? [...conflicts, ...unstaged, ...staged, ...(snapshot.CleanFiles || [])]
-                : index ? staged : [...conflicts, ...unstaged];
+            const files = index ? staged : [...conflicts, ...unstaged];
+            if (state.filter === 'changed_files' || state.filter === 'all_files') files.push(...staged);
+            if (state.filter === 'all_files') files.push(...(snapshot.CleanFiles || []));
             if (!files.length) activityText(gitBody, gitLabel('no_changes'), 'p');
             const pageSize = 80;
             state.filePage = Math.min(state.filePage, Math.max(0, Math.ceil(files.length / pageSize) - 1));
@@ -287,9 +288,9 @@ export const ideGitView = () => String.raw`
             gitAction(gitActions, 'stage', () => gitRequest('stage', { paths: selection(false) }), !selection(false).length);
             gitAction(gitActions, 'unstage', () => gitRequest('unstage', { index: true, paths: selection(true) }), !selection(true).length);
             gitAction(gitActions, 'discard', () => gitConfirm('discard', { paths: selection(false) }, 'confirm_discard'), !selection(false).length);
+            gitAction(gitActions, 'commit', () => gitForm('commit', 'commit_message'), Boolean(conflicts.length));
             gitAction(gitActions, 'stage_all', () => gitRequest('stage_all'), !unstaged.length || Boolean(conflicts.length));
             gitAction(gitActions, 'unstage_all', () => gitRequest('unstage_all'), !staged.length || Boolean(conflicts.length));
-            gitAction(gitActions, 'commit', () => gitForm('commit', 'commit_message'), Boolean(conflicts.length));
             gitAction(gitActions, 'amend', () => gitForm('amend', 'commit_message', snapshot.LastSubject), !snapshot.Head || Boolean(conflicts.length));
             gitAction(gitActions, 'ignore', () => { closeIDEGit(); loadIDEPath((state.root === '.' ? '' : state.root + '/') + '.gitignore'); });
         }

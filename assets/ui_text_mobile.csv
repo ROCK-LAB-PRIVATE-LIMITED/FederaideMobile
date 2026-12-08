@@ -2208,6 +2208,7 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_git_truncated","Git output reached the display limit.","Git আউটপুট প্রদর্শনের সীমায় পৌঁছেছে।","Git आउटपुट प्रदर्शन सीमा तक पहुँच गया।"
 "mobile_git_merge_pending","Merge in progress","মার্জ চলছে","मर्ज जारी है"
 "mobile_git_unstaged","Unstaged","আনস্টেজড","अनस्टेज्ड"
+"mobile_git_changed_files","Changed files","পরিবর্তিত ফাইল","बदली हुई फ़ाइलें"
 "mobile_git_staged","Staged","স্টেজড","स्टेज्ड"
 "mobile_git_all_files","All files","সব ফাইল","सभी फ़ाइलें"
 "mobile_git_no_changes","No changes in this view.","এই ভিউতে কোনো পরিবর্তন নেই।","इस दृश्य में कोई बदलाव नहीं है।"

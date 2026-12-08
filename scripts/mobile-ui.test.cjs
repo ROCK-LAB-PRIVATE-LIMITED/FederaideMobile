@@ -236,14 +236,23 @@ test('appearance loads workspace and Google search results and saves a square ra
         bottom.oninput();
         assert.equal(document.documentElement.style['--panel-feather-top'], '-11px');
         assert.equal(document.documentElement.style['--panel-feather-bottom'], '4px');
+        assert.equal(document.documentElement.dataset.chatTopOverlap, 'true');
+        assert.equal(document.documentElement.dataset.chatBottomOverlap, 'false');
         assert.equal(chatContainer.style['--chat-mask'], shiftedCurve);
         const feather = document.getElementById('appearance-feather');
         feather.value = '18';
         feather.oninput();
         assert.equal(document.documentElement.style['--panel-feather'], '18px');
         feather.value = '0';
+        document.getElementById('input-dock').offsetHeight = 160;
+        bottom.value = '-512';
+        bottom.oninput();
         feather.oninput();
         assert.equal(document.documentElement.style['--panel-feather'], '0px');
+        assert.equal(document.documentElement.style['--panel-feather-top'], '-11px');
+        assert.equal(document.documentElement.style['--panel-feather-bottom'], '-512px');
+        assert.equal(document.documentElement.style['--chat-dock-height'], '160px');
+        assert.equal(document.documentElement.dataset.chatBottomOverlap, 'true');
         assert.equal(chatContainer.style['--chat-mask'], 'none');
         radius.value = '0';
         radius.oninput();
@@ -255,15 +264,17 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(save.settings.feather, 0);
         assert.equal(save.settings.feather_base, 30.5);
         assert.equal(save.settings.feather_top, -11);
-        assert.equal(save.settings.feather_bottom, 4);
+        assert.equal(save.settings.feather_bottom, -512);
         assert.equal(save.settings.code, 'assets/NovaNerdFont.ttf');
     `);
     await tick();
     evaluate(`assert.equal(document.documentElement.dataset.nerdFont, 'true');`);
     assert.match(read('App.js'), /margin-block: min\(var\(--top-offset\), 20%\) min\(var\(--bottom-offset\), 20%\)/);
+    assert.match(read('App.js'), /--top-offset: max\(-1 \* var\(--chat-header-height\), var\(--panel-feather-top, 0px\)\)/);
+    assert.match(read('App.js'), /--bottom-offset: max\(-1 \* var\(--chat-dock-height, 0px\), var\(--panel-feather-bottom, 0px\)\)/);
     const markup = evaluate('appearanceMarkup()');
     assert.doesNotMatch(markup, /<datalist/);
-    assert.match(markup, /id="appearance-feather_top" type="number" inputmode="text"\s+min="-96"/);
+    assert.match(markup, /id="appearance-feather_top" type="number" inputmode="text"\s+min="-512"/);
     for (const locale of ['en', 'bn', 'hi']) {
         for (const key of ['mobile_appearance_feather', 'mobile_appearance_feather_base', 'mobile_appearance_feather_top', 'mobile_appearance_feather_bottom', 'mobile_appearance_radius', 'mobile_appearance_tone_hint', 'mobile_startup_loading']) {
             assert.ok(catalog[locale][key]);
@@ -345,7 +356,22 @@ test('IDE Git keeps its own panel and hands remote credentials to native UI', ()
         assert.equal(requests.at(-1).action, 'ide_git');
         assert.equal(requests.at(-1).path, 'project');
         receiveIDE({ ok: true, value: requests.at(-1).value, repository: true, root: '.',
-            snapshot: { Branch: 'main', Remote: 'https://example.invalid/repo', Files: [] } });
+            snapshot: { Branch: 'main', Remote: 'https://example.invalid/repo', Files: [
+                { Path: 'edited.txt', Status: 77, Staged: false },
+                { Path: 'new.txt', Status: 63, Staged: false },
+                { Path: 'ready.txt', Status: 77, Staged: true },
+            ], CleanFiles: [{ Path: 'clean.txt', Status: 32 }] } });
+        const rows = () => gitBody.children.filter(node => node.className === 'ide-git-row')
+            .map(node => node.children.find(child => child.title).title);
+        const filter = key => gitBody.children.flatMap(node => node.children)
+            .find(node => node.textContent === gitLabel(key));
+        assert.equal(filter('changed_files').attributes['aria-pressed'], 'true');
+        assert.deepEqual(rows(), ['edited.txt', 'new.txt', 'ready.txt']);
+        const actions = gitActions.children.map(node => node.textContent);
+        assert.deepEqual(actions.slice(actions.indexOf(gitLabel('commit')), actions.indexOf(gitLabel('commit')) + 3),
+            ['commit', 'stage_all', 'unstage_all'].map(gitLabel));
+        filter('all_files').onclick();
+        assert.deepEqual(rows(), ['edited.txt', 'new.txt', 'ready.txt', 'clean.txt']);
         assert.equal(gitTabs.children.length, 4);
         gitTabs.children[3].onclick();
         gitBody.children.find(node => node.textContent === 'Configure origin').onclick();
