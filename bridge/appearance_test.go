@@ -19,11 +19,17 @@ func TestMobileAppearancePersistsThemesAndFonts(t *testing.T) {
 	if len(mobileBuiltinThemes()) < 300 || len(mobileBuiltinThemes()["tokyo-night"]) != 19 {
 		t.Fatal("incomplete Fedlite theme catalog")
 	}
+	for _, invalid := range []string{`{"feather_base":1}`, `{"feather_top":-1}`, `{"feather_bottom":97}`} {
+		if result := b.appearance(request{Action: "appearance_set_fonts", Settings: json.RawMessage(invalid)}); result["ok"] != false {
+			t.Fatalf("accepted invalid feather configuration %s: %v", invalid, result)
+		}
+	}
+
 	if result := b.appearance(request{Action: "appearance_set_theme", Path: firstTeam, Name: "default-light"}); result["ok"] != true {
 		t.Fatalf("select built-in: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_set_fonts", Settings: json.RawMessage(
-		`{"header":"Michroma","body":"Noto Sans Thai","code":"JetBrains Mono","radius":0,"feather":0}`)}); result["ok"] != true {
+		`{"header":"Michroma","body":"Noto Sans Thai","code":"JetBrains Mono","radius":0,"feather":0,"feather_base":30.5,"feather_top":11,"feather_bottom":4}`)}); result["ok"] != true {
 		t.Fatalf("set three fonts: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_save_custom", Name: "test-custom",
@@ -40,7 +46,9 @@ func TestMobileAppearancePersistsThemesAndFonts(t *testing.T) {
 	result := b.appearance(request{Action: "appearance_get"})
 	fonts := result["fonts"].(appearanceFonts)
 	if result["theme"] != "tokyo-night" || fonts.Header != "Michroma" || fonts.Body != "Noto Sans Thai" ||
-		fonts.Code != "JetBrains Mono" || fonts.Radius == nil || *fonts.Radius != 0 || fonts.Feather == nil || *fonts.Feather != 0 {
+		fonts.Code != "JetBrains Mono" || fonts.Radius == nil || *fonts.Radius != 0 || fonts.Feather == nil || *fonts.Feather != 0 ||
+		fonts.FeatherBase == nil || *fonts.FeatherBase != 30.5 || fonts.FeatherTop == nil || *fonts.FeatherTop != 11 ||
+		fonts.FeatherBottom == nil || *fonts.FeatherBottom != 4 {
 		t.Fatalf("team theme and global appearance: %v", result)
 	}
 	if result := b.appearance(request{Action: "appearance_set_fonts", Settings: json.RawMessage(

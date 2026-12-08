@@ -326,10 +326,10 @@ func (b *bridge) handle(req request) event {
 		teams := b.teams()
 		for _, team := range teams {
 			if req.Path != "" && team["path"] == req.Path || req.Action == "edit_team" && req.Path == "" && team["is_active"] == true {
-				return event{"ok": true, "teams": teams, "editing_team": b.teamDetails(team)}
+				return event{"ok": true, "teams": teams, "editing_team": b.teamDetails(team), "value": req.Value}
 			}
 		}
-		return event{"ok": true, "teams": teams}
+		return event{"ok": true, "teams": teams, "value": req.Value}
 	case "team_operation":
 		return b.teamOperation(req)
 	case "save_team", "restore_team", "delete_team":

@@ -144,6 +144,20 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 	if status := send(request{Action: "clear_all"})["status"].(event); status["active_agent"] != "Other" {
 		t.Fatalf("missing default should leave the current selection intact: %v", status)
 	}
+	original := filepath.Join(t.TempDir(), "current-team")
+	send(request{Action: "save_team", Name: "Example", Path: original})
+	send(request{Action: "switch_team", Path: original})
+	send(request{Action: "set_mode", Mode: react.ModeFullAuto})
+	next := filepath.Join(t.TempDir(), "replacement-team")
+	if err := os.Mkdir(next, 0700); err != nil {
+		t.Fatal(err)
+	}
+	result := send(request{Action: "save_team", Name: "Example", SourcePath: original, Path: next})
+	status = result["status"].(event)
+	if result["cleared"] != true || status["team"] != next || status["mode"] != react.ModeSafe {
+		t.Fatalf("editing the active team path did not switch chats safely: %v", result)
+	}
+
 }
 
 func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {

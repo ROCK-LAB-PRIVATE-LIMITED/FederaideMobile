@@ -221,6 +221,22 @@ test('appearance loads workspace and Google search results and saves a square ra
         const radius = document.getElementById('appearance-radius');
         assert.equal(document.documentElement.style['--ui-radius'], '6px');
         assert.equal(document.documentElement.style['--panel-feather'], '28px');
+        const defaultMask = chatContainer.style['--chat-mask'];
+        assert.match(defaultMask, /0\.2788/);
+        const base = document.getElementById('appearance-feather_base');
+        const top = document.getElementById('appearance-feather_top');
+        const bottom = document.getElementById('appearance-feather_bottom');
+        base.value = '30.5';
+        base.oninput();
+        assert.notEqual(chatContainer.style['--chat-mask'], defaultMask);
+        top.value = '11';
+        top.oninput();
+        bottom.value = '4';
+        bottom.oninput();
+        assert.equal(document.documentElement.style['--panel-feather-top'], '11px');
+        assert.equal(document.documentElement.style['--panel-feather-bottom'], '4px');
+        assert.ok(chatContainer.style['--chat-mask'].includes('calc(var(--top-start) + '));
+        assert.ok(chatContainer.style['--chat-mask'].includes('calc(100% - var(--bottom-start) - '));
         const feather = document.getElementById('appearance-feather');
         feather.value = '18';
         feather.oninput();
@@ -228,6 +244,7 @@ test('appearance loads workspace and Google search results and saves a square ra
         feather.value = '0';
         feather.oninput();
         assert.equal(document.documentElement.style['--panel-feather'], '0px');
+        assert.equal(chatContainer.style['--chat-mask'], 'none');
         radius.value = '0';
         radius.oninput();
         assert.equal(document.documentElement.style['--ui-radius'], '0px');
@@ -236,13 +253,16 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(save.action, 'appearance_set_fonts');
         assert.equal(save.settings.radius, 0);
         assert.equal(save.settings.feather, 0);
+        assert.equal(save.settings.feather_base, 30.5);
+        assert.equal(save.settings.feather_top, 11);
+        assert.equal(save.settings.feather_bottom, 4);
         assert.equal(save.settings.code, 'assets/NovaNerdFont.ttf');
     `);
     await tick();
     evaluate(`assert.equal(document.documentElement.dataset.nerdFont, 'true');`);
     assert.doesNotMatch(evaluate('appearanceMarkup()'), /<datalist/);
     for (const locale of ['en', 'bn', 'hi']) {
-        for (const key of ['mobile_appearance_feather', 'mobile_appearance_radius', 'mobile_appearance_tone_hint', 'mobile_startup_loading']) {
+        for (const key of ['mobile_appearance_feather', 'mobile_appearance_feather_base', 'mobile_appearance_feather_top', 'mobile_appearance_feather_bottom', 'mobile_appearance_radius', 'mobile_appearance_tone_hint', 'mobile_startup_loading']) {
             assert.ok(catalog[locale][key]);
         }
     }
@@ -398,7 +418,11 @@ test('Teams shows presence as a placeholder and only submits newly entered crede
     const evaluate = surface('liteBridge');
     const app = read('App.js');
     const editor = app.slice(app.indexOf('        const teamFields ='), app.indexOf('        const btnDelUnregister'));
-    evaluate('let editingTeamPath = "/teams/example";');
+    evaluate(`let editingTeamPath = "/teams/example", teamEditSequence = 0, teamCredentialPresence = {};
+        const cachedTeams = [];
+        const renderTeamsUI = data => { editingTeamPath = data.editing_team?.path || null; };
+        document.getElementById('team-name-input').focus = () => {};
+    `);
     evaluate(editor.replace(/\$\{scriptText\("([^"]+)"\)\}/g, (_, id) => JSON.stringify(catalog.en[id])));
     evaluate(`
         const token = document.getElementById('team-GitPAT');
@@ -406,13 +430,19 @@ test('Teams shows presence as a placeholder and only submits newly entered crede
         assert.equal(token.value, '');
         assert.equal(token.placeholder, '********');
         document.getElementById('team-name-input').value = 'Example';
+        document.getElementById('team-folder-input').value = '/teams/new-location';
         document.getElementById('team-identity').defaultValue = '';
         submitTeam('save_team');
         assert.equal(requests.at(-1).team_form.GitPAT, undefined);
+        assert.equal(requests.at(-1).source_path, '/teams/example');
+        assert.equal(requests.at(-1).path, '/teams/new-location');
         token.value = 'replacement-token';
         submitTeam('save_team');
         assert.equal(requests.at(-1).team_form.GitPAT, 'replacement-token');
         assert.equal(token.value, '');
+        document.getElementById('btn-add-team').onclick();
+        submitTeam('save_team');
+        assert.equal(requests.at(-1).source_path, '');
         const reply = webEvents({type:'response', action:'team_operation',
             ok:false, code:'team_operation_failed', detail:'replacement-token'});
         assert.equal(reply[0].type, 'teams_data');

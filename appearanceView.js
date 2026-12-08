@@ -4,6 +4,14 @@ import { htmlText, scriptTextMap } from './uiText';
 const [ , surface, card, , border, fg, muted, , , primary, , , error, , , , onPrimary] = fedliteThemes.palettes['tokyo-night'];
 export const defaultNativeColors = { surface, card, border, fg, muted, primary, onPrimary, error };
 
+const appearanceNumbers = {
+    radius: { label: 'mobile_appearance_radius', min: 0, max: 40, step: 1, default: 6, storage: 'federaide-corner-radius' },
+    feather: { label: 'mobile_appearance_feather', min: 0, max: 64, step: 1, default: 28, storage: 'federaide-panel-feather' },
+    feather_base: { label: 'mobile_appearance_feather_base', min: 1.1, max: 100, step: .1, default: 10 },
+    feather_top: { label: 'mobile_appearance_feather_top', min: 0, max: 96, step: 1, default: 0 },
+    feather_bottom: { label: 'mobile_appearance_feather_bottom', min: 0, max: 96, step: 1, default: 0 },
+};
+
 export const appearanceMarkup = () => `
     <div id="appearance-modal" class="modal-overlay">
         <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="appearance-title">
@@ -26,14 +34,12 @@ export const appearanceMarkup = () => `
                                 autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="appearance-${role}-results" aria-expanded="false">
                             <div id="appearance-${role}-results" class="appearance-font-results" role="listbox" aria-labelledby="appearance-${role}-label" hidden></div>
                         </div>`).join('')}
-                    <label class="appearance-radius" for="appearance-radius">
-                        ${htmlText('mobile_appearance_radius')}
-                        <input id="appearance-radius" type="number" inputmode="numeric" min="0" max="40" step="1" class="form-control">
-                    </label>
-                    <label class="appearance-radius" for="appearance-feather">
-                        ${htmlText('mobile_appearance_feather')}
-                        <input id="appearance-feather" type="number" inputmode="numeric" min="0" max="64" step="1" class="form-control">
-                    </label>
+                    ${Object.entries(appearanceNumbers).map(([key, field]) => `
+                        <label class="appearance-radius" for="appearance-${key}">
+                            ${htmlText(field.label)}
+                            <input id="appearance-${key}" type="number" inputmode="${field.step < 1 ? 'decimal' : 'numeric'}"
+                                min="${field.min}" max="${field.max}" step="${field.step}" class="form-control">
+                        </label>`).join('')}
                     <label for="appearance-online">${htmlText('mobile_appearance_find_font')}</label>
                     <input id="appearance-online" class="form-control" type="search" autocomplete="off" placeholder="${htmlText('mobile_appearance_font_query')}">
                     <div id="appearance-downloads" class="appearance-font-results" hidden></div>
@@ -106,7 +112,7 @@ export const appearanceStyles = `
     }
     .appearance-font-results button:is(:hover, :focus-visible) { background: var(--bg-hover); color: var(--brand-teal); }
     .appearance-radius { display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
-    #appearance-radius, #appearance-feather { width: 5rem; margin: 0; }
+    .appearance-radius input { width: 5rem; margin: 0; }
     :root { --ui-radius: 6px; --panel-feather: 28px; }
     :is(button, [role="button"], .btn, .chat-bubble, .input-capsule, .modal-dialog, .form-control,
         .appearance-font-sample, .model-selector-pill, .badge-pill, .tool-approval-box, .ide-csv-wrap,
@@ -114,10 +120,6 @@ export const appearanceStyles = `
         .hero-suggestion-card, pre, .code-block-wrapper, .table-container, .attachment-chip,
         .chat-media-image, .ide-tab, #ide-actions > div, #ide-confirm > div) { border-radius: var(--ui-radius) !important; }
     button, [role="button"] { touch-action: manipulation; }
-    @media (prefers-reduced-motion: no-preference) {
-        button:active:not(:disabled), [role="button"]:active { scale: .96; }
-        button, [role="button"] { transition: scale 180ms cubic-bezier(.2,.75,.25,1); }
-    }
     .appearance-font-sample { display: grid; gap: .4rem; padding: .7rem; background: var(--code-block-bg); border-radius: .45rem; }
     .appearance-font-sample strong, .modal-dialog h2 { font-family: var(--font-display); }
     .appearance-font-sample code { font-family: var(--font-mono); }
@@ -140,6 +142,8 @@ export const appearanceView = () => String.raw`
         const appearanceCatalog = ${JSON.stringify(fedliteThemes.palettes)};
         const appearanceText = ${scriptTextMap('mobile_appearance_')};
         const appearanceFields = ['header', 'body', 'code'];
+        const appearanceNumberFields = ${JSON.stringify(appearanceNumbers)};
+        const appearanceNumberStorage = (key, field) => field.storage || 'federaide-appearance-' + key;
         const appearanceDefaultFonts = { header: 'Michroma', body: 'Space Grotesk', code: 'Space Mono' };
         const appearanceFontVariables = ['--font-display', '--font-sans', '--font-mono'];
         const appearanceFontFallbacks = ['sans-serif', 'system-ui, sans-serif', 'monospace'];
@@ -173,13 +177,10 @@ export const appearanceView = () => String.raw`
         let appearanceTone = 'dark';
         try {
             if (localStorage.getItem('federaide-theme') === 'light') appearanceTone = 'light';
-            const radius = localStorage.getItem('federaide-corner-radius');
-            if (typeof radius === 'string' && /^\d+$/.test(radius) && Number(radius) <= 40) {
-                savedAppearanceFonts.radius = Number(radius);
-            }
-            const feather = localStorage.getItem('federaide-panel-feather');
-            if (typeof feather === 'string' && /^\d+$/.test(feather) && Number(feather) <= 64) {
-                savedAppearanceFonts.feather = Number(feather);
+            for (const [key, field] of Object.entries(appearanceNumberFields)) {
+                const raw = localStorage.getItem(appearanceNumberStorage(key, field));
+                const value = raw?.trim() ? Number(raw) : NaN;
+                if (value >= field.min && value <= field.max) savedAppearanceFonts[key] = value;
             }
         } catch (_) {}
         let selectedAppearancePalette = appearanceCatalog['tokyo-night'];
@@ -277,8 +278,9 @@ export const appearanceView = () => String.raw`
             savedThemeName = message.theme || 'tokyo-night';
             savedAppearanceFonts = message.fonts || {};
             try {
-                localStorage.setItem('federaide-corner-radius', String(savedAppearanceFonts.radius ?? 6));
-                localStorage.setItem('federaide-panel-feather', String(savedAppearanceFonts.feather ?? 28));
+                for (const [key, field] of Object.entries(appearanceNumberFields)) {
+                    localStorage.setItem(appearanceNumberStorage(key, field), String(savedAppearanceFonts[key] ?? field.default));
+                }
             } catch (_) {}
         }
 
@@ -297,6 +299,23 @@ export const appearanceView = () => String.raw`
             };
         }
 
+        function applyChatFeather(root, fonts) {
+            const width = fonts.feather ?? appearanceNumberFields.feather.default;
+            const base = fonts.feather_base ?? appearanceNumberFields.feather_base.default;
+            root.style.setProperty('--panel-feather', width + 'px');
+            root.style.setProperty('--panel-feather-top', (width ? fonts.feather_top ?? 0 : 0) + 'px');
+            root.style.setProperty('--panel-feather-bottom', (width ? fonts.feather_bottom ?? 0 : 0) + 'px');
+            if (!width) {
+                chatContainer.style.setProperty('--chat-mask', 'none');
+                return;
+            }
+            const stops = [0, .05, .1, .18, .25, .375, .5, .625, .75, .875, 1];
+            const alpha = stops.map(stop => Math.log1p((base - 1) * stop) / Math.log(base));
+            const top = stops.map((stop, i) => 'rgba(0,0,0,' + alpha[i].toFixed(4) + ') calc(var(--top-start) + var(--edge) * ' + stop + ')');
+            const bottom = stops.map((stop, i) => 'rgba(0,0,0,' + alpha[i].toFixed(4) + ') calc(100% - var(--bottom-start) - var(--edge) * ' + stop + ')').reverse();
+            chatContainer.style.setProperty('--chat-mask', 'linear-gradient(to bottom,' + [...top, ...bottom].join(',') + ')');
+        }
+
         function applyAppearance(palette, fonts) {
             selectedAppearancePalette = palette;
             activeAppearanceFonts = fonts;
@@ -307,7 +326,7 @@ export const appearanceView = () => String.raw`
             const canvas = light ? '#f8f9fa' : '#060709';
             const root = document.documentElement;
             root.dataset.theme = appearanceTone;
-            root.style.setProperty('--panel-feather', (fonts.feather ?? 28) + 'px');
+            applyChatFeather(root, fonts);
             root.style.setProperty('--ui-radius', (fonts.radius ?? 6) + 'px');
             updateNerdIcons(fonts.code);
             document.getElementById('theme-sun-icon').style.display = light ? 'none' : 'block';
@@ -434,16 +453,19 @@ export const appearanceView = () => String.raw`
         function readAppearanceInputs() {
             const fonts = Object.fromEntries(appearanceFields.map(field =>
                 [field, document.getElementById('appearance-' + field).value.trim()]));
-            const radius = document.getElementById('appearance-radius').value;
-            if (radius !== '') fonts.radius = Math.round(Math.min(40, Math.max(0, Number(radius))));
-            const feather = document.getElementById('appearance-feather').value;
-            if (feather !== '') fonts.feather = Math.round(Math.min(64, Math.max(0, Number(feather))));
+            for (const [key, field] of Object.entries(appearanceNumberFields)) {
+                const input = document.getElementById('appearance-' + key).value;
+                if (input === '') continue;
+                const value = Math.min(field.max, Math.max(field.min, Number(input)));
+                fonts[key] = Number(value.toFixed(field.step < 1 ? 1 : 0));
+            }
             return fonts;
         }
 
         function showAppearanceFonts(fonts) {
-            document.getElementById('appearance-radius').value = fonts.radius ?? 6;
-            document.getElementById('appearance-feather').value = fonts.feather ?? 28;
+            for (const [key, field] of Object.entries(appearanceNumberFields)) {
+                document.getElementById('appearance-' + key).value = fonts[key] ?? field.default;
+            }
             closeFontPicker();
             for (const field of appearanceFields) {
                 const input = document.getElementById('appearance-' + field);
@@ -696,10 +718,11 @@ export const appearanceView = () => String.raw`
             };
             input.onchange = () => applyAppearance(selectedAppearancePalette, readAppearanceInputs());
         }
-        const appearanceRadius = document.getElementById('appearance-radius');
-        document.getElementById('appearance-feather').oninput = appearanceRadius.oninput = () => {
-            applyAppearance(selectedAppearancePalette, readAppearanceInputs());
-        };
+        for (const key of Object.keys(appearanceNumberFields)) {
+            document.getElementById('appearance-' + key).oninput = () => {
+                applyAppearance(selectedAppearancePalette, readAppearanceInputs());
+            };
+        }
         appearanceFilter.oninput = () => fillAppearanceThemes();
         appearanceCustomSelect.onchange = () => setCustomAppearanceEditor(appearanceCustomSelect.value);
         appearancePreviewButton.onclick = previewCustomAppearance;

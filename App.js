@@ -546,16 +546,12 @@ const createClientHTML = () => `
             min-height: 0;
             /* Keep resting messages inside the fully opaque part of the scrollport. */
             --edge: min(var(--panel-feather, 28px), 25%);
-            --chat-mask: linear-gradient(to bottom,
-                transparent, rgba(0,0,0,.28) calc(var(--edge) * .1),
-                rgba(0,0,0,.51) calc(var(--edge) * .25), rgba(0,0,0,.74) calc(var(--edge) * .5),
-                rgba(0,0,0,.89) calc(var(--edge) * .75), black var(--edge),
-                black calc(100% - var(--edge)), rgba(0,0,0,.89) calc(100% - var(--edge) * .75),
-                rgba(0,0,0,.74) calc(100% - var(--edge) * .5), rgba(0,0,0,.51) calc(100% - var(--edge) * .25),
-                rgba(0,0,0,.28) calc(100% - var(--edge) * .1), transparent);
-            -webkit-mask-image: var(--chat-mask);
-            mask-image: var(--chat-mask);
-            padding: calc(10px + var(--panel-feather, 28px)) 1rem calc(12px + var(--panel-feather, 28px));
+            --top-start: min(var(--panel-feather-top, 0px), 20%);
+            --bottom-start: min(var(--panel-feather-bottom, 0px), 20%);
+            -webkit-mask-image: var(--chat-mask, none);
+            mask-image: var(--chat-mask, none);
+            padding: calc(10px + var(--panel-feather, 28px) + var(--panel-feather-top, 0px))
+                1rem calc(12px + var(--panel-feather, 28px) + var(--panel-feather-bottom, 0px));
             overflow-y: auto;
             overflow-x: hidden;
             -webkit-overflow-scrolling: touch;
@@ -654,6 +650,8 @@ const createClientHTML = () => `
             font-size: 0.82rem;
             font-weight: 700;
             color: var(--agent-accent, var(--brand-teal));
+            padding-block-end: 0.3rem;
+            border-block-end: 1px solid currentColor;
             margin-bottom: 0.4rem;
         }
         .chat-bubble .message-author { min-width: 0; overflow-wrap: anywhere; }
@@ -2002,7 +2000,10 @@ const createClientHTML = () => `
     <div id="teams-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 680px; max-height: 90vh;">
             <div style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.6rem; margin-bottom: 0.75rem;">
-                <h2 style="margin: 0; border: none; padding: 0;">${htmlText("mobile_team_workspaces_remote_git")}</h2>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:.6rem;">
+                    <h2 style="margin: 0; border: none; padding: 0;">${htmlText("mobile_team_workspaces_remote_git")}</h2>
+                    <button type="button" id="btn-add-team" class="modal-btn btn-secondary">${htmlText("mobile_add_team")}</button>
+                </div>
                 <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px;">
                     <span style="font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">${htmlText("mobile_active_team")}</span>
                     <span id="active-team-header-pill" class="badge-pill" style="border: 1px solid var(--brand-teal); color: var(--brand-teal); font-size: 0.72rem; text-transform: uppercase;">${htmlText("mobile_default")}</span>
@@ -2017,8 +2018,9 @@ const createClientHTML = () => `
                         <input type="text" id="team-name-input" class="form-control" placeholder="${htmlText("mobile_e_g_scraper_team")}">
                     </div>
                     <div class="form-group">
-                        <label>${htmlText("mobile_folder_name_or_path")}</label>
-                        <input type="text" id="team-folder-input" class="form-control" placeholder="${htmlText("mobile_e_g_teamscraper")}">
+                        <label for="team-folder-input">${htmlText("mobile_folder_name_or_path")}</label>
+                        <input type="text" id="team-folder-input" class="form-control" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="${htmlText("mobile_e_g_teamscraper")}">
+                        <small id="team-folder-hint" hidden>${htmlText("mobile_team_folder_repoint_hint")}</small>
                     </div>
                 </div>
 
@@ -2051,7 +2053,6 @@ const createClientHTML = () => `
                         <span id="btn-save-team-label">${htmlText("mobile_save_team")}</span>
                     </button>
                     <button type="button" class="modal-btn btn-secondary" id="btn-team-restore">${htmlText("mobile_restore_clone")}</button>
-                    <button type="button" class="modal-btn btn-secondary" id="btn-clear-team-form">${htmlText("mobile_clear_form")}</button>
                 </div>
                 <div id="team-existing-actions">
                     <div class="section-header">${htmlText("mobile_team_git")}</div>
@@ -2586,6 +2587,8 @@ const createClientHTML = () => `
         let showAllSessions = false;
         const activeAgentMessages = new Map();
         let editingTeamPath = null;
+        let teamEditSequence = 0;
+        let teamCredentialPresence = {};
         let pendingDeleteTeam = null;
         let cachedTeams = [];
 
@@ -2714,9 +2717,10 @@ const createClientHTML = () => `
             const abort = control.id === 'btn-header-abort' || control.classList.contains('btn-abort-mode');
             const target = abort ? control.querySelector('svg') || control : control;
             const frames = abort ? [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }]
-                : [{ transform: 'scale(1)' }, { transform: 'scale(.87)', offset: .24 },
-                   { transform: 'scale(1.045)', offset: .68 }, { transform: 'scale(1)' }];
-            target.animate(frames, { duration: abort ? 520 : 300, easing: 'cubic-bezier(.22,.63,.27,1)' });
+                : [{ transform: 'translateX(0)' }, { transform: 'translateX(-2.5px)', offset: .25 },
+                   { transform: 'translateX(2px)', offset: .53 }, { transform: 'translateX(-.75px)', offset: .78 },
+                   { transform: 'translateX(0)' }];
+            target.animate(frames, { duration: abort ? 520 : 260, easing: 'cubic-bezier(.22,.63,.27,1)' });
         }
         document.addEventListener('pointerdown', pressFeedback, true);
         document.addEventListener('click', event => { if (!event.detail) pressFeedback(event); }, true);
@@ -3299,7 +3303,7 @@ const createClientHTML = () => `
 
         function openTeamsModal(targetPath = null) {
             resetTeamSecrets();
-            sendToBridge({ action: "edit_team", path: targetPath || "" });
+            sendToBridge({ action: "edit_team", path: targetPath || "", value: String(++teamEditSequence) });
             document.getElementById('teams-modal').style.display = 'flex';
         }
 
@@ -3318,11 +3322,12 @@ const createClientHTML = () => `
             identity.value = edit.identity || '';
             identity.defaultValue = identity.value;
             identity.disabled = Boolean(edit.identity_unavailable);
-            document.getElementById('team-folder-input').readOnly = Boolean(edit.path);
+            document.getElementById('team-folder-hint').hidden = !edit.path;
             document.getElementById('team-existing-actions').hidden = !edit.path;
             document.getElementById('btn-team-restore').hidden = Boolean(edit.path);
             document.getElementById('team-peer-list').textContent = (edit.peers || []).join('\\n') || ${scriptText("no_peer_teams_detected_on_this_channel")};
-            resetTeamSecrets(edit.configured);
+            teamCredentialPresence = edit.configured || {};
+            resetTeamSecrets(teamCredentialPresence);
 
             const activeTeam = cachedTeams.find(t => t.is_active) || cachedTeams[0] || { name: ${scriptText('mobile_lite_default_team')} };
             const activeTeamLabel = document.getElementById('active-team-header-pill');
@@ -3420,9 +3425,19 @@ const createClientHTML = () => `
                 input.placeholder = configured[marker] ? '********' : '';
             }
         }
-        document.getElementById('btn-clear-team-form').onclick = () => {
+        document.getElementById('btn-add-team').onclick = () => {
+            ++teamEditSequence;
             renderTeamsUI({teams:cachedTeams});
             document.getElementById('team-feedback').textContent = '';
+            const name = document.getElementById('team-name-input');
+            name.closest('.modal-body').scrollTop = 0;
+            name.focus();
+        };
+        document.getElementById('team-folder-input').oninput = event => {
+            const sameFolder = event.currentTarget.value.trim() === editingTeamPath;
+            for (const [field, marker] of Object.entries(teamFields)) {
+                document.getElementById('team-' + field).placeholder = sameFolder && teamCredentialPresence[marker] ? '********' : '';
+            }
         };
 
         function markButtonBusy(btn, text) {
@@ -3457,7 +3472,8 @@ const createClientHTML = () => `
             const identity = document.getElementById('team-identity');
             if (identity.value !== identity.defaultValue) form.Identity = identity.value;
             document.getElementById('team-feedback').textContent = ${scriptText("mobile_team_working")};
-            sendToBridge({action, team_form:form, path:editingTeamPath || document.getElementById('team-folder-input').value.trim(), name:document.getElementById('team-name-input').value.trim()});
+            sendToBridge({action, team_form:form, source_path:editingTeamPath || '',
+                path:document.getElementById('team-folder-input').value.trim(), name:document.getElementById('team-name-input').value.trim()});
             for (const field of Object.keys(teamFields)) document.getElementById('team-' + field).value = '';
         }
         document.getElementById('btn-save-team').onclick = () => submitTeam('save_team');
@@ -3871,6 +3887,7 @@ const createClientHTML = () => `
                         document.getElementById('team-feedback').textContent = msg.ok ? ${scriptText("mobile_team_done")} : ${scriptText("mobile_team_install_failed")};
                         break;
                     case "teams_data":
+                        if (msg.action === 'edit_team' && msg.value !== String(teamEditSequence)) break;
                         if (msg.error) {
                             if (msg.git_missing) document.getElementById('team-install-git').hidden = false;
                             document.getElementById('team-feedback').textContent = msg.error;

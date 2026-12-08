@@ -35,11 +35,14 @@ var appearanceFontPath = regexp.MustCompile(`(?i)\.(woff2?|otf|ttf)$`)
 var appearanceFamily = regexp.MustCompile(`^[\pL\pN][\pL\pM\pN .-]{0,79}$`)
 
 type appearanceFonts struct {
-	Header  string `json:"header"`
-	Body    string `json:"body"`
-	Code    string `json:"code"`
-	Feather *int   `json:"feather,omitempty"`
-	Radius  *int   `json:"radius,omitempty"`
+	Header        string   `json:"header"`
+	Body          string   `json:"body"`
+	Code          string   `json:"code"`
+	Feather       *int     `json:"feather,omitempty"`
+	FeatherBase   *float64 `json:"feather_base,omitempty"`
+	FeatherTop    *int     `json:"feather_top,omitempty"`
+	FeatherBottom *int     `json:"feather_bottom,omitempty"`
+	Radius        *int     `json:"radius,omitempty"`
 }
 
 type appearanceCustomTheme struct {
@@ -123,6 +126,16 @@ func (fonts *appearanceFonts) normalize() bool {
 	if fonts.Feather != nil && (*fonts.Feather < 0 || *fonts.Feather > 64) {
 		fonts.Feather = nil
 		valid = false
+	}
+	if fonts.FeatherBase != nil && (*fonts.FeatherBase < 1.1 || *fonts.FeatherBase > 100) {
+		fonts.FeatherBase = nil
+		valid = false
+	}
+	for _, offset := range []**int{&fonts.FeatherTop, &fonts.FeatherBottom} {
+		if *offset != nil && (**offset < 0 || **offset > 96) {
+			*offset = nil
+			valid = false
+		}
 	}
 	if fonts.Radius != nil && (*fonts.Radius < 0 || *fonts.Radius > 40) {
 		fonts.Radius = nil

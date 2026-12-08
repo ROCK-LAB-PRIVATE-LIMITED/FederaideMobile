@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -277,12 +278,16 @@ func (b *bridge) manageTeam(req request) event {
 	settings := config.LoadGlobalSettings()
 	paths := b.engine.Paths
 	dir := req.Path
+	switchActive := false
 	if req.Action == "save_team" || req.Action == "restore_team" {
 		name := strings.TrimSpace(req.Name)
 		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
 			return failure("invalid_team", nil)
 		}
 		if dir == "" {
+			if req.SourcePath != "" {
+				return failure("team_folder_unavailable", nil)
+			}
 			dir = config.SafeAgentName(name)
 		}
 		if !filepath.IsAbs(dir) && !strings.HasPrefix(dir, "~/") {
@@ -301,10 +306,32 @@ func (b *bridge) manageTeam(req request) event {
 		index := slices.IndexFunc(settings.RegisteredTeams, func(team config.TeamEntry) bool {
 			return config.ExpandPath(team.Path) == dir
 		})
+		if req.SourcePath != "" {
+			source := config.ExpandPath(req.SourcePath)
+			original := slices.IndexFunc(settings.RegisteredTeams, func(team config.TeamEntry) bool {
+				return config.ExpandPath(team.Path) == source
+			})
+			if original < 0 || req.Action != "save_team" {
+				return failure("invalid_team", nil)
+			}
+			if source != dir {
+				if index >= 0 {
+					return failure("team_folder_registered", nil)
+				}
+				if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+					return failure("team_folder_unavailable", nil)
+				}
+				switchActive = source == paths.TeamDir()
+			}
+			index = original
+		} else if index >= 0 {
+			return failure("team_folder_registered", nil)
+		}
+		entry := config.TeamEntry{Name: name, Path: dir}
 		if index >= 0 {
-			settings.RegisteredTeams[index].Name = name
+			settings.RegisteredTeams[index] = entry
 		} else {
-			settings.RegisteredTeams = append(settings.RegisteredTeams, config.TeamEntry{Name: name, Path: dir})
+			settings.RegisteredTeams = append(settings.RegisteredTeams, entry)
 		}
 		if !publicGitURL(req.TeamForm.Remote) || !publicGitURL(req.TeamForm.Relay) {
 			return failure("team_invalid_url", nil)
@@ -313,7 +340,7 @@ func (b *bridge) manageTeam(req request) event {
 			if _, err := exec.LookPath("git"); err != nil {
 				return failure("team_git_missing", nil)
 			}
-			if req.Path == "" || index >= 0 {
+			if req.Path == "" {
 				return failure("team_restore_failed", nil)
 			}
 			if err := cloneTeam(dir, req.TeamForm, func() {
@@ -354,14 +381,28 @@ func (b *bridge) manageTeam(req request) event {
 			return config.ExpandPath(team.Path) == dir
 		})
 	}
+	if switchActive {
+		if err := b.engine.SwitchTeam(dir, ""); err != nil {
+			return failure("switch_team_failed", err)
+		}
+		settings.ActiveTeamDir = dir
+		b.resetChatControls()
+	}
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		return failure("save_team_failed", nil)
+	}
+	if switchActive {
+		b.initializeMCP()
 	}
 	teams := b.teams()
 	if req.Action == "save_team" || req.Action == "restore_team" {
 		for _, team := range teams {
 			if team["path"] == dir {
-				return event{"ok": true, "teams": teams, "editing_team": b.teamDetails(team)}
+				result := event{"ok": true, "teams": teams, "editing_team": b.teamDetails(team)}
+				if switchActive {
+					result["cleared"], result["status"] = true, b.status()
+				}
+				return result
 			}
 		}
 	}

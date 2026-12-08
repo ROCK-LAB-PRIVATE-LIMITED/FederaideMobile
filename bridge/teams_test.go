@@ -71,6 +71,7 @@ func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
 		}
 	}
 	check(b.manageTeam(req))
+	req.SourcePath = dir
 	req.TeamForm = teamForm{}
 	req.Name = "Updated team"
 	check(b.manageTeam(req))
@@ -102,9 +103,54 @@ func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
 	if result := b.manageTeam(req); result["code"] != "team_invalid_url" {
 		t.Fatal("accepted embedded credentials")
 	}
+	req.SourcePath = ""
 	req.Path = filepath.Join(t.TempDir(), "Test_Team")
 	if result := b.manageTeam(req); result["code"] != "team_tag_collision" {
 		t.Fatal("accepted overlapping credential namespace")
+	}
+}
+
+func TestTeamFolderEditReplacesRegistrationAndLeavesFiles(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	paths := config.NewPaths(t.TempDir())
+	keys := config.NewKeystore(paths, false)
+	if err := keys.Unlock("fixture"); err != nil {
+		t.Fatal(err)
+	}
+	b := bridge{engine: &orchestrator.Orchestrator{Paths: paths, Keystore: keys}}
+	original := filepath.Join(t.TempDir(), "original")
+	req := request{Action: "save_team", Name: "Example", Path: original}
+	if result := b.manageTeam(req); result["ok"] != true {
+		t.Fatalf("add team: %v", result)
+	}
+	file := filepath.Join(original, "keep.txt")
+	if err := os.WriteFile(file, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if result := b.manageTeam(req); result["code"] != "team_folder_registered" {
+		t.Fatalf("add overwrote a registered folder: %v", result)
+	}
+	req.SourcePath = original
+	req.Path = filepath.Join(t.TempDir(), "missing")
+	if result := b.manageTeam(req); result["code"] != "team_folder_unavailable" {
+		t.Fatalf("path edit accepted a missing folder: %v", result)
+	}
+	req.Path = filepath.Join(t.TempDir(), "replacement")
+	if err := os.Mkdir(req.Path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	result := b.manageTeam(req)
+	if result["ok"] != true || result["editing_team"].(event)["path"] != req.Path {
+		t.Fatalf("path edit: %v", result)
+	}
+	teams := result["teams"].([]event)
+	for _, team := range teams {
+		if team["path"] == original {
+			t.Fatalf("original registration was duplicated: %v", teams)
+		}
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "keep" {
+		t.Fatalf("original folder changed: %v", err)
 	}
 }
 

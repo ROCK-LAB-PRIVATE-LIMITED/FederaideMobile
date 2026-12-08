@@ -31,6 +31,8 @@ export function bridgeError(code) {
     case 'team_tag_collision': return uiText('mobile_team_tag_collision');
     case 'team_conflict': return uiText('mobile_team_conflict');
     case 'invalid_team': return uiText('mobile_invalid_team');
+    case 'team_folder_unavailable': return uiText('mobile_team_folder_unavailable');
+    case 'team_folder_registered': return uiText('mobile_team_folder_registered');
     case 'save_team_failed': return uiText('mobile_save_team_failed');
     case 'active_team':
       return uiText('mobile_lite_unregister_active_team');
@@ -234,7 +236,12 @@ export function webEvents(message) {
       case 'get_teams':
       case 'save_team':
       case 'delete_team':
-        return [{type:'teams_data', action, teams:message.teams, editing_team:message.editing_team, git_missing:message.code === 'team_git_missing', error}];
+        return [
+          ...(ok && message.cleared ? [{ type: 'clear_chat', is_nomem: message.status.is_nomem },
+            ...statusEvents(message.status, true)] : []),
+          { type: 'teams_data', action, value: message.value, teams: message.teams,
+            editing_team: message.editing_team, git_missing: message.code === 'team_git_missing', error },
+        ];
       case 'get_suggestions':
         return [{ type: 'suggestions', matches: message.matches || [], prefix: message.prefix, value: message.value }];
       case 'get_current_chat':
