@@ -48,6 +48,7 @@ export const mobileSurfaces = `
         .tool-activity:is([data-state="running"], [data-state="waiting"]) .dispatch-workers {
             display:flex; flex-wrap:wrap; gap:.4em; padding:.2em 0 .2em 1.4em;
         }
+        .dispatch-worker-done { color: var(--brand-green); }
         .dispatch-spinner { width:.75em; height:.75em; border:2px solid var(--border-subtle);
             border-top-color:var(--activity-accent); border-radius:50%; animation:dispatch-spin .75s linear infinite; }
         @keyframes dispatch-spin { to { transform:rotate(1turn); } }

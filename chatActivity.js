@@ -505,11 +505,15 @@ export const chatActivity = () => `
                 const tasks = Array.isArray(args.tasks) ? args.tasks : [args];
                 const workers = activityText(entry.row, '');
                 workers.className = 'dispatch-workers';
+                entry.workers = [];
+                entry.workerProgressRows = new Map();
                 for (const task of tasks) {
                     const spinner = activityText(workers, '', 'span');
                     spinner.className = 'dispatch-spinner';
                     spinner.title = task?.worker_id || task?.task_description || '';
                     spinner.setAttribute('aria-label', spinner.title);
+                    const worker = { name: task?.worker_id || '', indicator: spinner };
+                    entry.workers.push(worker);
                     if (task?.task_description || task?.worker_id) activityText(entry.output, task.task_description || task.worker_id);
                     if (task?.guidance) activityText(entry.output, task.guidance);
                     if (task?.stop_criteria) activityText(entry.output, task.stop_criteria, 'small');
@@ -521,9 +525,48 @@ export const chatActivity = () => `
             pendingToolRows.set(key, queue);
         }
 
+        function updateSubagentProgress(msg) {
+            const queue = pendingToolRows.get(JSON.stringify([msg.agent, 'dispatch_subagent'])) || [];
+            let entry = queue.find(row => row.workerProgressRows?.has(msg.worker_progress_id));
+            if (!entry && msg.phase === 'queued') {
+                entry = queue.find(row => row.workers?.some(worker => !worker.id && worker.name === msg.worker))
+                    || queue.find(row => row.workers?.some(worker => !worker.id));
+            }
+            if (!entry) return;
+            let worker = entry.workerProgressRows.get(msg.worker_progress_id);
+            if (!worker) {
+                worker = entry.workers.find(candidate => !candidate.id && candidate.name === msg.worker)
+                    || entry.workers.find(candidate => !candidate.id);
+                if (!worker) return;
+                worker.id = msg.worker_progress_id;
+                entry.workerProgressRows.set(worker.id, worker);
+                if (!entry.workerProgress) entry.workerProgress = activityText(entry.output, '');
+                worker.row = activityText(entry.workerProgress, '');
+            }
+            const phase = {
+                queued: ${scriptText('mobile_subagent_queued')},
+                thinking: ${scriptText('mobile_subagent_thinking')},
+                tool: msg.phase === 'tool' ? toolDisplayName(msg.tool_name) : '',
+                reporting: ${scriptText('mobile_subagent_reporting')},
+                done: ${scriptText('mobile_subagent_done')},
+            }[msg.phase];
+            if (!phase) return;
+            const label = formatMobileText(msg.phase === 'done'
+                ? ${scriptText('mobile_subagent_progress_done')} : ${scriptText('mobile_subagent_progress')},
+                { worker: msg.worker, phase, remaining: Math.max(0, Math.min(100, Number(msg.remaining) || 0)) });
+            worker.row.textContent = label;
+            worker.indicator.title = label;
+            worker.indicator.setAttribute('aria-label', label);
+            if (msg.phase === 'done') {
+                worker.indicator.className = 'dispatch-worker-done';
+                worker.indicator.textContent = '✓';
+            }
+        }
+
         function workerToolProgress(msg) {
             const queue = pendingToolRows.get(JSON.stringify([msg.agent, 'dispatch_subagent']));
             for (const entry of queue || []) {
+                if (entry.workerProgressRows?.size) continue;
                 if (!entry.workerProgress) {
                     entry.workerProgress = activityText(entry.output, '');
                     entry.workerProgress.setAttribute('role', 'log');

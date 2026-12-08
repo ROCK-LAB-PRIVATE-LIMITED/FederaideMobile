@@ -40,6 +40,11 @@ export function bridgeError(code) {
       return uiText('mobile_lite_engine_in_use');
     case 'unknown_agent':
       return uiText('mobile_lite_unknown_agent');
+    case 'ide_git_missing': return uiText('mobile_git_missing');
+    case 'ide_git_failed': return uiText('mobile_git_failed');
+    case 'ide_git_remote_failed': return uiText('mobile_git_remote_failed');
+    case 'ide_git_credential_alert': return uiText('mobile_git_credential_alert');
+    case 'subagent_context_invalid': return uiText('mobile_subagent_context_invalid');
     case 'agent_in_use': return uiText('mobile_agent_in_use');
     case 'engine_busy':
       return uiText('mobile_lite_engine_in_use');
@@ -158,8 +163,12 @@ export function webEvents(message) {
   if (message.type === 'response') {
     const { action, ok } = message;
     const error = ok ? '' : bridgeError(message.code);
-    if (action === 'appearance_download_font' && message.pending) return [];
+    if (['appearance_download_font', 'ide_git'].includes(action) && message.pending) return [];
     if (action?.startsWith('appearance_')) return [{ ...message, type: 'appearance_reply', error }];
+    if (action === 'ide_git') {
+      const { detail, ...safe } = message;
+      return [{ ...safe, type: 'ide_response', error }];
+    }
     if (action?.startsWith('ide_')) return [{ ...message, type: 'ide_response', error }];
     if (action === 'chat_media') return [{
       type: 'chat_media_data', value: message.value, ok, data: message.data,

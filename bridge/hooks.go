@@ -39,6 +39,26 @@ func (h *bridgeHooks) OnTurnStart(agent string) {
 	h.emit(event{"type": "turn_start", "at": time.Now().UnixMilli(), "agent": agent})
 }
 
+func (h *bridgeHooks) OnSubagentProgress(progress react.SubagentProgress) {
+	var phase string
+	switch progress.Phase {
+	case react.SubagentQueued:
+		phase = "queued"
+	case react.SubagentThinking:
+		phase = "thinking"
+	case react.SubagentTool:
+		phase = "tool"
+	case react.SubagentReporting:
+		phase = "reporting"
+	case react.SubagentDone:
+		phase = "done"
+	default:
+		return
+	}
+	h.emit(event{"type": "subagent_progress", "worker": progress.WorkerID, "worker_progress_id": strconv.FormatUint(progress.ID, 10),
+		"agent": progress.Agent, "phase": phase, "tool_name": progress.Tool, "remaining": progress.RemainingPct})
+}
+
 func (h *bridgeHooks) OnTurnEnd(agent string) {
 	h.finishTerminalWatch(agent, "run_terminal_command")
 	h.finishTerminalWatch(agent, "resume_terminal_command")

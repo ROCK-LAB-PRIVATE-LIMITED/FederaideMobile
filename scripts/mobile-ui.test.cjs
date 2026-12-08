@@ -279,7 +279,7 @@ test('the masthead only shows the active agent mood while idle', () => {
 
 
 test('expanded IDE folders connect nested icons and keep marks beside file actions', () => {
-    const evaluate = surface('ideCsv', 'ideView');
+    const evaluate = surface('ideCsv', 'ideGitView', 'ideView');
     evaluate(evaluate('ideView()'));
     evaluate(`
         ideWorkspace = '/workspace';
@@ -309,6 +309,31 @@ test('expanded IDE folders connect nested icons and keep marks beside file actio
         folder.children[0].onclick();
         assert.equal(state.expanded.has('fonts'), false);
         assert.equal(list.children[1].children.length, 2);
+    `);
+});
+
+test('IDE Git keeps its own panel and hands remote credentials to native UI', () => {
+    const evaluate = surface('ideCsv', 'ideGitView', 'ideView', 'liteBridge');
+    evaluate(evaluate('ideView()'));
+    evaluate(`
+        ideWorkspace = '/work';
+        ideDirectory.set('/work', { path: 'project' });
+        openIDEGit();
+        assert.equal(requests.at(-1).action, 'ide_git');
+        assert.equal(requests.at(-1).path, 'project');
+        receiveIDE({ ok: true, value: requests.at(-1).value, repository: true, root: '.',
+            snapshot: { Branch: 'main', Remote: 'https://example.invalid/repo', Files: [] } });
+        assert.equal(gitTabs.children.length, 4);
+        gitTabs.children[3].onclick();
+        gitBody.children.find(node => node.textContent === 'Configure origin').onclick();
+        receiveIDE({ ok: true, value: requests.at(-1).value,
+            remote: { url: 'https://example.invalid/repo', has_pat: true } });
+        assert.equal(notifications.at(-1).type, '_ide_git_remote_form');
+        assert.equal(notifications.at(-1).remote.has_pat, true);
+        assert.equal(notifications.at(-1).remote.pat, undefined);
+        assert.deepEqual(webEvents({ type: 'response', action: 'ide_git', ok: true, pending: true }), []);
+        document.getElementById('ide-git-back').onclick();
+        assert.equal(gitPanel.hidden, true);
     `);
 });
 
@@ -420,6 +445,15 @@ test('response summaries attach to the finishing agent and worker activity stays
         assert.equal(entry.row.children[0].children.length, 2);
         workerToolProgress({agent, tool_name:'read'});
         assert.equal(entry.workerProgress.children[0].textContent, 'Subagent tool: read');
+        const toolDisplayName = name => name;
+        updateSubagentProgress({ agent, worker: 'worker-1', worker_progress_id: '1', phase: 'queued', remaining: 82 });
+        updateSubagentProgress({ agent, worker: 'worker-2', worker_progress_id: '2', phase: 'queued', remaining: 75 });
+        updateSubagentProgress({ agent, worker: 'worker-2', worker_progress_id: '2', phase: 'reporting', remaining: 10 });
+        assert.equal(entry.workerProgressRows.get('1').row.textContent, 'worker-1 · Queued · 82% context left');
+        assert.equal(entry.workerProgressRows.get('2').row.textContent, 'worker-2 · Reporting · 10% context left');
+        updateSubagentProgress({ agent, worker: 'worker-2', worker_progress_id: '2', phase: 'done', remaining: 0 });
+        assert.equal(entry.workers[1].indicator.textContent, '✓');
+
     `);
 });
 

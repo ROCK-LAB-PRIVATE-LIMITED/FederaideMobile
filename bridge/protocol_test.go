@@ -77,6 +77,19 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 	if status["active_agent"] != "Other" || status["default_agent"] != "Preferred" {
 		t.Fatalf("setting the default should not switch the current agent: %v", status)
 	}
+
+	if result := send(request{Action: "get_agent", Name: "Preferred"}); result["agent"].(config.AgentConfig).SubagentMaxTokens != config.DefaultSubagentMaxTokens {
+		t.Fatalf("default worker context limit was not reported: %v", result)
+	}
+	send(request{Action: "patch_agent_settings", Agent: json.RawMessage(`{"name":"Preferred","subagent_max_tokens":16000}`)})
+	if result := send(request{Action: "get_agent", Name: "Preferred"}); result["agent"].(config.AgentConfig).SubagentMaxTokens != 16000 {
+		t.Fatalf("worker context limit was not saved: %v", result)
+	}
+	bad := b.handle(request{Action: "patch_agent_settings", Password: "test-password",
+		Agent: json.RawMessage(`{"name":"Preferred","subagent_max_tokens":999}`)})
+	if bad["code"] != "subagent_context_invalid" {
+		t.Fatalf("invalid worker context limit accepted: %v", bad)
+	}
 	for _, tc := range tests {
 		send(request{Action: "select_agent", Name: "Other"})
 		send(request{Action: "set_mode", Mode: react.ModeFullAuto})

@@ -54,15 +54,20 @@ run the UI tests and check the affected surface in all three languages.
 - No-memory chats must retain their own session identity. Verify normal and
   no-memory chat changes with running, aborted, paused, and multi-agent turns
   when taking an upstream isolation fix. Keep any late events from repainting
-  a different transcript. See the upstream issue file for the current race.
+  a different transcript. See the upstream issue file for the history of this race.
 - Keep credentials out of WebView payloads, notifications, shell arguments,
   logs, and environment variables. Native React sends the keystore password
   over the private bridge pipe. Show credential presence through masked
   placeholders. Team settings can hold credential-free HTTPS URLs. Usernames,
-  tokens, and coordination secrets belong in the keystore.
+  tokens, and coordination secrets belong in the keystore. Use Fedlite's
+  URL-scoped token storage for team repositories and relay repositories. An
+  origin change with a blank PAT invalidates the previous PAT before saving
+  the URL, including legacy credentials that have never been used.
 - Keep the inline and expanded terminal tied to one Termux shell. IDE
   execution tabs have independent PTYs. Preserve scroll, input, and lifecycle
-  behavior when changing either surface. Verify nested file selection, parent
+  behavior when changing either surface. IDE Git uses `bridge/ide_git.go`
+  and the upstream `gitrepo` and `gitauth` packages. Keep the Git PAT form
+  native and send its values directly to the private bridge. Verify nested file selection, parent
   navigation, and open/share/delete paths separately from the text and CSV
   editors. Use the same PDF rendering and sharing paths where possible.
 - Tool rows have three levels of detail. Keep live terminal output, timers,

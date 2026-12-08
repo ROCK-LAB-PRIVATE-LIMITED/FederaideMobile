@@ -13,6 +13,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mcp"
+	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 )
 
@@ -38,13 +39,17 @@ func (b *bridge) saveAgent(req request) event {
 		return failure("agent_rename_unsupported", nil)
 	}
 	var form struct {
-		APIKey          string            `json:"api_key"`
-		BackupAPIKey    string            `json:"backup_api_key"`
-		ToolPermissions map[string]string `json:"tool_permissions"`
+		SubagentMaxTokens *int              `json:"subagent_max_tokens"`
+		APIKey            string            `json:"api_key"`
+		BackupAPIKey      string            `json:"backup_api_key"`
+		ToolPermissions   map[string]string `json:"tool_permissions"`
 	}
 	if json.Unmarshal(req.Agent, &agent) != nil || json.Unmarshal(req.Agent, &form) != nil ||
 		strings.TrimSpace(agent.Model) == "" || strings.TrimSpace(agent.BaseURL) == "" {
 		return failure("invalid_agent", nil)
+	}
+	if form.SubagentMaxTokens != nil && *form.SubagentMaxTokens < config.MinSubagentMaxTokens {
+		return failure("subagent_context_invalid", nil)
 	}
 	if req.OldName != "" && req.OldName != name.Name && !req.IsNew {
 		return failure("agent_rename_unsupported", nil)
@@ -311,29 +316,31 @@ func (b *bridge) manageTeam(req request) event {
 			if req.Path == "" || index >= 0 {
 				return failure("team_restore_failed", nil)
 			}
-			if err := cloneTeam(dir, req.TeamForm); err != nil {
+			if err := cloneTeam(dir, req.TeamForm, func() {
+				b.hooks.emit(event{"type": "error", "code": "ide_git_credential_alert"})
+			}); err != nil {
 				return failure("team_restore_failed", nil)
 			}
 		}
 		teamSettings := paths.LoadTeamSettingsAt(dir)
-		if req.TeamForm.Remote != "" {
-			teamSettings.RemoteURL = req.TeamForm.Remote
-		}
-		if req.TeamForm.Relay != "" {
-			teamSettings.MeshRelayURL = req.TeamForm.Relay
-		}
 		teamSettings.TeamName = name
 		if err := paths.SaveTeamSettingsAt(dir, teamSettings); err != nil {
 			return failure("save_team_failed", nil)
 		}
-		// Update origin through Fedlite without retrieving or replacing any keyring values.
+		if err := b.saveTeamDetails(dir, req.TeamForm); err != nil {
+			return failure("save_team_failed", nil)
+		}
+		// The credentials have already been scoped. A settings-only update
+		// through the upstream helpers leaves those keyring entries intact.
 		if req.TeamForm.Remote != "" {
-			if err := teamgit.SaveTeamGitCredentials(paths, nil, req.TeamForm.Remote, "", "", dir); err != nil {
+			if err := teamgit.SaveTeamGitRemote(paths, nil, req.TeamForm.Remote, "", nil, dir); err != nil {
 				return failure("save_team_failed", nil)
 			}
 		}
-		if err := b.saveTeamDetails(dir, req.TeamForm); err != nil {
-			return failure("save_team_failed", nil)
+		if req.TeamForm.Relay != "" {
+			if err := mesh.SaveRelayRemote(paths, nil, req.TeamForm.Relay, "", nil, dir); err != nil {
+				return failure("save_team_failed", nil)
+			}
 		}
 	} else {
 		if dir == "" || req.Purge {

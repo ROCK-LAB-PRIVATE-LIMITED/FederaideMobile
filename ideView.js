@@ -1,5 +1,6 @@
 import { htmlText, scriptTextMap } from './uiText';
 import { ideCSVCode } from './ideCsv';
+import { ideGitMarkup, ideGitStyles, ideGitView } from './ideGitView';
 
 export const ideMarkup = () => `
 <section id="mobile-ide" hidden aria-label="${htmlText('mobile_ide_title')}">
@@ -49,6 +50,7 @@ export const ideMarkup = () => `
         </div>
     </form>
     <div id="ide-runs" class="ide-panel" hidden></div>
+    ${ideGitMarkup()}
     <div id="ide-actions" hidden>
         <div role="dialog" aria-modal="true" aria-labelledby="ide-actions-title">
             <h2 id="ide-actions-title"></h2>
@@ -65,6 +67,7 @@ export const ideMarkup = () => `
 </section>`;
 
 export const ideStyles = `
+    ${ideGitStyles}
     #mobile-ide {
         position: fixed; inset: 0; z-index: 600; background: var(--bg-base); color: var(--text-main);
         display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
@@ -290,6 +293,7 @@ export const ideView = () => String.raw`
         let ideRequestSequence = 0;
         let ideConfirm = null;
         let ideRunners = null;
+        ${ideGitView()}
 
         function ideNotice(text = '', error = false) {
             const box = document.getElementById('ide-message');
@@ -365,6 +369,7 @@ export const ideView = () => String.raw`
         function handleIDEBack() {
             if (ideConfirm) dismissIDEConfirm();
             else if (!ideActions.hidden) dismissIDEActions();
+            else if (!gitPanel.hidden) document.getElementById('ide-git-back').onclick();
             else if (ideBrowser.hidden) showIDEFolder();
             else if (!document.getElementById('ide-new-form').hidden) {
                 document.getElementById('ide-new-form').hidden = true;
@@ -379,6 +384,7 @@ export const ideView = () => String.raw`
 
         function updateIDEWorkspace(workspace) {
             if (!workspace || workspace === ideWorkspace) return;
+            closeIDEGit();
             const previous = ideWorkspace;
             ideWorkspace = workspace;
             if (previous && !ideRoot.hidden) openMobileIDE('');
@@ -840,6 +846,7 @@ export const ideView = () => String.raw`
         document.getElementById('ide-workspace-actions').onclick = () => {
             showIDEActions(ideLabels.workspace_actions, [
                 [ideLabels.refresh, refreshIDEFolder],
+                [gitLabel('title'), openIDEGit],
                 [ideLabels.clear_exports, () => ideRequest('ide_clear_exports', { workspace: ideWorkspace }, msg => {
                     ideNotice(msg.ok ? formatMobileText(ideLabels.exports_cleared, { count: msg.count }) : msg.error, !msg.ok);
                 })],

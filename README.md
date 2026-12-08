@@ -87,6 +87,11 @@ Use `/runsettings` or `/runsettings language` to configure the executable and
 arguments. Runners use interpreters and compilers installed in Termux. The editor
 bundles Highlight.js grammars and supports UTF-8 text files up to 1 MiB.
 
+Open **Workspace actions → Git** in the folder browser to review changes and
+diffs, stage files, manage commits and branches, or configure an HTTPS origin
+and fetch, pull, or push. Fedlite handles Git operations and stores the remote
+credentials in its keystore. The PAT is entered in a native Android form.
+
 ## Bridge authentication
 
 The bridge exchanges newline-delimited JSON over private stdin and stdout

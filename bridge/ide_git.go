@@ -1,0 +1,251 @@
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/rock-lab/fedlite/internal/gitrepo"
+)
+
+type ideGitInput struct {
+	Page       int      `json:"page"`
+	Index      bool     `json:"index"`
+	Commit     string   `json:"commit"`
+	Remote     string   `json:"remote"`
+	BaseRemote string   `json:"base_remote"`
+	Branch     string   `json:"branch"`
+	Paths      []string `json:"paths"`
+	Username   string   `json:"username"`
+	PAT        string   `json:"pat"`
+	ClearPAT   bool     `json:"clear_pat"`
+}
+
+func (b *bridge) ideGit(req request) event {
+	input := req.Git
+	if req.Workspace == "" || req.Workspace != b.engine.Paths.WorkspaceDir() {
+		return failure("ide_workspace_changed", nil)
+	}
+	if input.Page < 0 || input.Page > 100000 || len(input.Paths) > 5000 {
+		return failure("ide_git_failed", nil)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		return failure("ide_git_missing", nil)
+	}
+	if b.gitPending.Load() {
+		return failure("engine_busy", nil)
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 45*time.Second)
+	defer cancel()
+	workspace, err := filepath.EvalSymlinks(req.Workspace)
+	if err != nil {
+		return failure("invalid_workspace", nil)
+	}
+	folder, err := ideWorkspacePath(req.Workspace, req.Path)
+	if err != nil {
+		return failure("invalid_workspace", nil)
+	}
+	folder, err = filepath.EvalSymlinks(filepath.Join(workspace, folder))
+	if err != nil {
+		return failure("invalid_workspace", nil)
+	}
+	if _, err = ideWorkspacePath(workspace, folder); err != nil {
+		return failure("invalid_workspace", nil)
+	}
+	repo, err := gitrepo.Open(ctx, folder, true)
+	if err != nil {
+		return failure("ide_git_failed", nil)
+	}
+	if repo.Root == "" && req.Operation == "init" && req.Approved {
+		if err := gitrepo.Init(ctx, folder); err != nil {
+			return failure("ide_git_failed", nil)
+		}
+		repo, err = gitrepo.Open(ctx, folder, true)
+	}
+	if err != nil || repo.Root == "" {
+		if req.Operation == "snapshot" && err == nil {
+			return event{"ok": true, "repository": false}
+		}
+		return failure("ide_git_failed", nil)
+	}
+	root, err := ideWorkspacePath(workspace, repo.Root)
+	if err != nil {
+		return failure("invalid_workspace", nil)
+	}
+	keys := b.engine.Keystore
+	result := event{"ok": true, "repository": true, "root": root}
+	if req.Operation == "remote_settings" || req.Operation == "remote_save" {
+		settings, err := repo.RemoteSettings(ctx, keys)
+		if err != nil {
+			return failure("ide_git_remote_failed", nil)
+		}
+		if req.Operation == "remote_settings" {
+			result["remote"] = event{"url": settings.URL, "has_username": settings.Username != "", "has_pat": settings.HasPAT}
+			return result
+		}
+		if input.BaseRemote != settings.URL {
+			return failure("ide_git_remote_failed", nil)
+		}
+		username := input.Username
+		if username == "" && input.Remote == settings.URL {
+			username = settings.Username
+		}
+		if err := repo.SaveRemote(ctx, keys, input.Remote, username, []byte(input.PAT), input.ClearPAT); err != nil {
+			return failure("ide_git_remote_failed", nil)
+		}
+	}
+	if slices.Contains([]string{"fetch", "pull", "push"}, req.Operation) {
+		if req.Operation == "push" && !req.Approved {
+			return failure("ide_git_failed", nil)
+		}
+		b.gitPending.Store(true)
+		go func() {
+			syncCtx, stop := context.WithTimeout(b.ctx, 135*time.Second)
+			defer stop()
+			compromised := false
+			err := repo.Sync(syncCtx, keys, req.Operation, input.Remote, input.Branch, func() { compromised = true })
+			reply := event{"type": "response", "action": "ide_git", "value": req.Value, "ok": err == nil}
+			if err != nil {
+				reply["code"] = "ide_git_remote_failed"
+			}
+			if compromised {
+				b.hooks.emit(event{"type": "error", "code": "ide_git_credential_alert"})
+			}
+			b.gitPending.Store(false)
+			b.hooks.emit(reply)
+		}()
+		return event{"ok": true, "pending": true}
+	}
+	snapshot, err := repo.Snapshot(ctx, input.Page)
+	if err != nil {
+		return failure("ide_git_failed", nil)
+	}
+	result["snapshot"] = snapshot
+	if slices.Contains([]string{"snapshot", "init", "remote_save"}, req.Operation) {
+		return result
+	}
+
+	files := make([]gitrepo.File, 0, len(input.Paths))
+	if len(input.Paths) != 0 {
+		selected := make(map[string]bool, len(input.Paths))
+		for _, path := range input.Paths {
+			selected[path] = true
+		}
+		for _, file := range snapshot.Files {
+			if selected[file.Path] && (file.Staged == input.Index || file.Status == 'U') {
+				files = append(files, file)
+			}
+		}
+	}
+	text := strings.TrimSpace(req.Text)
+	switch req.Operation {
+	case "diff", "commit_diff":
+		var file *gitrepo.File
+		if req.Operation == "commit_diff" {
+			commitFiles, truncated, err := repo.CommitFiles(ctx, input.Commit)
+			if err != nil {
+				return failure("ide_git_failed", nil)
+			}
+			result["files"], result["truncated"] = commitFiles, truncated
+			files = commitFiles
+		}
+		if req.Operation == "diff" {
+			files = append(files, snapshot.CleanFiles...)
+		}
+		if len(input.Paths) != 0 {
+			i := slices.IndexFunc(files, func(file gitrepo.File) bool { return file.Path == input.Paths[0] })
+			if i == -1 {
+				return failure("ide_git_failed", nil)
+			}
+			file = &files[i]
+		}
+		var diff gitrepo.Diff
+		if req.Operation == "diff" && file == nil && !input.Index {
+			diff, err = repo.WorktreeDiff(ctx, snapshot.Files)
+		} else {
+			diff, err = repo.Diff(ctx, input.Commit, input.Index, file)
+		}
+		if err == nil {
+			result["diff"] = diff
+			return result
+		}
+	case "stage", "unstage", "discard":
+		files = slices.DeleteFunc(files, func(f gitrepo.File) bool { return f.Status == 'U' })
+		if len(files) == 0 {
+			return failure("ide_git_failed", nil)
+		}
+		switch {
+		case req.Operation == "stage" && !input.Index:
+			err = repo.Stage(ctx, files)
+		case req.Operation == "unstage" && input.Index:
+			err = repo.Unstage(ctx, snapshot.Head, files)
+		case req.Operation == "discard" && !input.Index && req.Approved:
+			err = repo.Discard(ctx, files)
+		default:
+			return failure("ide_git_failed", nil)
+		}
+	case "stage_all", "unstage_all":
+		err = repo.SetAllStaged(ctx, req.Operation == "stage_all", snapshot.Head)
+	case "resolve":
+		if len(files) != 1 || files[0].Status != 'U' {
+			return failure("ide_git_failed", nil)
+		}
+		err = repo.StageResolution(ctx, files[0].Path)
+	case "commit":
+		if text == "" {
+			return failure("ide_git_failed", nil)
+		}
+		err = repo.Do(ctx, "commit", "-m", text)
+	case "amend":
+		if !req.Approved || text == "" || snapshot.Head == "" {
+			return failure("ide_git_failed", nil)
+		}
+		err = repo.Do(ctx, "commit", "--amend", "-m", text)
+	case "branch", "tag":
+		if text == "" || strings.HasPrefix(text, "-") {
+			return failure("ide_git_failed", nil)
+		}
+		if req.Operation == "branch" {
+			err = repo.Do(ctx, "branch", "--", text)
+		} else {
+			if _, err := hex.DecodeString(input.Commit); err != nil || (len(input.Commit) != 40 && len(input.Commit) != 64) {
+				return failure("ide_git_failed", nil)
+			}
+			err = repo.Do(ctx, "tag", "--", text, input.Commit)
+		}
+	case "checkout", "merge", "delete_branch":
+		if !slices.ContainsFunc(snapshot.Branches, func(branch gitrepo.Branch) bool {
+			return !branch.Current && branch.Name == input.Branch
+		}) || !req.Approved {
+			return failure("ide_git_failed", nil)
+		}
+		switch req.Operation {
+		case "checkout":
+			err = repo.Do(ctx, "checkout", input.Branch, "--")
+		case "merge":
+			err = repo.Do(ctx, "merge", "--no-edit", "--", input.Branch)
+		case "delete_branch":
+			err = repo.Do(ctx, "branch", "-d", "--", input.Branch)
+		}
+	case "abort_merge":
+		if !req.Approved || !snapshot.MergeInProgress {
+			return failure("ide_git_failed", nil)
+		}
+		err = repo.Do(ctx, "merge", "--abort")
+	default:
+		return failure("ide_git_failed", nil)
+	}
+	if err != nil {
+		return failure("ide_git_failed", nil)
+	}
+	snapshot, err = repo.Snapshot(ctx, input.Page)
+	if err != nil {
+		return failure("ide_git_failed", nil)
+	}
+	result["snapshot"] = snapshot
+	return result
+}

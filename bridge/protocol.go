@@ -23,9 +23,13 @@ import (
 
 const protocolVersion = 1
 
+// Android release builds set this from the tag that was archived.
+var mobileFedliteRelease string
+
 type event map[string]any
 
 type request struct {
+	Git        ideGitInput         `json:"git"`
 	TeamForm   teamForm            `json:"team_form"`
 	ID         string              `json:"id"`
 	Action     string              `json:"action"`
@@ -94,7 +98,11 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 		}
 	}()
 	_, keyringErr := os.Lstat(filepath.Join(config.HomeDir(), ".fedlite", "keystore.enc.json"))
-	emit(event{"type": "ready", "needs_password_setup": os.IsNotExist(keyringErr), "protocol": protocolVersion, "version": fedlite.Version()})
+	version := mobileFedliteRelease
+	if version == "" {
+		version = fedlite.Version()
+	}
+	emit(event{"type": "ready", "needs_password_setup": os.IsNotExist(keyringErr), "protocol": protocolVersion, "version": version})
 
 	lines := make(chan []byte)
 	scanErr := make(chan error, 1)
@@ -148,6 +156,7 @@ type bridge struct {
 	lock             *os.File
 	passwordHash     [sha256.Size]byte
 	oauthPending     atomic.Bool
+	gitPending       atomic.Bool
 	terminal         *mobileTerminal
 	terminalSequence uint64
 	ideRuns          map[string]*mobileTerminal
@@ -209,6 +218,10 @@ func (b *bridge) handle(req request) event {
 		return b.chatMedia(req)
 	case "terminal_open", "terminal_write", "terminal_resize", "terminal_close":
 		return b.handleTerminal(req)
+	case "ide_git":
+		result := b.ideGit(req)
+		result["value"] = req.Value
+		return result
 	case "ide_open", "ide_save", "ide_copy", "ide_share", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
 		result := b.ide(req)
 		result["value"] = req.Value
@@ -279,6 +292,7 @@ func (b *bridge) handle(req request) event {
 				permissions[name] = "default"
 			}
 		}
+		agent.SubagentMaxTokens = agent.SubagentContextLimit()
 		return event{"ok": true, "agent": agent, "tools": names, "tool_permissions": permissions}
 	case "save_agent_data", "patch_agent_settings":
 		return b.saveAgent(req)

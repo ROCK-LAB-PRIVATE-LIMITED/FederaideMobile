@@ -361,6 +361,7 @@ export const liteCommands = () => `
             mood_resilience: 'cfg-agent-resilience',
             temperature: 'cfg-agent-temp',
             max_tokens: 'cfg-agent-context',
+            subagent_max_tokens: 'cfg-agent-subagent-context',
             model: 'cfg-agent-model',
             base_url: 'cfg-agent-base-url',
             enable_streaming: 'cfg-agent-streaming',
@@ -385,7 +386,8 @@ export const liteCommands = () => `
                 return;
             }
             const [rawKey, raw] = splitArgument(setting) || [];
-            const key = rawKey?.toLowerCase();
+            const normalizedKey = rawKey?.toLowerCase();
+            const key = normalizedKey === 'subagent_context' ? 'subagent_max_tokens' : normalizedKey;
             if (!Object.hasOwn(agentSettingFields, key)) return false;
             const result = key === 'enable_streaming' && raw === 'default' ?
                 '' : parseSettingValue(agentSettingFields[key], raw);

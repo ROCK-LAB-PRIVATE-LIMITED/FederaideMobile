@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 )
 
@@ -48,9 +49,24 @@ func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
 			if !edit["configured"].(map[string]bool)[prefix] {
 				t.Fatal("missing presence flag")
 			}
-			actual, err := keys.Get(prefix + config.TeamTagForDir(dir))
-			if err != nil || actual != expected {
-				t.Fatal("credential lost")
+			key := prefix + config.TeamTagForDir(dir)
+			origin := map[string]string{"git_pat_": form.Remote, "mesh_relay_pat_": form.Relay}[prefix]
+			if origin == "" {
+				actual, err := keys.Get(key)
+				if err != nil || actual != expected {
+					t.Fatal("credential lost")
+				}
+				continue
+			}
+			// Check the mismatched URL first. A legacy, unscoped
+			// token would get bound to it on first use.
+			if wrong, err := gitauth.GetToken(keys, key, "https://other.invalid/repo"); err != nil || len(wrong) != 0 {
+				t.Fatal("token was available to a different destination")
+			}
+			actual, err := gitauth.GetToken(keys, key, origin)
+			defer clear(actual)
+			if err != nil || string(actual) != expected {
+				t.Fatal("token lost")
 			}
 		}
 	}
@@ -58,6 +74,30 @@ func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
 	req.TeamForm = teamForm{}
 	req.Name = "Updated team"
 	check(b.manageTeam(req))
+	// Both pre-upgrade credentials are still unscoped until first use.
+	tag := config.TeamTagForDir(dir)
+	for _, prefix := range []string{"git_pat_", "mesh_relay_pat_"} {
+		if err := keys.Set(prefix+tag, "unused-legacy-token"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req.TeamForm = teamForm{Remote: "https://new.invalid/team.git", Relay: "https://new.invalid/relay.git"}
+	result := b.manageTeam(req)
+	if result["ok"] != true {
+		t.Fatalf("URL-only edit failed: %v", result)
+	}
+	configured := result["editing_team"].(event)["configured"].(map[string]bool)
+	if configured["git_user_"] || configured["mesh_relay_user_"] || !configured["mesh_seed_"] {
+		t.Fatal("URL edit should clear prior Git usernames and preserve the coordination secret")
+	}
+	for prefix, destination := range map[string]string{"git_pat_": req.TeamForm.Remote, "mesh_relay_pat_": req.TeamForm.Relay} {
+		token, err := gitauth.GetToken(keys, prefix+tag, destination)
+		defer clear(token)
+		if err != nil || len(token) != 0 || configured[prefix] {
+			t.Fatalf("%s reused a token after the remote changed", prefix)
+		}
+	}
+
 	req.TeamForm.Remote = "https://user:token@example.invalid/team.git"
 	if result := b.manageTeam(req); result["code"] != "team_invalid_url" {
 		t.Fatal("accepted embedded credentials")
@@ -74,19 +114,33 @@ func TestTeamRestoreUsesCredentialFreeOriginAndPreservesExistingFiles(t *testing
 		t.Fatalf("git init: %s", out)
 	}
 	remote := "https://example.invalid/restore.git"
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+repo+".insteadOf")
-	t.Setenv("GIT_CONFIG_VALUE_0", remote)
+	// Feed the fixture through Git itself. Fedlite deliberately strips
+	// inherited GIT_CONFIG_* values from the credential-bearing command.
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(`#!/bin/sh
+unset GIT_ALLOW_PROTOCOL
+exec "$TEST_GIT" -c "url.file://$TEST_REPO.insteadOf=$TEST_REMOTE" "$@"
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_GIT", git)
+	t.Setenv("TEST_REPO", repo)
+	t.Setenv("TEST_REMOTE", remote)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	dir := filepath.Join(t.TempDir(), "restore")
 	form := teamForm{Remote: remote, GitUser: "private-username"}
-	if err := cloneTeam(dir, form); err != nil {
+	if err := cloneTeam(dir, form, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, ".git", "config"))
 	if err != nil || !strings.Contains(string(data), remote) || strings.Contains(string(data), form.GitUser) {
 		t.Fatal("incorrect clone origin")
 	}
-	if err := cloneTeam(dir, form); err == nil {
+	if err := cloneTeam(dir, form, nil); err == nil {
 		t.Fatal("restored over an occupied directory")
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 )
@@ -33,8 +33,8 @@ func publicGitURL(value string) bool {
 	if value == "" {
 		return true
 	}
-	u, err := url.Parse(value)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(value, "?#\\\r\n\t ")
+	_, err := gitauth.ValidateRemoteURL(value)
+	return err == nil
 }
 
 func (f teamForm) secrets() map[string]string {
@@ -42,14 +42,57 @@ func (f teamForm) secrets() map[string]string {
 }
 
 func (b *bridge) saveTeamDetails(dir string, f teamForm) error {
-	ks := b.engine.Keystore
+	paths, ks := b.engine.Paths, b.engine.Keystore
 	tag := config.TeamTagForDir(dir)
-	for prefix, input := range f.secrets() {
+	previousRemote, _ := teamgit.TeamGitRemote(paths, nil, dir)
+	previousRelay, _ := mesh.RelayRemote(paths, nil, dir)
+	for _, remote := range []struct {
+		prefix, usernamePrefix, username, suppliedURL, previousURL, token string
+	}{
+		{"git_pat_", "git_user_", f.GitUser, f.Remote, previousRemote, f.GitPAT},
+		{"mesh_relay_pat_", "mesh_relay_user_", f.RelayUser, f.Relay, previousRelay, f.RelayPAT},
+	} {
+		target := remote.previousURL
+		if remote.suppliedURL != "" {
+			var err error
+			target, err = gitauth.ValidateRemoteURL(remote.suppliedURL)
+			if err != nil {
+				return err
+			}
+		}
+		pat := strings.TrimSpace(remote.token)
+		if pat == "" && target == remote.previousURL {
+			continue
+		}
+		if target == "" {
+			return errors.New("remote required for Git token")
+		}
+		// Replace or invalidate the credential before publishing the new URL.
+		// An old, unscoped PAT must never be claimed by a changed destination.
+		if err := gitauth.SaveToken(ks, remote.prefix+tag, target, []byte(pat)); err != nil {
+			return err
+		}
+		marker := "0"
+		if pat != "" {
+			marker = "1"
+		}
+		if err := ks.Set("mobile_present_"+remote.prefix+tag, marker); err != nil {
+			return err
+		}
+		if target != remote.previousURL && strings.TrimSpace(remote.username) == "" {
+			if err := ks.Delete(remote.usernamePrefix + tag); err != nil {
+				return err
+			}
+			if err := ks.Set("mobile_present_"+remote.usernamePrefix+tag, "0"); err != nil {
+				return err
+			}
+		}
+	}
+	for prefix, input := range map[string]string{"git_user_": f.GitUser, "mesh_relay_user_": f.RelayUser, "mesh_seed_": f.Seed} {
 		if value := strings.TrimSpace(input); value != "" {
 			if err := ks.Set(prefix+tag, value); err != nil {
 				return err
 			}
-			// A separate presence marker avoids reading credentials when opening Teams.
 			if err := ks.Set("mobile_present_"+prefix+tag, "1"); err != nil {
 				return err
 			}
@@ -122,7 +165,7 @@ func uniqueTeamTag(teams []config.TeamEntry, dir string) bool {
 }
 
 // Clone with a credential-free origin. Git gets the PAT only through Fedlite's broker.
-func cloneTeam(dir string, f teamForm) error {
+func cloneTeam(dir string, f teamForm, onCompromised func()) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -138,15 +181,15 @@ func cloneTeam(dir string, f teamForm) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	user := strings.TrimSpace(f.GitUser)
-	if user == "" {
-		user = "git"
+	_, err = gitauth.RunRemote(ctx, filepath.Dir(dir), f.Remote, f.GitUser, []byte(f.GitPAT), onCompromised, []string{"clone"}, dir)
+	if err != nil {
+		return err
 	}
-	return gitauth.WithAskpassContext(ctx, f.GitPAT, nil, func(env []string) error {
-		cmd := exec.CommandContext(ctx, "git", "-c", "credential.helper=", "-c", "credential.username="+user, "clone", "--", f.Remote, dir)
-		cmd.Env = env
-		return cmd.Run()
-	})
+	repo, err := gitrepo.Open(ctx, dir, false)
+	if err != nil {
+		return err
+	}
+	return repo.Do(ctx, "remote", "set-url", "origin", f.Remote)
 }
 
 func (b *bridge) teamOperation(req request) event {
@@ -165,10 +208,13 @@ func (b *bridge) teamOperation(req request) event {
 			return failure("team_git_missing", nil)
 		}
 		e := b.engine
+		onAlert := func(string) {
+			b.hooks.emit(event{"type": "error", "code": "ide_git_credential_alert"})
+		}
 		var ok bool
 		switch req.Operation {
 		case "peers":
-			ok = mesh.SyncRelayRepo(e.Paths, e.Keystore, req.Path, nil)
+			ok = mesh.SyncRelayRepo(e.Paths, e.Keystore, req.Path, onAlert)
 		case "publish":
 			name := team["name"].(string)
 			if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
@@ -178,13 +224,13 @@ func (b *bridge) teamOperation(req request) event {
 			if err != nil {
 				return failure("team_operation_failed", nil)
 			}
-			ok = mesh.PublishTeamManifest(e.Paths, e.Keystore, name, identity, req.Path, "", nil)
+			ok = mesh.PublishTeamManifest(e.Paths, e.Keystore, name, identity, req.Path, "", onAlert)
 		case "pull", "push", "sync":
 			if _, err := os.Stat(filepath.Join(req.Path, ".git")); err != nil {
 				return failure("team_repo_missing", nil)
 			}
 			var msg string
-			ok, msg = teamgit.SyncTeamRemote(e.Paths, e.Keystore, e.DB, req.Operation, req.Path, nil)
+			ok, msg = teamgit.SyncTeamRemote(e.Paths, e.Keystore, e.DB, req.Operation, req.Path, onAlert)
 			if !ok && msg == "CONFLICT" {
 				return failure("team_conflict", nil)
 			}

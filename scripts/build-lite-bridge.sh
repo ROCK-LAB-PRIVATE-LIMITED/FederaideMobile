@@ -58,7 +58,7 @@ cp "$app_root"/bridge/*.go "$app_root/bridge/theme-palettes.json" "$source/cmd/m
     fi
     GOOS=android GOARCH="$go_arch" CGO_ENABLED=1 CC="$compiler" GOWORK=off \
         CGO_LDFLAGS="${CGO_LDFLAGS:-} -Wl,-z,max-page-size=16384" \
-        go build -buildvcs=false -mod=mod -tags=netcgo -trimpath -ldflags='-s -w' \
+        go build -buildvcs=false -mod=mod -tags=netcgo -trimpath -ldflags="-s -w -X main.mobileFedliteRelease=$version" \
         -o "$temporary/fedlite-mobile" ./cmd/mobile
 )
 install -m 0755 "$temporary/fedlite-mobile" "$output"

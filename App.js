@@ -1576,6 +1576,10 @@ const createClientHTML = () => `
                     <div id="onboard-chatgpt-status" style="font-size: 0.75rem; margin-top: 3px; font-weight: 600; text-align: center; min-height: 14px;"></div>
                 </div>
 
+                <div class="form-group">
+                    <label for="onboard-subagent-context">${htmlText('mobile_subagent_context')}</label>
+                    <input type="number" min="1000" id="onboard-subagent-context" class="form-control" value="32000" required>
+                </div>
                 <div id="onboard-status-msg" style="font-size: 0.78rem; text-align: center; margin-top: 4px; min-height: 18px; font-weight: 600;"></div>
             </div>
 
@@ -1685,6 +1689,10 @@ const createClientHTML = () => `
                 <div class="form-group">
                     <label for="cfg-agent-context">${htmlText('mobile_lite_context_limit')}</label>
                     <input type="number" min="1" id="cfg-agent-context" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label for="cfg-agent-subagent-context">${htmlText('mobile_subagent_context')}</label>
+                    <input type="number" min="1000" id="cfg-agent-subagent-context" class="form-control" required>
                 </div>
                 <div class="form-group">
                     <label for="cfg-agent-streaming">${htmlText('mobile_lite_streaming')}</label>
@@ -2035,6 +2043,7 @@ const createClientHTML = () => `
                     <label class="form-group">${htmlText("mobile_pat_short")}<input class="form-control" type="password" id="team-RelayPAT" autocomplete="off" autocapitalize="none" spellcheck="false">
                     </label>
                 </div>
+                <small>${htmlText('mobile_team_token_scope')}</small>
                 <label class="form-group">${htmlText("mobile_team_psk")}<input class="form-control" type="password" id="team-Seed" autocomplete="off" autocapitalize="none" spellcheck="false">
                 </label>
                 <div class="form-row">
@@ -2821,6 +2830,7 @@ const createClientHTML = () => `
                         return;
                     }
 
+                    if (!document.getElementById('onboard-subagent-context').reportValidity()) return;
                     btnSubmit.disabled = true;
                     btnSubmit.innerText = ${scriptText("saving_agent")};
                     if (statusMsg) statusMsg.innerHTML = '<span style="color: var(--brand-yellow);">${htmlText("mobile_saving_agent_settings")}</span>';
@@ -2835,6 +2845,7 @@ const createClientHTML = () => `
                         base_url: baseUrl,
                         api_key: apiKey,
                         pronouns: document.getElementById('onboard-pronouns').value,
+                        subagent_max_tokens: document.getElementById('onboard-subagent-context').valueAsNumber,
                         enable_emotions: document.getElementById('onboard-emotions').checked,
                         is_capable_vision: true,
                         disable_all_tools: false,
@@ -3719,6 +3730,10 @@ const createClientHTML = () => `
                         finishToolRow(msg);
                         break;
 
+                    case "subagent_progress":
+                        updateSubagentProgress(msg);
+                        break;
+
                     case "worker_tool":
                         workerToolProgress(msg);
                         break;
@@ -4536,6 +4551,7 @@ const createClientHTML = () => `
             document.getElementById('cfg-agent-reasoning').value = agent.reasoning_effort || "none";
             document.getElementById('cfg-agent-temp').value = agent.temperature ?? 1;
             document.getElementById('cfg-agent-context').value = agent.max_tokens ?? 256000;
+            document.getElementById('cfg-agent-subagent-context').value = agent.subagent_max_tokens || 32000;
             document.getElementById('cfg-agent-streaming').value = agent.enable_streaming == null ? '' : String(agent.enable_streaming);
             document.getElementById('cfg-agent-emotions').checked = agent.enable_emotions ?? true;
             document.getElementById('cfg-agent-sensitivity').value = agent.emotional_sensitivity || 1;
@@ -4653,6 +4669,7 @@ const createClientHTML = () => `
                 reasoning_effort: document.getElementById('cfg-agent-reasoning').value,
                 temperature: document.getElementById('cfg-agent-temp').valueAsNumber,
                 max_tokens: document.getElementById('cfg-agent-context').valueAsNumber,
+                subagent_max_tokens: document.getElementById('cfg-agent-subagent-context').valueAsNumber,
                 enable_emotions: document.getElementById('cfg-agent-emotions').checked,
                 emotional_sensitivity: document.getElementById('cfg-agent-sensitivity').valueAsNumber,
                 mood_resilience: document.getElementById('cfg-agent-resilience').valueAsNumber,
@@ -4974,6 +4991,8 @@ export default function App() {
 
   const [isInitializing, setIsInitializing] = useState(true);
   const [initError, setInitError] = useState('');
+  const [gitRemoteForm, setGitRemoteForm] = useState(null);
+  const [gitPAT, setGitPAT] = useState('');
   const googleFontsRequest = useRef(null);
   const tapHaptic = useCallback(() => TermuxNative?.uiHaptic?.(false)?.catch(() => {}), []);
   const [termuxLogs, setTermuxLogs] = useState([]);
@@ -5114,6 +5133,10 @@ export default function App() {
     const messageSub = termuxEmitter?.addListener('onLiteMessage', ({ raw }) => {
       try {
         const message = JSON.parse(raw);
+        if (message.type === 'error' && message.code === 'ide_git_credential_alert') {
+          Alert.alert(uiText('mobile_git_title'), bridgeError(message.code));
+          return;
+        }
         if (message.type === 'ai_delta') {
           responsePreviews.set(message.agent, (message.content || '').slice(0, 1024));
           drafts.set(message.agent, message);
@@ -5236,6 +5259,8 @@ export default function App() {
             appearanceVisible.current = false;
             terminalVisible.current = false;
             setIsLocked(true);
+            setGitRemoteForm(null);
+            setGitPAT('');
             setAuthError(bridgeError(message.code));
             return;
           }
@@ -5296,6 +5321,8 @@ export default function App() {
       setIsLocked(true);
       setIsInitializing(true);
       setInitError(uiText('mobile_lite_exited_code', { code }));
+      setGitRemoteForm(null);
+      setGitPAT('');
     });
 
     async function start() {
@@ -5323,8 +5350,35 @@ export default function App() {
     };
   }, [addTermuxLog, relayMedia, relayToWeb, sendRequest]);
 
+  function dismissGitRemote() {
+    if (!gitRemoteForm) return;
+    relayToWeb({ type: 'ide_response', value: gitRemoteForm.value, ok: true, cancelled: true });
+    setGitPAT('');
+    setGitRemoteForm(null);
+  }
+
+  async function saveGitRemote() {
+    const form = gitRemoteForm;
+    if (!form || !passwordRef.current) return;
+    setGitPAT('');
+    setGitRemoteForm(null);
+    try {
+      await sendRequest({ action: 'ide_git', operation: 'remote_save', value: form.value,
+        workspace: form.workspace, path: form.path,
+        git: { page: form.page, remote: form.url, base_remote: form.originalURL, username: form.username,
+          pat: gitPAT, clear_pat: form.clearPAT },
+      });
+    } catch {
+      relayToWeb({ type: 'ide_response', value: form.value, ok: false, error: uiText('mobile_git_remote_failed') });
+    }
+  }
+
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (gitRemoteForm) {
+        dismissGitRemote();
+        return true;
+      }
       if (appearanceVisible.current) {
         webViewRef.current?.injectJavaScript('closeAppearance(); true;');
         return true;
@@ -5345,7 +5399,7 @@ export default function App() {
       return false;
     });
     return () => backHandler.remove();
-  }, []);
+  }, [gitRemoteForm, relayToWeb]);
 
   useEffect(() => {
     if (!hasShareIntent || isInitializing || isLocked || !shareIntent) return;
@@ -5400,13 +5454,25 @@ export default function App() {
       }
       if (!passwordRef.current) return;
 
-      if (parsed.type === '_team_install_git') {
+      if (parsed.type === '_ide_git_remote_form') {
+        const { value, workspace, path, page, remote } = parsed;
+        if (typeof value === 'string' && typeof workspace === 'string' && typeof path === 'string' &&
+            typeof remote?.url === 'string' && Number.isSafeInteger(page)) {
+          setGitPAT('');
+          setGitRemoteForm({ value, workspace, path, page, originalURL: remote.url, url: remote.url, username: '',
+            hasUsername: remote.has_username === true, hasPAT: remote.has_pat === true, clearPAT: false });
+        }
+        return;
+      }
+      if (parsed.action === 'ide_git' && parsed.operation === 'remote_save') return;
+      if (parsed.type === '_team_install_git' || parsed.type === '_ide_git_install') {
         let ok = false;
         try {
           const result = await TermuxNative.executeCommand('command -v git >/dev/null || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git)', [], null);
           ok = result.exitCode === 0;
         } finally {
-          relayToWeb({ type: 'team_git_install_result', ok });
+          if (parsed.type === '_team_install_git') relayToWeb({ type: 'team_git_install_result', ok });
+          else relayToWeb({ type: 'ide_response', value: parsed.value, ok, error: ok ? '' : uiText('mobile_git_missing') });
         }
         return;
       }
@@ -5582,6 +5648,33 @@ export default function App() {
           showsHorizontalScrollIndicator={false}
         />
       </View>
+
+      <NativeModalMotion visible={!!gitRemoteForm && !isLocked}>
+        {gitRemoteForm && <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius, { backgroundColor: authColors.surface, borderColor: authColors.border }]}>
+          <Text accessibilityRole="header" style={[styles.debugModalTitle, { color: authColors.fg }]}>{uiText('mobile_git_configure')}</Text>
+          <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]}
+            value={gitRemoteForm.url} onChangeText={url => setGitRemoteForm(form => ({ ...form, url }))} autoCapitalize="none" autoCorrect={false}
+            accessibilityLabel={uiText('mobile_git_url')} placeholder={uiText('mobile_git_url')} placeholderTextColor={authColors.muted} keyboardType="url" />
+          <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]}
+            value={gitRemoteForm.username} onChangeText={username => setGitRemoteForm(form => ({ ...form, username }))} autoCapitalize="none" autoCorrect={false}
+            accessibilityLabel={uiText('mobile_git_username')} placeholder={uiText(gitRemoteForm.hasUsername && gitRemoteForm.url === gitRemoteForm.originalURL ? 'mobile_git_username_saved' : 'mobile_git_username')} placeholderTextColor={authColors.muted} />
+          <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]}
+            value={gitPAT} onChangeText={setGitPAT} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off"
+            accessibilityLabel={uiText('mobile_git_pat')} placeholder={uiText(gitRemoteForm.hasPAT && gitRemoteForm.url === gitRemoteForm.originalURL ? 'mobile_git_pat_saved' : 'mobile_git_pat')} placeholderTextColor={authColors.muted} />
+          {gitRemoteForm.hasPAT && !gitPAT && gitRemoteForm.url === gitRemoteForm.originalURL &&
+            <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: gitRemoteForm.clearPAT }}
+              onPressIn={tapHaptic} onPress={() => setGitRemoteForm(form => ({ ...form, clearPAT: !form.clearPAT }))}>
+              <Text style={[styles.authLink, { color: authColors.primary }]}>{gitRemoteForm.clearPAT ? '☑ ' : '☐ '}{uiText('mobile_git_clear_pat')}</Text>
+            </TouchableOpacity>}
+          <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]}
+            disabled={!gitRemoteForm.url.trim()} onPressIn={tapHaptic} onPress={saveGitRemote}>
+            <Text style={[styles.btnTextBlack, { color: authColors.onPrimary }]}>{uiText('mobile_ide_save')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPressIn={tapHaptic} onPress={dismissGitRemote}>
+            <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_cancel')}</Text>
+          </TouchableOpacity>
+        </KeyboardAvoidingView>}
+      </NativeModalMotion>
 
       <NativeModalMotion visible={!isInitializing && isLocked}>
           <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius, { backgroundColor: authColors.surface, borderColor: authColors.border }]}>
