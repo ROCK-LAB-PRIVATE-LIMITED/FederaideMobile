@@ -303,8 +303,13 @@ class TermuxNativeModule : Module() {
                             val git = File(bin, "git")
                             val target = try { Os.readlink(git.absolutePath) } catch (_: ErrnoException) { null }
                             if (target != gitLauncher.absolutePath) {
-                                if (target != null) Os.unlink(git.absolutePath)
-                                Os.symlink(gitLauncher.absolutePath, git.absolutePath)
+                                val staged = File(bin, "git-" + UUID.randomUUID())
+                                try {
+                                    Os.symlink(gitLauncher.absolutePath, staged.absolutePath)
+                                    Os.rename(staged.absolutePath, git.absolutePath)
+                                } finally {
+                                    staged.delete()
+                                }
                             }
                             env["PATH"] = bin.absolutePath + ":" + env.getValue("PATH")
                         } catch (error: ErrnoException) {
