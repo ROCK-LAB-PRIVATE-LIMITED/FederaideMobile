@@ -63,7 +63,7 @@ else
     fi
 fi
 
-for library in libfedlite_mobile.so libtermux.so libtermux-exec.so; do
+for library in libfedlite_mobile.so libfedlite_git.so libtermux.so libtermux-exec.so; do
     elf="$temporary/$library"
     unzip -p "$apk" "lib/$abi/$library" > "$elf"
     signature=$(LC_ALL=C od -An -t u1 -N 6 "$elf" | awk '{$1=$1; print}')

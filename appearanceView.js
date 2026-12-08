@@ -311,8 +311,8 @@ export const appearanceView = () => String.raw`
             }
             const stops = [0, .05, .1, .18, .25, .375, .5, .625, .75, .875, 1];
             const alpha = stops.map(stop => Math.log1p((base - 1) * stop) / Math.log(base));
-            const top = stops.map((stop, i) => 'rgba(0,0,0,' + alpha[i].toFixed(4) + ') calc(var(--top-start) + var(--edge) * ' + stop + ')');
-            const bottom = stops.map((stop, i) => 'rgba(0,0,0,' + alpha[i].toFixed(4) + ') calc(100% - var(--bottom-start) - var(--edge) * ' + stop + ')').reverse();
+            const top = stops.map((stop, i) => 'rgba(0,0,0,' + alpha[i].toFixed(4) + ') calc(var(--edge) * ' + stop + ')');
+            const bottom = stops.map((stop, i) => 'rgba(0,0,0,' + alpha[i].toFixed(4) + ') calc(100% - var(--edge) * ' + stop + ')').reverse();
             chatContainer.style.setProperty('--chat-mask', 'linear-gradient(to bottom,' + [...top, ...bottom].join(',') + ')');
         }
 

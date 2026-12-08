@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -54,6 +55,22 @@ func ideGitFailure(fallback string, err error) event {
 	return failure(fallback, nil)
 }
 
+func termuxGitAvailable() bool {
+	path := "git"
+	if runtime.GOOS == "android" {
+		prefix := os.Getenv("TERMUX__PREFIX")
+		if prefix == "" {
+			prefix = os.Getenv("PREFIX")
+		}
+		if !filepath.IsAbs(prefix) {
+			return false
+		}
+		path = filepath.Join(prefix, "bin", "git")
+	}
+	_, err := exec.LookPath(path)
+	return err == nil
+}
+
 func (b *bridge) ideGit(req request) event {
 	input := req.Git
 	if req.Workspace == "" || req.Workspace != b.engine.Paths.WorkspaceDir() {
@@ -62,7 +79,7 @@ func (b *bridge) ideGit(req request) event {
 	if input.Page < 0 || input.Page > 100000 || len(input.Paths) > 5000 {
 		return failure("ide_git_failed", nil)
 	}
-	if _, err := exec.LookPath("git"); err != nil {
+	if !termuxGitAvailable() {
 		return failure("ide_git_missing", nil)
 	}
 	if b.gitPending.Load() {

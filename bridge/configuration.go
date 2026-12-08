@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -337,7 +336,7 @@ func (b *bridge) manageTeam(req request) event {
 			return failure("team_invalid_url", nil)
 		}
 		if req.Action == "restore_team" {
-			if _, err := exec.LookPath("git"); err != nil {
+			if !termuxGitAvailable() {
 				return failure("team_git_missing", nil)
 			}
 			if req.Path == "" {

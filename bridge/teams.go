@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -122,8 +121,7 @@ func (b *bridge) teamDetails(team event) event {
 		marker, _ := b.engine.Keystore.Get("mobile_present_" + prefix + tag)
 		set[prefix] = marker == "1"
 	}
-	_, gitErr := exec.LookPath("git")
-	team["git_missing"] = gitErr != nil
+	team["git_missing"] = !termuxGitAvailable()
 	team["configured"] = set
 	paths := config.NewPaths(b.engine.Paths.WorkspaceDir())
 	paths.SetTeamDir(dir)
@@ -204,7 +202,7 @@ func (b *bridge) teamOperation(req request) event {
 		if !uniqueTeamTag(config.LoadGlobalSettings().RegisteredTeams, req.Path) {
 			return failure("team_tag_collision", nil)
 		}
-		if _, err := exec.LookPath("git"); err != nil {
+		if !termuxGitAvailable() {
 			return failure("team_git_missing", nil)
 		}
 		e := b.engine

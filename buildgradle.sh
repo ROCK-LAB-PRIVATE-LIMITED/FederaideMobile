@@ -90,7 +90,8 @@ stamp=android/.federaide-prebuild
 if [[ "$incremental" == true && -f "$stamp" && "$(cat "$stamp")" == "$native_key" &&
       -x android/gradlew && -f rendererBundle.generated.js &&
       -f "android/app/src/main/assets/$bootstrap" &&
-      -f "android/app/src/main/jniLibs/$FEDERAIDE_ANDROID_ABI/libfedlite_mobile.so" ]]; then
+      -f "android/app/src/main/jniLibs/$FEDERAIDE_ANDROID_ABI/libfedlite_mobile.so" &&
+      -f "android/app/src/main/jniLibs/$FEDERAIDE_ANDROID_ABI/libfedlite_git.so" ]]; then
     echo "Reusing the Android project for $FEDERAIDE_ANDROID_ABI"
 else
     echo "Generating the Android project with Expo for $FEDERAIDE_ANDROID_ABI"

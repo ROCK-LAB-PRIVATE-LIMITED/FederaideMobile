@@ -229,14 +229,14 @@ test('appearance loads workspace and Google search results and saves a square ra
         base.value = '30.5';
         base.oninput();
         assert.notEqual(chatContainer.style['--chat-mask'], defaultMask);
+        const shiftedCurve = chatContainer.style['--chat-mask'];
         top.value = '-11';
         top.oninput();
         bottom.value = '4';
         bottom.oninput();
         assert.equal(document.documentElement.style['--panel-feather-top'], '-11px');
         assert.equal(document.documentElement.style['--panel-feather-bottom'], '4px');
-        assert.ok(chatContainer.style['--chat-mask'].includes('calc(var(--top-start) + '));
-        assert.ok(chatContainer.style['--chat-mask'].includes('calc(100% - var(--bottom-start) - '));
+        assert.equal(chatContainer.style['--chat-mask'], shiftedCurve);
         const feather = document.getElementById('appearance-feather');
         feather.value = '18';
         feather.oninput();
@@ -260,6 +260,7 @@ test('appearance loads workspace and Google search results and saves a square ra
     `);
     await tick();
     evaluate(`assert.equal(document.documentElement.dataset.nerdFont, 'true');`);
+    assert.match(read('App.js'), /margin-block: min\(var\(--top-offset\), 20%\) min\(var\(--bottom-offset\), 20%\)/);
     const markup = evaluate('appearanceMarkup()');
     assert.doesNotMatch(markup, /<datalist/);
     assert.match(markup, /id="appearance-feather_top" type="number" inputmode="text"\s+min="-96"/);

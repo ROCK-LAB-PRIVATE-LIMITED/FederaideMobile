@@ -544,14 +544,16 @@ const createClientHTML = () => `
             flex: 1 1 0%;
             height: 0;
             min-height: 0;
-            /* Keep resting messages inside the fully opaque part of the scrollport. */
+            /* Move the scrollport edge with the mask so a negative offset can
+               show scrolling content behind the header or composer. */
             --edge: min(var(--panel-feather, 28px), 25%);
-            --top-start: min(var(--panel-feather-top, 0px), 20%);
-            --bottom-start: min(var(--panel-feather-bottom, 0px), 20%);
+            --top-offset: var(--panel-feather-top, 0px);
+            --bottom-offset: var(--panel-feather-bottom, 0px);
+            margin-block: min(var(--top-offset), 20%) min(var(--bottom-offset), 20%);
             -webkit-mask-image: var(--chat-mask, none);
             mask-image: var(--chat-mask, none);
-            padding: calc(10px + max(0px, var(--panel-feather, 28px) + var(--panel-feather-top, 0px)))
-                1rem calc(12px + max(0px, var(--panel-feather, 28px) + var(--panel-feather-bottom, 0px)));
+            padding: calc(10px + max(var(--panel-feather, 28px), -1 * var(--top-offset)))
+                1rem calc(12px + max(var(--panel-feather, 28px), -1 * var(--bottom-offset)));
             overflow-y: auto;
             overflow-x: hidden;
             -webkit-overflow-scrolling: touch;

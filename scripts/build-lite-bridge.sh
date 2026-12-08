@@ -61,4 +61,7 @@ cp "$app_root"/bridge/*.go "$app_root/bridge/theme-palettes.json" "$source/cmd/m
         go build -buildvcs=false -mod=mod -tags=netcgo -trimpath -ldflags="-s -w -X main.mobileFedliteRelease=$version" \
         -o "$temporary/fedlite-mobile" ./cmd/mobile
 )
+"$compiler" -Wall -Wextra -Werror -fPIE -pie -Wl,-z,max-page-size=16384 \
+    "$app_root/bridge/termux_git_launcher.c" -o "$temporary/libfedlite_git.so"
 install -m 0755 "$temporary/fedlite-mobile" "$output"
+install -m 0755 "$temporary/libfedlite_git.so" "$(dirname "$output")/libfedlite_git.so"

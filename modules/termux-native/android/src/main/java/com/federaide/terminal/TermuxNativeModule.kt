@@ -292,10 +292,28 @@ class TermuxNativeModule : Module() {
                     registerAndroidFonts(homeDir)
                     val keystore = File(homeDir, ".fedlite/keystore.enc.json")
                     if (keystore.isFile) android.system.Os.chmod(keystore.absolutePath, 384) // 0600
-                    val binary = File(context.applicationInfo.nativeLibraryDir, "libfedlite_mobile.so")
+                    val nativeLibs = File(context.applicationInfo.nativeLibraryDir)
+                    val binary = File(nativeLibs, "libfedlite_mobile.so")
+                    val gitLauncher = File(nativeLibs, "libfedlite_git.so")
+                    val env = buildEnvironment(usrDir, homeDir).toMutableMap()
+                    if (gitLauncher.isFile) {
+                        try {
+                            val bin = File(context.filesDir, "fedlite-launchers")
+                            bin.mkdirs()
+                            val git = File(bin, "git")
+                            val target = try { Os.readlink(git.absolutePath) } catch (_: ErrnoException) { null }
+                            if (target != gitLauncher.absolutePath) {
+                                if (target != null) Os.unlink(git.absolutePath)
+                                Os.symlink(gitLauncher.absolutePath, git.absolutePath)
+                            }
+                            env["PATH"] = bin.absolutePath + ":" + env.getValue("PATH")
+                        } catch (error: ErrnoException) {
+                            Log.w("TermuxNative", "Could not prepare the Fedlite Git launcher", error)
+                        }
+                    }
                     val process = ProcessBuilder(binary.absolutePath)
                         .directory(homeDir)
-                        .apply { environment().putAll(buildEnvironment(usrDir, homeDir)) }
+                        .apply { environment().putAll(env) }
                         .start()
                     bridgeProcess = process
                     bridgeInput = process.outputStream.bufferedWriter(StandardCharsets.UTF_8)
