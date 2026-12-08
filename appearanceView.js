@@ -8,8 +8,8 @@ const appearanceNumbers = {
     radius: { label: 'mobile_appearance_radius', min: 0, max: 40, step: 1, default: 6, storage: 'federaide-corner-radius' },
     feather: { label: 'mobile_appearance_feather', min: 0, max: 64, step: 1, default: 28, storage: 'federaide-panel-feather' },
     feather_base: { label: 'mobile_appearance_feather_base', min: 1.1, max: 100, step: .1, default: 10 },
-    feather_top: { label: 'mobile_appearance_feather_top', min: 0, max: 96, step: 1, default: 0 },
-    feather_bottom: { label: 'mobile_appearance_feather_bottom', min: 0, max: 96, step: 1, default: 0 },
+    feather_top: { label: 'mobile_appearance_feather_top', min: -96, max: 96, step: 1, default: 0 },
+    feather_bottom: { label: 'mobile_appearance_feather_bottom', min: -96, max: 96, step: 1, default: 0 },
 };
 
 export const appearanceMarkup = () => `
@@ -37,7 +37,7 @@ export const appearanceMarkup = () => `
                     ${Object.entries(appearanceNumbers).map(([key, field]) => `
                         <label class="appearance-radius" for="appearance-${key}">
                             ${htmlText(field.label)}
-                            <input id="appearance-${key}" type="number" inputmode="${field.step < 1 ? 'decimal' : 'numeric'}"
+                            <input id="appearance-${key}" type="number" inputmode="${field.min < 0 ? 'text' : field.step < 1 ? 'decimal' : 'numeric'}"
                                 min="${field.min}" max="${field.max}" step="${field.step}" class="form-control">
                         </label>`).join('')}
                     <label for="appearance-online">${htmlText('mobile_appearance_find_font')}</label>

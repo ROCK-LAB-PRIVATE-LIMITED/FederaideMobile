@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,11 +94,61 @@ func TestIDEGitDelegatesRepositoryAndKeepsRemoteCredentialsPrivate(t *testing.T)
 		t.Fatal("PAT was not cleared")
 	}
 
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "sandbox-alias")
+	if err := os.Symlink(workspace, alias); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(`#!/bin/sh
+case "$*" in
+    *"rev-parse --show-toplevel") printf '%s\n' "$TEST_GIT_ALIAS"; exit 0 ;;
+esac
+exec "$TEST_REAL_GIT" "$@"
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_GIT_ALIAS", alias)
+	t.Setenv("TEST_REAL_GIT", git)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if msg := run(request{Operation: "snapshot"}); msg["root"] != "." {
+		t.Fatalf("Git's alias for the workspace was rejected: %v", msg)
+	}
+
 	other := t.TempDir()
 	if err := os.Symlink(other, filepath.Join(workspace, "escape")); err != nil {
 		t.Fatal(err)
 	}
 	if msg := b.ideGit(request{Operation: "init", Approved: true, Workspace: workspace, Path: "escape"}); msg["ok"] == true {
 		t.Fatal("Git accessed a folder outside the IDE workspace")
+	}
+}
+
+func TestIDEGitOpenReportsSafeDiagnostics(t *testing.T) {
+	workspace := t.TempDir()
+	bin := t.TempDir()
+	git := filepath.Join(bin, "git")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	b := bridge{ctx: t.Context(), engine: &orchestrator.Orchestrator{Paths: config.NewPaths(workspace)}}
+	req := request{Operation: "snapshot", Workspace: workspace}
+	for _, tc := range []struct{ script, code string }{
+		{"printf 'fatal: detected dubious ownership: private-url' >&2; exit 128", "ide_git_untrusted"},
+		{"printf 'CANNOT LINK EXECUTABLE: private-path' >&2; exit 1", "ide_git_unlaunchable"},
+		{"printf 'fatal: bad config line 1' >&2; exit 128", "ide_git_config"},
+		{"printf 'fatal: private-url' >&2; exit 128", "ide_git_open_failed"},
+	} {
+		if err := os.WriteFile(git, []byte("#!/bin/sh\n"+tc.script+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		result := b.ideGit(req)
+		if result["code"] != tc.code || result["detail"] != nil {
+			t.Fatalf("unexpected diagnostic: %v", result)
+		}
+	}
+	if msg := ideGitFailure("ide_git_status_failed", errors.Join(context.DeadlineExceeded)); msg["code"] != "ide_git_timeout" {
+		t.Fatalf("deadline should be reported as a timeout: %v", msg)
 	}
 }

@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/gitrepo"
@@ -23,6 +26,32 @@ type ideGitInput struct {
 	Username   string   `json:"username"`
 	PAT        string   `json:"pat"`
 	ClearPAT   bool     `json:"clear_pat"`
+}
+
+// Only allowlisted error codes leave the bridge. Git diagnostics can include
+// repository configuration, command output, or URLs containing credentials.
+func ideGitFailure(fallback string, err error) event {
+	if err == nil {
+		return failure(fallback, nil)
+	}
+	text := strings.ToLower(err.Error())
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return failure("ide_git_timeout", nil)
+	case strings.Contains(text, "dubious ownership"):
+		return failure("ide_git_untrusted", nil)
+	case errors.Is(err, syscall.ENOEXEC), strings.Contains(text, "cannot link executable"),
+		strings.Contains(text, "error while loading shared libraries"):
+		return failure("ide_git_unlaunchable", nil)
+	case errors.Is(err, os.ErrPermission), strings.Contains(text, "permission denied"),
+		strings.Contains(text, "read-only file system"):
+		return failure("ide_git_permission", nil)
+	case strings.Contains(text, "bad config line"), strings.Contains(text, "unable to read config file"):
+		return failure("ide_git_config", nil)
+	case strings.Contains(text, "must be run in a work tree"):
+		return failure("ide_git_worktree_required", nil)
+	}
+	return failure(fallback, nil)
 }
 
 func (b *bridge) ideGit(req request) event {
@@ -58,11 +87,11 @@ func (b *bridge) ideGit(req request) event {
 	}
 	repo, err := gitrepo.Open(ctx, folder, true)
 	if err != nil {
-		return failure("ide_git_failed", nil)
+		return ideGitFailure("ide_git_open_failed", err)
 	}
 	if repo.Root == "" && req.Operation == "init" && req.Approved {
 		if err := gitrepo.Init(ctx, folder); err != nil {
-			return failure("ide_git_failed", nil)
+			return ideGitFailure("ide_git_init_failed", err)
 		}
 		repo, err = gitrepo.Open(ctx, folder, true)
 	}
@@ -70,11 +99,17 @@ func (b *bridge) ideGit(req request) event {
 		if req.Operation == "snapshot" && err == nil {
 			return event{"ok": true, "repository": false}
 		}
-		return failure("ide_git_failed", nil)
+		return ideGitFailure("ide_git_open_failed", err)
 	}
-	root, err := ideWorkspacePath(workspace, repo.Root)
+	// Git may report an Android sandbox path through a different symlink
+	// alias than the workspace. Compare canonical directory paths.
+	repoRoot, err := filepath.EvalSymlinks(repo.Root)
 	if err != nil {
-		return failure("invalid_workspace", nil)
+		return ideGitFailure("ide_git_open_failed", err)
+	}
+	root, err := ideWorkspacePath(workspace, repoRoot)
+	if err != nil {
+		return failure("ide_git_outside_workspace", nil)
 	}
 	keys := b.engine.Keystore
 	result := event{"ok": true, "repository": true, "root": root}
@@ -122,7 +157,7 @@ func (b *bridge) ideGit(req request) event {
 	}
 	snapshot, err := repo.Snapshot(ctx, input.Page)
 	if err != nil {
-		return failure("ide_git_failed", nil)
+		return ideGitFailure("ide_git_status_failed", err)
 	}
 	result["snapshot"] = snapshot
 	if slices.Contains([]string{"snapshot", "init", "remote_save"}, req.Operation) {
@@ -148,7 +183,7 @@ func (b *bridge) ideGit(req request) event {
 		if req.Operation == "commit_diff" {
 			commitFiles, truncated, err := repo.CommitFiles(ctx, input.Commit)
 			if err != nil {
-				return failure("ide_git_failed", nil)
+				return ideGitFailure("ide_git_diff_failed", err)
 			}
 			result["files"], result["truncated"] = commitFiles, truncated
 			files = commitFiles
@@ -169,10 +204,11 @@ func (b *bridge) ideGit(req request) event {
 		} else {
 			diff, err = repo.Diff(ctx, input.Commit, input.Index, file)
 		}
-		if err == nil {
-			result["diff"] = diff
-			return result
+		if err != nil {
+			return ideGitFailure("ide_git_diff_failed", err)
 		}
+		result["diff"] = diff
+		return result
 	case "stage", "unstage", "discard":
 		files = slices.DeleteFunc(files, func(f gitrepo.File) bool { return f.Status == 'U' })
 		if len(files) == 0 {
@@ -240,11 +276,11 @@ func (b *bridge) ideGit(req request) event {
 		return failure("ide_git_failed", nil)
 	}
 	if err != nil {
-		return failure("ide_git_failed", nil)
+		return ideGitFailure("ide_git_failed", err)
 	}
 	snapshot, err = repo.Snapshot(ctx, input.Page)
 	if err != nil {
-		return failure("ide_git_failed", nil)
+		return ideGitFailure("ide_git_status_failed", err)
 	}
 	result["snapshot"] = snapshot
 	return result

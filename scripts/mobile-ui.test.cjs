@@ -229,11 +229,11 @@ test('appearance loads workspace and Google search results and saves a square ra
         base.value = '30.5';
         base.oninput();
         assert.notEqual(chatContainer.style['--chat-mask'], defaultMask);
-        top.value = '11';
+        top.value = '-11';
         top.oninput();
         bottom.value = '4';
         bottom.oninput();
-        assert.equal(document.documentElement.style['--panel-feather-top'], '11px');
+        assert.equal(document.documentElement.style['--panel-feather-top'], '-11px');
         assert.equal(document.documentElement.style['--panel-feather-bottom'], '4px');
         assert.ok(chatContainer.style['--chat-mask'].includes('calc(var(--top-start) + '));
         assert.ok(chatContainer.style['--chat-mask'].includes('calc(100% - var(--bottom-start) - '));
@@ -254,13 +254,15 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(save.settings.radius, 0);
         assert.equal(save.settings.feather, 0);
         assert.equal(save.settings.feather_base, 30.5);
-        assert.equal(save.settings.feather_top, 11);
+        assert.equal(save.settings.feather_top, -11);
         assert.equal(save.settings.feather_bottom, 4);
         assert.equal(save.settings.code, 'assets/NovaNerdFont.ttf');
     `);
     await tick();
     evaluate(`assert.equal(document.documentElement.dataset.nerdFont, 'true');`);
-    assert.doesNotMatch(evaluate('appearanceMarkup()'), /<datalist/);
+    const markup = evaluate('appearanceMarkup()');
+    assert.doesNotMatch(markup, /<datalist/);
+    assert.match(markup, /id="appearance-feather_top" type="number" inputmode="text"\s+min="-96"/);
     for (const locale of ['en', 'bn', 'hi']) {
         for (const key of ['mobile_appearance_feather', 'mobile_appearance_feather_base', 'mobile_appearance_feather_top', 'mobile_appearance_feather_bottom', 'mobile_appearance_radius', 'mobile_appearance_tone_hint', 'mobile_startup_loading']) {
             assert.ok(catalog[locale][key]);
@@ -352,6 +354,10 @@ test('IDE Git keeps its own panel and hands remote credentials to native UI', ()
         assert.equal(notifications.at(-1).remote.has_pat, true);
         assert.equal(notifications.at(-1).remote.pat, undefined);
         assert.deepEqual(webEvents({ type: 'response', action: 'ide_git', ok: true, pending: true }), []);
+        const failed = webEvents({ type: 'response', action: 'ide_git', ok: false,
+            code: 'ide_git_unlaunchable', detail: 'sensitive Git diagnostic' })[0];
+        assert.match(failed.error, /Android could not run it/);
+        assert.equal(failed.detail, undefined);
         document.getElementById('ide-git-back').onclick();
         assert.equal(gitPanel.hidden, true);
     `);

@@ -550,8 +550,8 @@ const createClientHTML = () => `
             --bottom-start: min(var(--panel-feather-bottom, 0px), 20%);
             -webkit-mask-image: var(--chat-mask, none);
             mask-image: var(--chat-mask, none);
-            padding: calc(10px + var(--panel-feather, 28px) + var(--panel-feather-top, 0px))
-                1rem calc(12px + var(--panel-feather, 28px) + var(--panel-feather-bottom, 0px));
+            padding: calc(10px + max(0px, var(--panel-feather, 28px) + var(--panel-feather-top, 0px)))
+                1rem calc(12px + max(0px, var(--panel-feather, 28px) + var(--panel-feather-bottom, 0px)));
             overflow-y: auto;
             overflow-x: hidden;
             -webkit-overflow-scrolling: touch;
@@ -2020,7 +2020,6 @@ const createClientHTML = () => `
                     <div class="form-group">
                         <label for="team-folder-input">${htmlText("mobile_folder_name_or_path")}</label>
                         <input type="text" id="team-folder-input" class="form-control" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="${htmlText("mobile_e_g_teamscraper")}">
-                        <small id="team-folder-hint" hidden>${htmlText("mobile_team_folder_repoint_hint")}</small>
                     </div>
                 </div>
 
@@ -3322,7 +3321,6 @@ const createClientHTML = () => `
             identity.value = edit.identity || '';
             identity.defaultValue = identity.value;
             identity.disabled = Boolean(edit.identity_unavailable);
-            document.getElementById('team-folder-hint').hidden = !edit.path;
             document.getElementById('team-existing-actions').hidden = !edit.path;
             document.getElementById('btn-team-restore').hidden = Boolean(edit.path);
             document.getElementById('team-peer-list').textContent = (edit.peers || []).join('\\n') || ${scriptText("no_peer_teams_detected_on_this_channel")};

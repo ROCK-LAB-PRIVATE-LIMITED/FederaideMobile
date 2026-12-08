@@ -132,7 +132,7 @@ func (fonts *appearanceFonts) normalize() bool {
 		valid = false
 	}
 	for _, offset := range []**int{&fonts.FeatherTop, &fonts.FeatherBottom} {
-		if *offset != nil && (**offset < 0 || **offset > 96) {
+		if *offset != nil && (**offset < -96 || **offset > 96) {
 			*offset = nil
 			valid = false
 		}

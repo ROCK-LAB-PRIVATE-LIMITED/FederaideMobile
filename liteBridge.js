@@ -43,6 +43,17 @@ export function bridgeError(code) {
     case 'unknown_agent':
       return uiText('mobile_lite_unknown_agent');
     case 'ide_git_missing': return uiText('mobile_git_missing');
+    case 'ide_git_open_failed': return uiText('mobile_git_open_failed');
+    case 'ide_git_init_failed': return uiText('mobile_git_init_failed');
+    case 'ide_git_status_failed': return uiText('mobile_git_status_failed');
+    case 'ide_git_diff_failed': return uiText('mobile_git_diff_failed');
+    case 'ide_git_outside_workspace': return uiText('mobile_git_outside_workspace');
+    case 'ide_git_untrusted': return uiText('mobile_git_untrusted');
+    case 'ide_git_unlaunchable': return uiText('mobile_git_unlaunchable');
+    case 'ide_git_permission': return uiText('mobile_git_permission');
+    case 'ide_git_config': return uiText('mobile_git_config');
+    case 'ide_git_worktree_required': return uiText('mobile_git_worktree_required');
+    case 'ide_git_timeout': return uiText('mobile_git_timeout');
     case 'ide_git_failed': return uiText('mobile_git_failed');
     case 'ide_git_remote_failed': return uiText('mobile_git_remote_failed');
     case 'ide_git_credential_alert': return uiText('mobile_git_credential_alert');
