@@ -1037,11 +1037,6 @@ const createClientHTML = () => `
             transition: all 0.2s ease;
         }
         .send-btn svg { width: 14px; height: 14px; fill: currentColor; }
-        .send-btn.btn-abort-mode, .send-btn.btn-interrupt-mode {
-            background: var(--brand-red, #da6057) !important;
-            color: var(--theme-on-primary);
-        }
-
         /* Suggestions Popup */
         #suggestions-popup {
             display: none;
@@ -2728,7 +2723,7 @@ const createClientHTML = () => `
             sendUIHaptic();
             if (control.closest('#mobile-ide') && !document.getElementById('ide-buffers').hidden) return;
             if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-            const abort = control.id === 'btn-header-abort' || control.classList.contains('btn-abort-mode');
+            const abort = control.id === 'btn-header-abort';
             const target = abort ? control.querySelector('svg') || control : control;
             const frames = abort ? [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }]
                 : [{ transform: 'translateX(0)' }, { transform: 'translateX(-2.5px)', offset: .25 },
@@ -3049,33 +3044,6 @@ const createClientHTML = () => `
 
 
 
-        function updateSendButtonState() {
-            const btn = document.getElementById('btn-send');
-            if (!btn) return;
-            const isWorking = workingAgentsMap.size > 0;
-            const hasText = (chatInput.value.trim().length > 0 || (pendingAttachments && pendingAttachments.length > 0));
-
-            btn.classList.remove('btn-abort-mode', 'btn-interrupt-mode');
-
-            if (isWorking && !hasText) {
-                btn.classList.add('btn-abort-mode');
-                btn.title = ${scriptText("mobile_abort_execution")};
-                btn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
-            } else if (isWorking && hasText) {
-                btn.classList.add('btn-interrupt-mode');
-                btn.title = ${scriptText("mobile_interrupt_override")};
-                btn.innerHTML = '<svg viewBox="0 0 100 100" style="width: 18px; height: 18px;">' +
-                    '<defs><path id="interrupt-arrow-seg" d="M 77.2 27.2 A 35.5 35.5 0 0 1 77.2 72.8 L 83.6 74.4 L 66.7 76.7 L 65.2 65.2 L 71.1 67.7 A 27.5 27.5 0 0 0 71.1 32.3 Z" fill="currentColor"/></defs>' +
-                    '<use href="#interrupt-arrow-seg"/>' +
-                    '<use href="#interrupt-arrow-seg" transform="rotate(120 50 50)"/>' +
-                    '<use href="#interrupt-arrow-seg" transform="rotate(240 50 50)"/>' +
-                '</svg>';
-            } else {
-                btn.title = ${scriptText("mobile_send")};
-                btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
-            }
-        }
-
         const triggerAbort = function() {
             sendToBridge({ action: "abort" });
             workingAgentsMap.clear();
@@ -3083,7 +3051,6 @@ const createClientHTML = () => `
             workingIndicator.dataset.active = "false";
             stopReactorAnimation();
             refreshHeaderMood();
-            updateSendButtonState();
             showNotice(${scriptText("mobile_lite_operation_aborted")}, false);
         };
 
@@ -4070,12 +4037,11 @@ const createClientHTML = () => `
             }
             const follow = user || isChatFollowing();
             const body = createChatBubble(role, stripRichTags(header), color);
-            renderBubbleContent(body, content, isMarkdown);
-            if (user) {
-                for (const path of chatAttachmentPaths(content)) {
-                    if (/\\.pdf$/i.test(path)) attachChatPDF(body, path);
-                    else appendChatImages(body, [path]);
-                }
+            const display = user ? extractChatAttachments(content) : { text: content, paths: [] };
+            renderBubbleContent(body, display.text, isMarkdown);
+            for (const path of display.paths) {
+                if (/\\.pdf$/i.test(path)) attachChatPDF(body, path);
+                else appendChatImages(body, [path], true);
             }
             if (!silent && !user) soundFX.agentChime();
             if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;

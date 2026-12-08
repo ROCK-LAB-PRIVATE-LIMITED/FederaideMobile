@@ -246,9 +246,6 @@ func (b *bridge) ideGit(req request) event {
 			result["files"], result["truncated"] = commitFiles, truncated
 			files = commitFiles
 		}
-		if req.Operation == "diff" {
-			files = append(files, snapshot.CleanFiles...)
-		}
 		if len(input.Paths) != 0 {
 			i := slices.IndexFunc(files, func(file gitrepo.File) bool { return file.Path == input.Paths[0] })
 			if i == -1 {

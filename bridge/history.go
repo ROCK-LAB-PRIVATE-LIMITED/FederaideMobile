@@ -130,23 +130,25 @@ func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 				calls[call.ID] = call.Args
 			}
 			for _, output := range message.ToolOutputs {
-				if session.PrivateInternalTools[output.Name] {
-					continue
-				}
-				safe := make(map[string]any)
-				args := calls[output.ToolCallID]
-				// Omit terminal replies and credentials from historical cards.
-				for _, key := range []string{"command", "session_id", "tasks", "task_description", "stop_criteria", "worker_id", "filepath", "path", "search", "replace", "content", "query", "url", "target_team", "skill_name", "section", "wait_only", "send_eof", "terminate", "ask_user"} {
-					if value, ok := args[key]; ok {
-						safe[key] = value
+				if !session.PrivateInternalTools[output.Name] {
+					safe := make(map[string]any)
+					args := calls[output.ToolCallID]
+					// Omit terminal replies and credentials from historical cards.
+					for _, key := range []string{"command", "session_id", "tasks", "task_description", "stop_criteria", "worker_id", "filepath", "path", "search", "replace", "content", "query", "url", "target_team", "skill_name", "section", "wait_only", "send_eof", "terminate", "ask_user"} {
+						if value, ok := args[key]; ok {
+							safe[key] = value
+						}
 					}
+					messages = append(messages, event{"type": "tool_call", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "arguments": safe})
+					content := output.Content
+					if content == "" {
+						content = output.CompressedContent
+					}
+					messages = append(messages, event{"type": "tool_result", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "summary": content})
 				}
-				messages = append(messages, event{"type": "tool_call", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "arguments": safe})
-				content := output.Content
-				if content == "" {
-					content = output.CompressedContent
+				for _, remark := range output.UserRemarks {
+					messages = append(messages, replayUserMessage(remark, settings))
 				}
-				messages = append(messages, event{"type": "tool_result", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "summary": content})
 			}
 			if content := affect.StripAffectTags(message.Content); strings.TrimSpace(content) != "" {
 				messages = append(messages, event{"role": "agent", "header": agent.Name, "content": content, "color": agent.Color})
@@ -187,7 +189,11 @@ func appendHumanReplay(messages *[]event, content string, settings config.Global
 		}
 		return
 	}
-	*messages = append(*messages, event{"role": "user", "header": settings.UserName, "content": content, "color": settings.UserColor})
+	*messages = append(*messages, replayUserMessage(content, settings))
+}
+
+func replayUserMessage(content string, settings config.GlobalSettings) event {
+	return event{"role": "user", "header": settings.UserName, "content": content, "color": settings.UserColor}
 }
 
 func (b *bridge) teams() []event {

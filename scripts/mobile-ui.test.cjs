@@ -116,6 +116,32 @@ test('the original header toggle preserves team accent and reveals brightness in
     assert.match(read('App.js'), /vt-circle-reveal 900ms cubic-bezier/);
 });
 
+test('image and PDF previews replace their references without hiding other files', async () => {
+    const evaluate = surface('chatMedia');
+    evaluate(evaluate('chatMediaView()'));
+    evaluate(String.raw`
+        const prompt = 'Please compare &front.png &plans/First\\ Page.PDF, then read &notes.txt.\n&front.png';
+        const display = extractChatAttachments(prompt);
+        assert.equal(display.text, 'Please compare, then read &notes.txt.\n');
+        assert.deepEqual([...display.paths], ['front.png', 'plans/First Page.PDF']);
+
+        const imagesOnly = extractChatAttachments('&front.png &back.webp');
+        assert.equal(imagesOnly.text, '');
+        assert.deepEqual([...imagesOnly.paths], ['front.png', 'back.webp']);
+        assert.equal(extractChatAttachments('Keep &notes.txt, &&check and A&B.').text, 'Keep &notes.txt, &&check and A&B.');
+        assert.equal(extractChatAttachments('&file:///photo.png').text, '&file:///photo.png');
+
+        const parent = new Element();
+        appendChatImages(parent, ['missing.png'], true);
+        const image = parent.children[0];
+        image.hasAttribute = name => image[name] !== undefined;
+        image.replaceWith = text => parent.replaceChildren(text);
+        receiveChatMedia({ value: requests.at(-1).value, ok: false });
+    `);
+    await tick();
+    evaluate("assert.deepEqual(parent.children, ['&missing.png']);");
+});
+
 test('an Android PDF renderer failure retries the same page through Fedlite', async () => {
     const evaluate = surface('chatMedia');
     evaluate(evaluate('chatMediaView()'));
@@ -360,7 +386,7 @@ test('IDE Git keeps its own panel and hands remote credentials to native UI', ()
                 { Path: 'edited.txt', Status: 77, Staged: false },
                 { Path: 'new.txt', Status: 63, Staged: false },
                 { Path: 'ready.txt', Status: 77, Staged: true },
-            ], CleanFiles: [{ Path: 'clean.txt', Status: 32 }] } });
+            ] } });
         const rows = () => gitBody.children.filter(node => node.className === 'ide-git-row')
             .map(node => node.children.find(child => child.title).title);
         const filter = key => gitBody.children.flatMap(node => node.children)
@@ -370,8 +396,11 @@ test('IDE Git keeps its own panel and hands remote credentials to native UI', ()
         const actions = gitActions.children.map(node => node.textContent);
         assert.deepEqual(actions.slice(actions.indexOf(gitLabel('commit')), actions.indexOf(gitLabel('commit')) + 3),
             ['commit', 'stage_all', 'unstage_all'].map(gitLabel));
-        filter('all_files').onclick();
-        assert.deepEqual(rows(), ['edited.txt', 'new.txt', 'ready.txt', 'clean.txt']);
+        assert.equal(filter('all_files'), undefined);
+        filter('staged').onclick();
+        assert.deepEqual(rows(), ['ready.txt']);
+        filter('unstaged').onclick();
+        assert.deepEqual(rows(), ['edited.txt', 'new.txt']);
         assert.equal(gitTabs.children.length, 4);
         gitTabs.children[3].onclick();
         gitBody.children.find(node => node.textContent === 'Configure origin').onclick();

@@ -136,6 +136,25 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		}
 	}
 
+	path := filepath.Join(b.engine.Paths.SessionsDir(), "sess_789_Other.json")
+	if err := os.WriteFile(path, []byte(`[{"role":"ai","content":"Finished","tool_outputs":[
+		{"name":"fetch_url","content":"Page content","user_remarks":["Check the figures","<AGENT_INTERCOM literal remark>"]},
+		{"name":"get_toolresult","content":"Private tool content","user_remarks":["Summarize instead"]}
+	]}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	messages := send(request{Action: "load_session", Path: path})["messages"].([]event)
+	if len(messages) != 6 || messages[0]["type"] != "tool_call" ||
+		messages[1]["type"] != "tool_result" || messages[1]["summary"] != "Page content" ||
+		messages[5]["role"] != "agent" || messages[5]["content"] != "Finished" {
+		t.Fatalf("saved remarks should appear between the tool result and reply: %v", messages)
+	}
+	for i, text := range []string{"Check the figures", "<AGENT_INTERCOM literal remark>", "Summarize instead"} {
+		if message := messages[i+2]; message["role"] != "user" || message["content"] != text {
+			t.Fatalf("remark %d did not replay as user text: %v", i, message)
+		}
+	}
+
 	// A stale preference must not prevent starting a new chat.
 	send(request{Action: "select_agent", Name: "Other"})
 	if err := b.engine.Agents.SetDefaultAgentName("Missing"); err != nil {

@@ -85,10 +85,14 @@ export const chatMediaView = () => String.raw`
         }
 
         function hydrateChatImage(image) {
-            loadChatImage(image.chatAssetPath).then(data => { if (data && image.isConnected) image.src = data; });
+            loadChatImage(image.chatAssetPath).then(data => {
+                if (!image.isConnected || image.hasAttribute('src')) return;
+                if (data) image.src = data;
+                else image.onerror?.();
+            });
         }
 
-        function appendChatImages(parent, sources) {
+        function appendChatImages(parent, sources, attachment = false) {
             const seen = new Set(Array.from(parent.querySelectorAll('img[data-chat-image]'), image => image.chatSource));
             for (const source of sources) {
                 if (!source || seen.has(source)) continue;
@@ -98,6 +102,7 @@ export const chatMediaView = () => String.raw`
                 image.loading = 'lazy';
                 image.dataset.chatImage = '';
                 image.chatSource = source;
+                if (attachment) image.onerror = () => image.replaceWith('&' + source);
                 parent.appendChild(image);
                 attachChatImage(image, source);
                 seen.add(source);
@@ -124,13 +129,22 @@ export const chatMediaView = () => String.raw`
             }
         }
 
-        function chatAttachmentPaths(text) {
-            const paths = [];
-            for (const match of text.matchAll(/(?:^|\s)&((?:\\ |\S)+)/g)) {
-                const path = match[1].replace(/\\ /g, ' ');
-                if (imagePath.test(path) || /\.pdf$/i.test(path)) paths.push(path);
-            }
-            return paths;
+        function extractChatAttachments(text) {
+            const paths = new Set();
+            const canPreview = path => {
+                if (/^https:\/\//i.test(path)) return imagePath.test(path);
+                return !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path) && (imagePath.test(path) || /\.pdf$/i.test(path));
+            };
+            const content = text.replace(/(^|\s)&((?:\\ |\S)+)/g, (reference, space, rawPath) => {
+                if (rawPath.startsWith('&')) return reference;
+                const path = rawPath.replace(/\\ /g, ' ');
+                const file = canPreview(path) ? path : path.replace(/[,.:;!?)\]}]+$/, '');
+                if (!canPreview(file)) return reference;
+
+                paths.add(file);
+                return (/[\r\n]/.test(space) ? space : '') + path.slice(file.length);
+            });
+            return { text: content.trim() ? content : '', paths };
         }
 
         function attachChatPDF(parent, path, expanded = false, workspace = chatWorkspace, operation = "pdf", share = false) {

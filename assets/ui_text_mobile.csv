@@ -1472,8 +1472,6 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_copy","Copy","কপি করুন","कॉपी करें"
 "mobile_waiting_for_browser_sign_in","⏳ Waiting for browser sign-in...","⏳ ব্রাউজারে সাইন ইনের অপেক্ষায়...","⏳ ब्राउज़र में साइन-इन का इंतज़ार..."
 "mobile_verifying_credentials_translating","⏳ Verifying Credentials & Translating...","⏳ পরিচয়পত্র যাচাই ও অনুবাদ চলছে...","⏳ क्रेडेंशियल की जाँच और अनुवाद जारी है..."
-"mobile_abort_execution","Abort Execution","কাজ বন্ধ করুন","कार्य निष्पादन रोकें"
-"mobile_interrupt_override","Interrupt & Override","থামিয়ে নিয়ন্ত্রণ নিন","रोकें और नियंत्रण लें"
 "mobile_send","Send","পাঠান","भेजें"
 "mobile_no_memory_session_active_click_to_toggle_normal","No-Memory Session Active (Click to toggle Normal)","স্মৃতিহীন সেশন সক্রিয় (স্বাভাবিক মোডে ফিরতে চাপুন)","स्मृति रहित सत्र सक्रिय है (सामान्य मोड में लौटने के लिए दबाएँ)"
 "mobile_empty_chat_click_to_toggle_no_memory_session","Empty Chat (Click to toggle No-Memory Session)","খালি চ্যাট (স্মৃতিহীন সেশন চালু করতে চাপুন)","खाली चैट (स्मृति रहित सत्र चालू करने के लिए दबाएँ)"
