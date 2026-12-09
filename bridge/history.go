@@ -24,6 +24,8 @@ func (b *bridge) memorySnapshot() event {
 	if engine.Sessions.IsNoMemory() {
 		return result
 	}
+	status := engine.Memory.DiagnosticStatus()
+	result["embedding"] = event{"provider": status.ResolvedProvider, "model": status.Model, "ready": status.Ready, "indexed": status.IndexedRows}
 
 	dir := filepath.Join(engine.Paths.AgentsDir(), "memory", config.SafeAgentName(name))
 	for key, filename := range map[string]string{"facts": "MEMORY.json", "preferences": "USER.json"} {

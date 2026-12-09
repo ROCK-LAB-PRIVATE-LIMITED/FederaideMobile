@@ -19,6 +19,23 @@ Chat with AI agents on Android, give them a workspace, and review their work fro
 - In **Inner Life**, inspect an agent’s mood, drives, and relationships when those features are enabled. Use **MCP Servers** to connect additional tools.
 - Hold a tool row to expand one level. Tap it to collapse one level. Consecutive finished calls to the same tool by the same agent show a count and any failures in compact view, including in saved chats.
 
+## Search past conversations
+
+Normal chats use the on-device MiniLM L6-v2 embedding model by default. Run
+`/download_embedding` to download and prepare it. The app shows progress above
+the composer. If an older install has embeddings turned off, run
+`/settings embedding_provider local` first.
+
+- Use `/settings embedding_model` to choose another model or enter its ID.
+  Online models also use `/settings embedding_provider`, optionally
+  `/settings embedding_base_url`, and `/settings embedding_api_key` to open the
+  keyring form. Online providers receive the text they embed.
+- Run `/reindex_memory` to index saved chats for the active team. Run it again
+  to resume, use `/reindex_memory fresh` to rebuild, or use
+  `/reindex_memory stop` to pause. Check the index with `/memory`.
+- Run `/compress` to shorten the active agent’s conversation context while
+  keeping the configured number of recent messages verbatim.
+
 ## Open files, run code, and use Git
 
 - Open **IDE** from the menu or type `/ide`. Use `/ide path` to open a file or folder directly. Tap a folder to expand it in place, or hold it to browse inside it.

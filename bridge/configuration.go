@@ -381,6 +381,7 @@ func (b *bridge) manageTeam(req request) event {
 		})
 	}
 	if switchActive {
+		b.stopReindex()
 		if err := b.engine.SwitchTeam(dir, ""); err != nil {
 			return failure("switch_team_failed", err)
 		}

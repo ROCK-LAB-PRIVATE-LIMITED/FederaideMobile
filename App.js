@@ -459,6 +459,8 @@ const createClientHTML = () => `
         :root[data-chat-top-overlap="true"] #app-main:not(.terminal-mode) > header button { pointer-events: auto; }
         .header-left { display: flex; align-items: center; gap: 8px; position: relative; }
         .header-center { position: absolute; inset-inline-start: 50%; transform: translateX(-50%); }
+        .memory-operation { padding: 3px 8px; font-size: .85em; overflow-wrap: anywhere; }
+        .memory-operation progress, .reindex-progress { display: block; width: 100%; height: 7px; accent-color: var(--brand-primary); }
         .composer-activity { position: relative; z-index: 1; display: flex; justify-content: center; }
         #header-mood {
             display: block; color: var(--text-main); background: transparent; border: 0; font: inherit;
@@ -1519,6 +1521,10 @@ const createClientHTML = () => `
         <!-- FLOATING INPUT DOCK -->
         <div id="input-dock">
             <div id="provider-timers" hidden></div>
+            <div id="embedding-progress" class="memory-operation" hidden>
+                <div role="status"></div><progress></progress>
+            </div>
+            <div id="compression-progress" class="memory-operation" role="status" hidden>${htmlText('mobile_compress_working')}<progress aria-label="${htmlText('mobile_compress_working')}"></progress></div>
             <div id="turn-queue" hidden>
                 <span id="turn-queue-label" aria-live="polite"></span>
                 <button id="turn-queue-resume" class="modal-btn btn-secondary" type="button" hidden>${htmlText('mobile_lite_resume_queue')}</button>
@@ -1966,6 +1972,26 @@ const createClientHTML = () => `
                     </select>
                 </div>
                 <div class="section-header">${htmlText("mobile_intercom_memory")}</div>
+                <div class="form-group">
+                    <label for="cfg-embedding-provider">${htmlText('embedding_provider_2')}</label>
+                    <select id="cfg-embedding-provider" class="form-control">
+                        <option value="local">${htmlText('mobile_embedding_local')}</option>
+                        <option value="auto">${htmlText('mobile_embedding_auto')}</option>
+                        <option value="disabled">${htmlText('mobile_embedding_disabled')}</option>
+                        <option value="gemini">Gemini</option>
+                        <option value="openai">${htmlText('mobile_embedding_openai')}</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="cfg-embedding-model">${htmlText('embedding_model')}</label>
+                    <input id="cfg-embedding-model" class="form-control" autocapitalize="none">
+                </div>
+                <div class="form-group">
+                    <label for="cfg-embedding-url">${htmlText('embedding_base_url_optional')}</label>
+                    <input id="cfg-embedding-url" type="url" class="form-control" autocapitalize="none">
+                </div>
+                <button class="modal-btn btn-secondary" type="button" onclick="openEmbeddingKey()">${htmlText('embedding_api_key_online_models')}</button>
+
                 <div class="form-row">
                     <div class="form-group">
                         <label>${htmlText("mobile_tool_visibility")}</label>
@@ -3801,6 +3827,15 @@ const createClientHTML = () => `
                         chatWorkspace = msg.workspace || '';
                         break;
 
+                    case "embedding_download":
+                    case "embedding_prepare":
+                        receiveEmbeddingProgress(msg);
+                        break;
+
+                    case "compression":
+                        document.getElementById('compression-progress').hidden = !msg.active;
+                        break;
+
                     case "tool_wait":
                         setToolCountdown(msg);
                         break;
@@ -4923,6 +4958,9 @@ const createClientHTML = () => `
             tool_display: 'cfg-tool-display',
             tool_result_visibility: 'cfg-tool-vis',
             keep_verbatim_count: 'cfg-keep-verbatim-count',
+            embedding_provider: 'cfg-embedding-provider',
+            embedding_model: 'cfg-embedding-model',
+            embedding_base_url: 'cfg-embedding-url',
         };
         const globalSave = document.getElementById('btn-save-global');
         let pendingToolDisplay = null;
@@ -5202,6 +5240,8 @@ export default function App() {
   const [isInitializing, setIsInitializing] = useState(true);
   const [initError, setInitError] = useState('');
   const [gitRemoteForm, setGitRemoteForm] = useState(null);
+  const [embeddingKeyForm, setEmbeddingKeyForm] = useState(null);
+  const [embeddingKey, setEmbeddingKey] = useState('');
   const [gitPAT, setGitPAT] = useState('');
   const googleFontsRequest = useRef(null);
   const tapHaptic = useCallback(() => TermuxNative?.uiHaptic?.(false)?.catch(() => {}), []);
@@ -5486,6 +5526,8 @@ export default function App() {
             appearanceVisible.current = false;
             terminalVisible.current = false;
             setIsLocked(true);
+            setEmbeddingKeyForm(null);
+            setEmbeddingKey('');
             setGitRemoteForm(null);
             setGitPAT('');
             setAuthError(bridgeError(message.code));
@@ -5501,6 +5543,15 @@ export default function App() {
             setClientHTML(createClientHTML());
             configureAgentNotifications().catch(() => {});
             showSessionBanner();
+          }
+          if (message.action === 'get_embedding_key_status') {
+            if (message.ok) {
+              setEmbeddingKey('');
+              setEmbeddingKeyForm({ hasKey: message.has_key === true });
+            } else {
+              relayToWeb({ type: 'notice', content: bridgeError(message.code) });
+            }
+            return;
           }
           if (message.action === 'ide_share' && message.ok) {
             const uri = 'file://' + message.path.split('/').map(encodeURIComponent).join('/');
@@ -5559,6 +5610,8 @@ export default function App() {
       setIsLocked(true);
       setIsInitializing(true);
       setInitError(uiText('mobile_lite_exited_code', { code }));
+      setEmbeddingKeyForm(null);
+      setEmbeddingKey('');
       setGitRemoteForm(null);
       setGitPAT('');
     });
@@ -5621,10 +5674,26 @@ export default function App() {
     }
   }
 
+  const dismissEmbeddingKey = () => {
+    setEmbeddingKeyForm(null);
+    setEmbeddingKey('');
+  };
+
+  const saveEmbeddingKey = (value) => {
+    dismissEmbeddingKey();
+    sendRequest({ action: 'save_embedding_key', text: value }).catch(() => {
+      relayToWeb({ type: 'notice', content: bridgeError('embedding_key_failed') });
+    });
+  };
+
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
       if (voice.form) {
         if (!voice.busy) voice.close();
+        return true;
+      }
+      if (embeddingKeyForm) {
+        dismissEmbeddingKey();
         return true;
       }
       if (gitRemoteForm) {
@@ -5651,7 +5720,7 @@ export default function App() {
       return false;
     });
     return () => backHandler.remove();
-  }, [gitRemoteForm, relayToWeb, voice.form, voice.busy, voice.close]);
+  }, [embeddingKeyForm, gitRemoteForm, relayToWeb, voice.form, voice.busy, voice.close]);
 
   useEffect(() => {
     if (!hasShareIntent || isInitializing || isLocked || !shareIntent) return;
@@ -5726,6 +5795,10 @@ export default function App() {
       if (typeof parsed.action === 'string' && parsed.action.startsWith('voice_')) return;
       if (parsed.action === 'abort') voiceReplies.current.clear();
 
+      if (parsed.type === '_embedding_key_form') {
+        await sendRequest({ action: 'get_embedding_key_status' });
+        return;
+      }
       if (parsed.type === '_ide_git_remote_form') {
         const { value, workspace, path, page, remote } = parsed;
         if (typeof value === 'string' && typeof workspace === 'string' && typeof path === 'string' &&
@@ -5924,6 +5997,25 @@ export default function App() {
 
       <NativeModalMotion visible={!!voice.form && !isLocked}>
         <VoicePanel voice={voice} colors={authColors} radius={nativeRadius} haptic={tapHaptic} />
+      </NativeModalMotion>
+
+      <NativeModalMotion visible={!!embeddingKeyForm && !isLocked}>
+        {embeddingKeyForm && <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius, { backgroundColor: authColors.surface, borderColor: authColors.border }]}>
+          <Text accessibilityRole="header" style={[styles.debugModalTitle, { color: authColors.fg }]}>{uiText('embedding_api_key_online_models')}</Text>
+          <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]}
+            value={embeddingKey} onChangeText={setEmbeddingKey} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" importantForAutofill="no"
+            accessibilityLabel={uiText('embedding_api_key_online_models')} placeholder={embeddingKeyForm.hasKey ? '••••••••' : undefined} placeholderTextColor={authColors.muted} />
+          <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]}
+            disabled={!embeddingKey.trim()} onPressIn={tapHaptic} onPress={() => saveEmbeddingKey(embeddingKey)}>
+            <Text style={[styles.btnTextBlack, { color: authColors.onPrimary }]}>{uiText('mobile_ide_save')}</Text>
+          </TouchableOpacity>
+          {embeddingKeyForm.hasKey && <TouchableOpacity onPressIn={tapHaptic} onPress={() => saveEmbeddingKey('')}>
+            <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_embedding_clear_key')}</Text>
+          </TouchableOpacity>}
+          <TouchableOpacity onPressIn={tapHaptic} onPress={dismissEmbeddingKey}>
+            <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_close')}</Text>
+          </TouchableOpacity>
+        </KeyboardAvoidingView>}
       </NativeModalMotion>
 
       <NativeModalMotion visible={!!gitRemoteForm && !isLocked}>

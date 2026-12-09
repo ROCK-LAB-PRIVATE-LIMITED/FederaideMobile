@@ -60,7 +60,14 @@ export const liteCommands = () => `
             [['/memory'], ${scriptText('mobile_lite_memory')}, () => sendToBridge({ action: 'get_memory' })],
             [['/skills'], ${scriptText('mobile_lite_skills')}, () => sendToBridge({ action: 'get_skills' })],
             [['/consolidate'], ${scriptText('mobile_lite_consolidate')}, () => sendToBridge({ action: 'consolidate' })],
-            [['/compress'], ${scriptText('mobile_lite_compress')}, () => sendToBridge({ action: 'compress' })],
+            [['/compress'], ${scriptText('mobile_lite_compress')}, arg => {
+                if (arg) return false;
+                sendToBridge({ action: 'compress' });
+            }],
+            [['/download_embedding'], ${scriptText('mobile_embedding_download_command')}, arg => {
+                if (arg && arg !== 'stop') return false;
+                sendToBridge({ action: 'download_embedding', operation: arg });
+            }],
             [['/reindex_memory'], ${scriptText('mobile_timer_reindex')}, arg => {
                 if (arg && arg !== 'fresh' && arg !== 'stop') return false;
                 sendToBridge({ action: 'reindex_memory', operation: arg });
@@ -240,13 +247,66 @@ export const liteCommands = () => `
                 .sort((a, b) => b.name.length - a.name.length)[0];
         }
 
+        const embeddingModels = [
+            'sentence-transformers/all-MiniLM-L6-v2', 'sentence-transformers/all-MiniLM-L12-v2',
+            'setu4993/LaBSE', 'setu4993/LEALLA-small', 'setu4993/LEALLA-base', 'setu4993/LEALLA-large',
+            'gemini-embedding-2', 'gemini-embedding-2-preview', 'gemini-embedding-001',
+            'text-embedding-3-small', 'text-embedding-3-large',
+        ];
+        const embeddingURLs = [
+            'https://generativelanguage.googleapis.com/v1beta', 'https://api.openai.com/v1',
+            'https://openrouter.ai/api/v1', 'http://localhost:11434/v1',
+        ];
+
+        function openEmbeddingKey() {
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_embedding_key_form' }));
+        }
+
+        let embeddingPreparing = false;
+        let embeddingDownloadError = '';
+        function receiveEmbeddingProgress(msg) {
+            const card = document.getElementById('embedding-progress');
+            const label = card.firstElementChild;
+            const bar = card.lastElementChild;
+            const preparing = msg.type === 'embedding_prepare';
+            if (preparing) {
+                embeddingPreparing = msg.active;
+                if (msg.active) embeddingDownloadError = '';
+            } else if (msg.done) {
+                embeddingDownloadError = msg.error;
+            }
+            if ((preparing && !msg.active) || (!preparing && msg.done && !embeddingPreparing)) {
+                card.hidden = true;
+                const error = msg.code === 'embedding_prepare_failed' && embeddingDownloadError || msg.error;
+                if (error || preparing) showNotice(error || formatMobileText(
+                    ${scriptText('mobile_embedding_ready')}, { model: msg.model }));
+                return;
+            }
+            card.hidden = false;
+            const determinate = !preparing && !msg.done && msg.total > 0;
+            label.textContent = formatMobileText(preparing || msg.done
+                ? ${scriptText('mobile_embedding_preparing')}
+                : determinate ? ${scriptText('mobile_embedding_progress_percent')} : ${scriptText('mobile_embedding_progress')},
+                { model: msg.model, file: msg.file, index: msg.index, files: msg.files,
+                    percent: determinate ? Math.floor(100 * msg.bytes / msg.total) : 0 });
+            bar.setAttribute('aria-label', label.textContent);
+            if (determinate) {
+                bar.max = msg.total;
+                bar.value = msg.bytes;
+            } else bar.removeAttribute('value');
+        }
+
         function settingsSuggestions(prefix, text, fields, extra = []) {
             const parsed = splitArgument(text);
             if (parsed) {
                 const [key, value] = parsed;
                 const normalized = key.toLowerCase();
-                const options = normalized === 'language' || normalized === 'languages' ?
-                    languageOptions : fieldChoices(fields[normalized]);
+                const presets = fields[normalized] === 'cfg-embedding-model' ? embeddingModels
+                    : fields[normalized] === 'cfg-embedding-url' ? embeddingURLs : null;
+                const options = normalized === 'language' || normalized === 'languages' ? languageOptions
+                    : presets ? [...new Set([...presets, 'default', ...fieldChoices(fields[normalized]).map(([key]) => key)])]
+                        .map(key => [key, key === 'default' ? ${scriptText('mobile_default')} : ''])
+                    : fieldChoices(fields[normalized]);
                 return choices(prefix + key + ' ', value, options);
             }
             return choices(prefix, text, [
@@ -270,6 +330,7 @@ export const liteCommands = () => `
                     return settingsSuggestions(prefix, arg, globalSettingFields, [
                         ['appearance', ${scriptText('mobile_appearance_title')}],
                         ['fonts', ${scriptText('mobile_appearance_fonts')}],
+                        ['embedding_api_key', ${scriptText('embedding_api_key_online_models')}],
                         ['language', ${scriptText('mobile_lite_language')}],
                         ['languages', ${scriptText('mobile_lite_language')}],
                     ]);
@@ -310,6 +371,13 @@ export const liteCommands = () => `
                     ]);
                 case '/mcp':
                     return mcpSuggestions(prefix, arg);
+                case '/download_embedding':
+                    return choices(prefix, arg, [['stop', ${scriptText('mobile_embedding_stop')}]]);
+                case '/reindex_memory':
+                    return choices(prefix, arg, [
+                        ['fresh', ${scriptText('mobile_reindex_fresh')}],
+                        ['stop', ${scriptText('mobile_reindex_stop')}],
+                    ]);
                 case '/runsettings':
                     return ideRunnerSuggestions(prefix, arg);
                 case '/terminal':
@@ -426,7 +494,20 @@ export const liteCommands = () => `
                 }
                 return setLanguage(value);
             }
+            if (key === 'embedding_api_key') {
+                if (value) return false;
+                openEmbeddingKey();
+                return;
+            }
             if (!Object.hasOwn(globalSettingFields, key)) return false;
+            if (key.startsWith('embedding_') && !value) {
+                openGlobalSettings();
+                return;
+            }
+            if ((key === 'embedding_model' || key === 'embedding_base_url') && value.toLowerCase() === 'default') {
+                sendToBridge({ action: 'save_global_settings', settings: { [key]: '' } });
+                return;
+            }
             if (key === 'tool_display' && !value) {
                 openGlobalSettings();
                 return;

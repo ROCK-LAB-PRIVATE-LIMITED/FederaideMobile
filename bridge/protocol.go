@@ -96,6 +96,12 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 		if backend.reindexDone != nil {
 			<-backend.reindexDone
 		}
+		if backend.embeddingDone != nil {
+			<-backend.embeddingDone
+		}
+		if backend.compressDone != nil {
+			<-backend.compressDone
+		}
 		stopTerminal(backend.terminal)
 		for _, run := range backend.ideRuns {
 			stopTerminal(run)
@@ -168,6 +174,9 @@ type bridge struct {
 	ideRuns                  map[string]*mobileTerminal
 	compressPending          atomic.Bool
 	compressCancel           context.CancelFunc
+	compressDone             chan struct{}
+	embeddingCancel          context.CancelFunc
+	embeddingDone            chan struct{}
 	reindexPending           atomic.Bool
 	reindexCancel            context.CancelFunc
 	reindexDone              chan struct{}
@@ -231,6 +240,18 @@ func (b *bridge) handle(req request) event {
 		result := b.appearance(req)
 		result["value"] = req.Value
 		return result
+	case "download_embedding":
+		return b.downloadEmbedding(req.Operation)
+	case "get_embedding_key_status":
+		return event{"ok": true, "has_key": engine.Keystore.GetEmbeddingAPIKey() != ""}
+	case "save_embedding_key":
+		if b.reindexPending.Load() {
+			return failure("engine_busy", nil)
+		}
+		if err := engine.Keystore.SetEmbeddingAPIKey(req.Text); err != nil {
+			return failure("embedding_key_failed", nil)
+		}
+		return event{"ok": true}
 	case "chat_media":
 		return b.chatMedia(req)
 	case "terminal_open", "terminal_write", "terminal_resize", "terminal_close":
@@ -244,6 +265,9 @@ func (b *bridge) handle(req request) event {
 		result["value"] = req.Value
 		return result
 	case "abort":
+		if b.embeddingCancel != nil {
+			b.embeddingCancel()
+		}
 		if b.compressCancel != nil {
 			b.compressCancel()
 		}
@@ -356,6 +380,7 @@ func (b *bridge) handle(req request) event {
 	case "switch_team":
 		for _, team := range b.teams() {
 			if team["path"] == req.Path {
+				b.stopReindex()
 				if err := engine.SwitchTeam(req.Path, ""); err != nil {
 					return failure("switch_team_failed", err)
 				}
@@ -382,9 +407,14 @@ func (b *bridge) handle(req request) event {
 		}
 		ctx, cancel := context.WithCancel(b.ctx)
 		b.compressCancel = cancel
+		done := make(chan struct{})
+		b.compressDone = done
+		b.hooks.emit(event{"type": "compression", "active": true})
 		go func() {
+			defer close(done)
 			defer b.compressPending.Store(false)
 			defer cancel()
+			defer b.hooks.emit(event{"type": "compression", "active": false})
 			if ctx.Err() != nil {
 				return
 			}
@@ -445,12 +475,16 @@ func (b *bridge) handle(req request) event {
 		settings.MeshRelayURL = ""
 		return event{"ok": true, "data": settings}
 	case "save_global_settings":
-		settings := config.LoadGlobalSettings()
+		previous := config.LoadGlobalSettings()
+		settings := previous
 		relay := settings.MeshRelayURL
 		if err := json.Unmarshal(req.Settings, &settings); err != nil {
 			return failure("invalid_settings", err)
 		}
 		settings.MeshRelayURL = relay
+		if code := b.validateEmbeddingSettings(previous, &settings); code != "" {
+			return failure(code, nil)
+		}
 		if err := config.SaveGlobalSettings(settings); err != nil {
 			return failure("save_settings_failed", err)
 		}

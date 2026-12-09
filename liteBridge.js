@@ -108,6 +108,14 @@ export function bridgeError(code) {
       return uiText('mobile_lite_check_agent_connection');
     case 'unknown_action':
       return uiText('mobile_lite_action_unavailable');
+    case 'embedding_key_failed': return uiText('mobile_embedding_key_failed');
+    case 'invalid_embedding_url': return uiText('mobile_embedding_invalid_url');
+    case 'invalid_embedding_provider': return uiText('embedding_provider_must_be_disabled_auto_local');
+    case 'embedding_local_required': return uiText('mobile_embedding_local_required');
+    case 'embedding_canceled': return uiText('mobile_embedding_canceled');
+    case 'embedding_download_failed': return uiText('mobile_embedding_download_failed');
+    case 'embedding_prepare_failed': return uiText('mobile_embedding_prepare_failed');
+    case 'compress_failed': return uiText('mobile_compress_failed');
     case 'reindex_not_ready':
       return uiText('mobile_timer_reindex_not_ready');
     case 'ide_settings_failed':
@@ -154,6 +162,11 @@ function describeMemory(message) {
     memorySection(uiText('mobile_lite_memory_preferences'), message.preferences, uiText('mobile_lite_memory_no_preferences')),
     [uiText('mobile_lite_memory_quagmires'), message.quagmires || uiText('mobile_lite_memory_no_quagmires')].join('\n'),
   ];
+  const embedding = message.embedding;
+  if (embedding) sections.push([
+    uiText('mobile_embedding_status', embedding),
+    uiText(embedding.ready ? 'mobile_embedding_indexed' : 'mobile_embedding_not_configured', embedding),
+  ].join('\n'));
   sections.push([uiText('mobile_lite_skills'), skills].join('\n'));
   return sections.join('\n\n');
 }
@@ -175,6 +188,8 @@ export function requestForWebView(message) {
     case 'keyring_unlock':
     case 'keyring_initialize':
     case 'keyring_reset':
+    case 'get_embedding_key_status':
+    case 'save_embedding_key':
     case 'cycle_mode':
       return null;
     default: {
@@ -231,6 +246,8 @@ export function webEvents(message) {
         return [{ type: 'global_settings_saved', ok, data: message.data, error }];
       case 'get_tool_output':
         return [{ type: 'tool_output_data', value: message.value, content: message.content, media: message.media }];
+      case 'save_embedding_key':
+        return [{ type: 'notice', content: ok ? uiText('mobile_embedding_key_saved') : error }];
       case 'get_memory':
         return ok ? [{ type: 'command_output', title: uiText('mobile_lite_memory'), content: describeMemory(message) }]
           : [{ type: 'notice', content: error }];
@@ -312,7 +329,12 @@ export function webEvents(message) {
       return [{ ...message, type: 'confirm_tool', agent_name: message.agent }];
     case 'confirm_team_dispatch':
       return [{ ...message, type: 'confirm_tool', agent_name: message.sender, tool_name: 'team_dispatch', arguments: { instruction: message.instruction, attachments: message.attachments } }];
+    case 'embedding_download':
+    case 'embedding_prepare':
+      return [{ ...message, error: message.code ? bridgeError(message.code) : '' }];
     case 'error':
+      if (message.code === 'compress_failed') return [{ type: 'notice', content: bridgeError(message.code) }];
+      return [{ type: 'log', content: bridgeError(message.code) }];
     case 'warning':
       return [{ type: 'log', content: bridgeError(message.code) }];
     default:

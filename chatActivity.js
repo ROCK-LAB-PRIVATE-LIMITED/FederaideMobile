@@ -101,7 +101,18 @@ export const chatActivity = () => `
             if (msg.started_at) entry.startedAt = msg.started_at;
             entry.deadline = msg.deadline;
             entry.waitLabel = msg.kind === 'terminal' ? ${scriptText('timeout_in')} : ${scriptText('rate_limit_cooldown')};
-            if (msg.progress) entry.activity.textContent = formatMobileText(${scriptText('mobile_timer_reindex_progress')}, msg.progress);
+            if (msg.progress) {
+                const label = formatMobileText(${scriptText('mobile_timer_reindex_progress')}, msg.progress);
+                entry.activity.textContent = label;
+                if (entry.reindexBar) {
+                    const bar = entry.reindexBar;
+                    bar.setAttribute('aria-label', label);
+                    if (!msg.progress.preparing && msg.progress.total > 0) {
+                        bar.max = msg.progress.total;
+                        bar.value = msg.progress.done;
+                    }
+                }
+            }
             updateToolTimer(entry);
         }
 
@@ -665,6 +676,11 @@ export const chatActivity = () => `
             const queue = pendingToolRows.get(key) || [];
             const entry = makeToolRow(msg);
             markToolRunning(entry);
+            if (name === 'reindex_memory') {
+                entry.reindexBar = activityText(entry.row, '', 'progress');
+                entry.reindexBar.className = 'reindex-progress';
+                entry.reindexBar.setAttribute('aria-label', ${scriptText('mobile_timer_reindex')});
+            }
             if (isTerminalTool(name) && args.session_id) agentShellRows.set(args.session_id, entry.row);
             if (name === 'dispatch_subagent') {
                 const tasks = Array.isArray(args.tasks) ? args.tasks : [args];
@@ -779,6 +795,11 @@ export const chatActivity = () => `
             const text = msg.content || '';
             if (/^(?:Running command: |Resuming term_\\d+ |Waiting on term_\\d+ |Sending EOF \\(Ctrl\\+D\\) to term_\\d+)/.test(text)) {
                 markToolRunning(entry);
+            if (name === 'reindex_memory') {
+                entry.reindexBar = activityText(entry.row, '', 'progress');
+                entry.reindexBar.className = 'reindex-progress';
+                entry.reindexBar.setAttribute('aria-label', ${scriptText('mobile_timer_reindex')});
+            }
                 return true;
             }
             if (entry.row.dataset.state !== 'running') return false;
@@ -973,9 +994,10 @@ export const chatActivity = () => `
                 turn.count++;
                 turn.toolTime += Math.max(0, (msg.finished_at || Date.now()) - entry.startedAt);
             }
+            entry.reindexBar?.remove();
             const output = msg.reindex
-                ? formatMobileText(msg.type === 'tool_error' ? ${scriptText('mobile_timer_reindex_stopped')} :
-                    ${scriptText('mobile_timer_reindex_progress')}, msg.reindex)
+                ? formatMobileText(msg.type !== 'tool_error' ? ${scriptText('mobile_timer_reindex_progress')}
+                    : msg.canceled ? ${scriptText('mobile_timer_reindex_stopped')} : ${scriptText('mobile_reindex_failed')}, msg.reindex)
                 : msg.summary || '';
             const failed = msg.type === 'tool_error' || /^(?:Error[: ]|MCP Error:|MCP Tool Execution Failed:)/.test(output) ||
                 (isTerminalTool(name) && /(?:^|\\n)EXIT_ERROR:[^\\n]*$/.test(output.trimEnd()));

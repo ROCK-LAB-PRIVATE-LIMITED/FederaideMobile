@@ -13,6 +13,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--convert-embedding-model" {
+		os.Exit(memory.RunEmbeddingConversionWorker(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--git-askpass-client" {
 		os.Exit(gitauth.RunAskpassClient(os.Args[2:]))
 	}
@@ -31,8 +34,7 @@ func main() {
 		os.Exit(2)
 	}
 	config.SetDisableOSKeychain(true)
-	config.SetDefaultEmbeddingProvider("disabled")
-	memory.SetLocalEmbeddingsDisabled(true)
+	config.SetDefaultEmbeddingProvider("local")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -1079,3 +1079,50 @@ test('agent identity fields stay together and RGB sliders update the saved color
         assert.equal(patch.style.backgroundColor, '#dda0dd');
     `);
 });
+
+test('embedding and memory commands expose settings, report progress, and keep the key native', () => {
+    const evaluate = surface('liteCommands', 'liteBridge');
+    evaluate(`
+        const setAppearanceTheme = () => {};
+        const globalSettingFields = { embedding_provider: 'cfg-embedding-provider', embedding_model: 'cfg-embedding-model',
+            embedding_base_url: 'cfg-embedding-url' };
+        const card = document.getElementById('embedding-progress');
+        card.firstElementChild = new Element();
+        card.lastElementChild = new Element();
+        card.lastElementChild.removeAttribute = () => { delete card.lastElementChild.value; };
+    `);
+    evaluate(evaluate('liteCommands()'));
+    evaluate(`
+        const run = (name, arg = '') => slashCommands.find(([names]) => names.includes(name))[2](arg);
+        assert.ok(slashSuggestions('/settings embedding_model sentence').matches.some(
+            item => item.match === 'sentence-transformers/all-MiniLM-L6-v2 '));
+        assert.ok(slashSuggestions('/reindex_memory ').matches.some(item => item.match === 'fresh '));
+        run('/settings', 'embedding_base_url default');
+        run('/download_embedding');
+        run('/reindex_memory', 'fresh');
+        run('/compress');
+        assert.deepEqual(requests, [
+            { action: 'save_global_settings', settings: { embedding_base_url: '' } },
+            { action: 'download_embedding', operation: '' },
+            { action: 'reindex_memory', operation: 'fresh' },
+            { action: 'compress' },
+        ]);
+        run('/settings', 'embedding_api_key');
+        assert.equal(notifications.at(-1).type, '_embedding_key_form');
+        assert.equal(run('/settings', 'embedding_api_key secret'), false);
+        assert.equal(requestForWebView({ action: 'save_embedding_key', text: 'secret' }), null);
+        const model = 'sentence-transformers/all-MiniLM-L6-v2';
+        receiveEmbeddingProgress({ type: 'embedding_prepare', active: true, model });
+        receiveEmbeddingProgress({ type: 'embedding_download', model, file: 'pytorch_model.bin',
+            index: 2, files: 4, total: 300, bytes: 150 });
+        assert.equal(card.hidden, false);
+        assert.equal(card.lastElementChild.value, 150);
+        assert.match(card.firstElementChild.textContent, /50%/);
+        receiveEmbeddingProgress({ type: 'embedding_download', model, done: true });
+        assert.equal(card.hidden, false);
+        assert.equal(card.lastElementChild.value, undefined);
+        receiveEmbeddingProgress({ type: 'embedding_prepare', model, active: false });
+        assert.equal(card.hidden, true);
+        assert.match(notifications.at(-1), /ready for semantic search/);
+    `);
+});

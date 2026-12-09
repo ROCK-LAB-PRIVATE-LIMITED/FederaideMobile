@@ -1,6 +1,6 @@
 {
   "name": "federaidemobile",
-  "version": "1.0.89",
+  "version": "1.0.90",
   "main": "index.js",
   "dependencies": {
     "expo": "~57.0.13",
