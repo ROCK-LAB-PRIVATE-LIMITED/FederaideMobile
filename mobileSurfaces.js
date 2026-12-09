@@ -1,5 +1,5 @@
 export const mobileSurfaces = `
-        .tool-activity, #terminal-panel {
+        .tool-activity, .tool-collection, #terminal-panel {
             min-width: 0; flex-shrink: 0; width: 100%;
         }
         #terminal-panel {
@@ -36,13 +36,20 @@ export const mobileSurfaces = `
         .terminal-controls .terminal-destructive { color: var(--brand-red); }
         #terminal-changes:not(:empty) { max-height: 28%; overflow: auto; }
 
-        .tool-activity {
+        .tool-activity, .tool-collection {
             margin: 0; max-width: var(--message-width, 100%); min-width: min(100%, 16rem);
             color: var(--text-muted); font: .75rem/1.45 var(--font-mono);
         }
-        #chat-container > .tool-activity + .tool-activity { margin-block-start: -8px; }
-        #chat-container[data-alignment="both_right"] > .tool-activity,
-        #chat-container[data-alignment="agents_right"] > .tool-activity { align-self: flex-end; }
+        #chat-container > :is(.tool-activity, .tool-collection) + :is(.tool-activity, .tool-collection) { margin-block-start: -8px; }
+        #chat-container:is([data-alignment="both_right"], [data-alignment="agents_right"]) > :is(.tool-activity, .tool-collection) { align-self: flex-end; }
+        .tool-collection-entries { padding-inline-start: 1.35em; }
+        .tool-collection-entries > .tool-activity { min-width: 0; max-width: 100%; }
+        .tool-collection[data-level="compact"] > .tool-collection-entries > .tool-activity[data-level="compact"] > .tool-heading {
+            display: none;
+        }
+        .tool-call-number { flex: none; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+        .tool-collection-summary { min-width: 0; color: var(--text-main); }
+
         .response-timing { margin:.35rem .25rem 0; color:var(--text-muted); font: .75rem/1.45 var(--font-mono); }
         .dispatch-workers { display:none; }
         .tool-activity:is([data-state="running"], [data-state="waiting"]) .dispatch-workers {
@@ -58,9 +65,10 @@ export const mobileSurfaces = `
             width: 100%; min-height: 30px; padding: 4px 0;
             border: 0; background: transparent; color: inherit;
             text-align: start; font: inherit; cursor: pointer;
+            user-select: none; -webkit-touch-callout: none;
         }
         .tool-heading:focus-visible { outline: 1px solid var(--brand-teal); outline-offset: 3px; }
-        .tool-agent, .tool-name, .tool-params, .tool-output-line,
+        .tool-agent, .tool-name, .tool-collection-summary, .tool-params, .tool-output-line,
         .tool-activity[data-level="preview"] .diff-line code {
             overflow: hidden; text-overflow: ellipsis; white-space: pre;
         }
@@ -87,8 +95,8 @@ export const mobileSurfaces = `
         .tool-activity:not([data-level="compact"]) .tool-tail { display: none; }
         .tool-arrow { color: var(--text-dim); }
         .tool-icon { flex: none; width: 1em; text-align: center; color: var(--brand-teal); }
-        .tool-activity[data-state="success"] .tool-icon { color: var(--brand-green); }
-        .tool-activity[data-state="error"] .tool-icon, .tool-exit-error { color: var(--brand-red); }
+        :is(.tool-activity, .tool-collection)[data-state="success"] .tool-icon { color: var(--brand-green); }
+        :is(.tool-activity, .tool-collection)[data-state="error"] .tool-icon, .tool-exit-error { color: var(--brand-red); }
         .tool-activity[data-state="waiting"] .tool-icon,
         .tool-activity[data-state="paused"] .tool-icon { color: var(--brand-yellow); }
         .tool-activity[data-state="interrupted"] .tool-icon { color: var(--text-dim); }
@@ -126,10 +134,6 @@ export const mobileSurfaces = `
         .tool-diff .diff-lines { margin: 0; max-height: none; overflow: visible; }
         .tool-diff .diff-line { grid-template-columns: 2em 2em 1em minmax(0, 1fr); }
         .tool-diff-summary { display: flex; align-items: baseline; color: var(--text-main); }
-        .tool-diff-trigger {
-            border: none; padding: 0; background: none; text-align: start;
-            font: inherit; cursor: pointer; max-width: 100%;
-        }
         .tool-diff-path { min-width: 0; }
         .tool-diff-summary .diff-stats { flex: none; white-space: nowrap; }
         .tool-worker-reports > div + div { margin-top: .5em; }

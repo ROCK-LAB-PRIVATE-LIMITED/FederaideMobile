@@ -67,8 +67,9 @@ release separately when you need its APK.
 - Type `/` to browse commands and complete their arguments. Address named agents with
   `@Agent` or `@@Agent` for sequential or parallel work. Agent activity and
   subagent reports appear alongside the conversation.
-- Tool activity starts as a compact line. Tap a tool to preview its output or diff,
-  tap again for the full view, and tap once more to collapse it. Use
+- Consecutive successful calls to the same tool by the same agent show as a counted group in
+  compact mode, including when loading a saved chat. Hold a tool or group to
+  expand from compact to preview to full output. Tap to collapse one level. Use
   `/settings tool_display preview` or `/settings tool_display compact` to set the
   default. Compact terminal activity shows the latest output line as it arrives.
   Per-file diff summaries stay visible at every level. Terminal diffs cover bounded

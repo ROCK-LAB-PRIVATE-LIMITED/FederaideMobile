@@ -2401,3 +2401,8 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_voice_whisper_interrupted","The on-device Whisper process ended before transcription finished.","লেখায় রূপান্তর শেষ হওয়ার আগে ডিভাইসে Whisper প্রক্রিয়া বন্ধ হয়েছে।","बोली को लिखना पूरा होने से पहले डिवाइस पर Whisper प्रक्रिया बंद हो गई।"
 "mobile_voice_whisper_no_output","Whisper ended without returning a transcript.","Whisper লেখা না দিয়েই শেষ হয়েছে।","Whisper ने बिना लिप्यंतरण दिए काम समाप्त किया।"
 "mobile_voice_enabled","Enable voice","কণ্ঠ চালু করুন","आवाज़ चालू करें"
+"mobile_lite_tool_collection","{tool} ×{count}","{tool} ×{count}","{tool} ×{count}"
+"mobile_lite_tool_search_collection","{count} searches","{count}টি অনুসন্ধান","{count} खोजें"
+"mobile_lite_tool_hold_preview","Hold to show the tool preview","টুলের পূর্বরূপ দেখতে চেপে ধরুন","टूल का पूर्वावलोकन देखने के लिए दबाकर रखें"
+"mobile_lite_tool_hold_full_tap_collapse","Hold for full output. Tap to collapse one level.","সম্পূর্ণ আউটপুট দেখতে চেপে ধরুন। এক ধাপ গুটাতে ট্যাপ করুন।","पूरा आउटपुट देखने के लिए दबाकर रखें। एक स्तर समेटने के लिए टैप करें।"
+"mobile_lite_tool_tap_collapse","Tap to collapse one level","এক ধাপ গুটাতে ট্যাপ করুন","एक स्तर समेटने के लिए टैप करें"

@@ -19,10 +19,11 @@ export const chatActivity = () => `
         let activityClock = null;
 
         const responseTurns = new Map();
+        let toolRun = 0;
 
         function recordTurn(msg) {
             if (msg.show) {
-                responseTurns.set(msg.agent, { start: msg.at || Date.now(), count: 0, toolTime: 0 });
+                responseTurns.set(msg.agent, { run: ++toolRun, start: msg.at || Date.now(), count: 0, toolTime: 0 });
                 return;
             }
             const turn = responseTurns.get(msg.agent);
@@ -176,19 +177,10 @@ export const chatActivity = () => `
         }
 
         function appendDiffSummary(parent, label, added, removed, inline) {
-            const summary = document.createElement(inline ? 'button' : 'summary');
+            const summary = document.createElement(inline ? 'div' : 'summary');
             parent.appendChild(summary);
             if (inline) {
-                summary.type = 'button';
-                summary.onclick = event => {
-                    const entry = toolRowEntries.get(summary.closest('.tool-activity'));
-                    if (entry) {
-                        event.stopPropagation();
-                        entry.overridden = true;
-                        setToolLevel(entry, 'full');
-                    }
-                };
-                summary.className = 'tool-diff-summary tool-diff-trigger';
+                summary.className = 'tool-diff-summary';
                 activityText(summary, label, 'span').className = 'tool-diff-path';
             } else {
                 summary.textContent = label;
@@ -304,6 +296,7 @@ export const chatActivity = () => `
         };
 
         const toolRowEntries = new WeakMap();
+        const toolGroups = new WeakMap();
         const toolDisplayPreference = 'federaide-tool-display';
         let defaultToolDisplay = 'compact';
         try {
@@ -313,17 +306,21 @@ export const chatActivity = () => `
         function setDefaultToolDisplay(value) {
             defaultToolDisplay = value === 'preview' ? 'preview' : 'compact';
             try { localStorage.setItem(toolDisplayPreference, defaultToolDisplay); } catch (_) {}
-            for (const row of chatContainer.querySelectorAll('.tool-activity')) {
+            for (const row of chatContainer.children) {
+                const group = toolGroups.get(row);
                 const entry = toolRowEntries.get(row);
-                if (!entry.overridden) setToolLevel(entry, defaultToolDisplay);
+                if (group && !group.overridden) setToolGroupLevel(group, defaultToolDisplay, true);
+                else if (entry && !entry.overridden) setToolLevel(entry, defaultToolDisplay);
             }
         }
 
         const toolLevels = ['compact', 'preview', 'full'];
         const toolLevelActions = {
-            compact: ${scriptText('mobile_lite_tool_show_preview')}, preview: ${scriptText('mobile_lite_tool_show_full')},
-            full: ${scriptText('mobile_lite_tool_collapse')},
+            compact: ${scriptText('mobile_lite_tool_hold_preview')},
+            preview: ${scriptText('mobile_lite_tool_hold_full_tap_collapse')},
+            full: ${scriptText('mobile_lite_tool_tap_collapse')},
         };
+        const toolStatusIcons = { success: '✓', error: '×', waiting: '●', paused: '●', interrupted: '○', running: '●' };
 
         const toolParamScroll = new WeakMap();
         const toolMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -373,15 +370,182 @@ export const chatActivity = () => `
             ], { duration, iterations: Infinity });
         }
 
-        function setToolLevel(entry, level) {
+        function updateToolHeading(entry, level) {
             entry.row.dataset.level = level;
             entry.heading.setAttribute('aria-expanded', String(level !== 'compact'));
+            entry.heading.setAttribute('aria-keyshortcuts', 'ArrowRight ArrowLeft');
             entry.heading.title = toolLevelActions[level];
+        }
+
+        function setToolLevel(entry, level) {
+            updateToolHeading(entry, level);
             updateToolParamScroll(entry);
             if (level === 'full') {
                 requestFullToolOutput(entry);
                 if (entry.pdfPath) attachChatPDF(entry.pdf, entry.pdfPath, true);
             }
+        }
+
+        function bindToolGesture(entry, setLevel, target = entry.row) {
+            let press = null, suppressTap = false;
+            function step(change) {
+                const index = toolLevels.indexOf(entry.row.dataset.level);
+                const level = toolLevels[index + change];
+                if (!level) return false;
+                if (entry.group?.row.dataset.level === 'compact') {
+                    entry.group.overridden = true;
+                    setToolGroupLevel(entry.group, 'preview');
+                }
+                entry.overridden = true;
+                setLevel(entry, level);
+                return true;
+            }
+            function canInteract(event) {
+                const control = event.target.closest('button, a, input, textarea, select, summary, form, .chat-pdf, .chat-media-image');
+                return (!control || control === entry.heading) && !window.getSelection()?.toString();
+            }
+            function release(event) {
+                if (press?.id !== event.pointerId) return;
+                clearTimeout(press.timer);
+                press = null;
+            }
+            target.onpointerdown = event => {
+                if (event.isPrimary === false || event.button !== 0 || press || !canInteract(event)) return;
+                suppressTap = false;
+                const state = { id: event.pointerId, x: event.clientX, y: event.clientY };
+                state.timer = setTimeout(() => {
+                    suppressTap = true;
+                    if (entry.row.isConnected && !window.getSelection()?.toString() && step(1)) sendUIHaptic(true);
+                }, 450);
+                press = state;
+            };
+            target.onpointermove = event => {
+                if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 9) {
+                    release(event);
+                    suppressTap = true;
+                }
+            };
+            target.onpointerup = target.onpointerleave = target.onpointercancel = release;
+            target.oncontextmenu = event => {
+                if (event.target.closest('.tool-heading') === entry.heading) event.preventDefault();
+            };
+            target.onclick = event => {
+                if (!canInteract(event)) return;
+                if (suppressTap) {
+                    suppressTap = false;
+                    return;
+                }
+                const keyboard = event.detail === 0 && !event.pointerType && event.target.closest('.tool-heading') === entry.heading;
+                step(keyboard && entry.row.dataset.level === 'compact' ? 1 : -1);
+            };
+            entry.heading.onkeydown = event => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                step(event.key === 'ArrowRight' ? 1 : -1);
+            };
+        }
+
+        function setToolGroupLevel(group, level, preserveOverrides = false) {
+            updateToolHeading(group, level);
+            for (const entry of group.entries) {
+                if (preserveOverrides && entry.overridden) continue;
+                entry.overridden = false;
+                setToolLevel(entry, level);
+            }
+        }
+
+        function updateToolGroup(group) {
+            const { entries, summary, timer } = group;
+            const latest = entries.at(-1).timer;
+            timer.textContent = latest.textContent;
+            timer.title = latest.title;
+            summary.textContent = formatMobileText(group.name === 'search_web' ? ${scriptText('mobile_lite_tool_search_collection')} :
+                ${scriptText('mobile_lite_tool_collection')}, { count: entries.length, tool: group.label });
+        }
+
+        function numberToolCall(entry, index) {
+            if (!entry.number) {
+                entry.number = document.createElement('span');
+                entry.number.className = 'tool-call-number';
+                entry.heading.prepend(entry.number);
+            }
+            entry.number.textContent = String(index + 1) + '.';
+        }
+
+        function completedToolNeighbor(row, key) {
+            const group = toolGroups.get(row);
+            if (group?.key === key) return group;
+            const entry = toolRowEntries.get(row);
+            if (entry?.key === key && row.dataset.state === 'success') return { row, entries: [entry] };
+            return null;
+        }
+
+        function createToolGroup(first) {
+            const row = document.createElement('section');
+            row.className = 'tool-collection';
+            row.dataset.state = 'success';
+            row.style.setProperty('--activity-accent', first.accent);
+            const heading = activityText(row, '', 'button');
+            heading.type = 'button';
+            heading.className = 'tool-heading';
+            const icon = activityText(heading, toolStatusIcons.success, 'span');
+            icon.className = 'tool-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            activityText(heading, first.author, 'span').className = 'tool-agent';
+            const arrow = activityText(heading, '→', 'span');
+            arrow.className = 'tool-arrow';
+            arrow.setAttribute('aria-hidden', 'true');
+            const summary = activityText(heading, '', 'strong');
+            summary.className = 'tool-collection-summary';
+            const timer = activityText(heading, '', 'span');
+            timer.className = 'tool-timer';
+            const status = activityText(heading, first.status.textContent, 'span');
+            status.className = 'tool-status-caption';
+            const members = activityText(row, '');
+            members.className = 'tool-collection-entries';
+            const group = { row, heading, summary, timer, members, key: first.key, label: first.label, name: first.name,
+                entries: [], overridden: first.overridden };
+            updateToolHeading(group, first.row.dataset.level);
+            bindToolGesture(group, setToolGroupLevel, heading);
+            toolGroups.set(row, group);
+            return group;
+        }
+
+        function collectCompletedTool(entry) {
+            if (!entry.key || entry.row.dataset.state !== 'success') return;
+            const before = completedToolNeighbor(entry.row.previousElementSibling, entry.key);
+            const after = completedToolNeighbor(entry.row.nextElementSibling, entry.key);
+            if (!before && !after) return;
+
+            const leadingGroup = toolGroups.get(before?.row);
+            if (leadingGroup && !after) {
+                if (!entry.overridden) setToolLevel(entry, leadingGroup.row.dataset.level);
+                entry.group = leadingGroup;
+                leadingGroup.entries.push(entry);
+                numberToolCall(entry, leadingGroup.entries.length - 1);
+                leadingGroup.members.appendChild(entry.row);
+                updateToolGroup(leadingGroup);
+                return;
+            }
+
+            const first = before?.entries[0] || entry;
+            const group = leadingGroup || toolGroups.get(after?.row) || createToolGroup(first);
+            const start = before?.row || entry.row;
+            if (start !== group.row) start.before(group.row);
+            const leading = before?.entries || [];
+            const trailing = after?.entries || [];
+            const entries = [...leading, entry, ...trailing];
+            for (const [index, member] of entries.entries()) {
+                if (member.group !== group && !member.overridden) setToolLevel(member, group.row.dataset.level);
+                member.group = group;
+                numberToolCall(member, index);
+            }
+            group.members.replaceChildren(...entries.map(member => member.row));
+            group.entries = entries;
+            for (const neighbor of [before, after]) {
+                if (neighbor && neighbor.row !== group.row && toolGroups.has(neighbor.row)) neighbor.row.remove();
+            }
+            updateToolGroup(group);
         }
 
         function toolParams(args) {
@@ -429,7 +593,8 @@ export const chatActivity = () => `
             hideWelcomeHero();
             const row = document.createElement('section');
             row.className = 'tool-activity';
-            row.style.setProperty('--activity-accent', /^#[a-f0-9]{6}$/i.test(msg.color) ? msg.color : getAgentColor(msg.agent));
+            const accent = /^#[a-f0-9]{6}$/i.test(msg.color) ? msg.color : getAgentColor(msg.agent);
+            row.style.setProperty('--activity-accent', accent);
             const heading = activityText(row, '', 'button');
             heading.type = 'button';
             heading.className = 'tool-heading';
@@ -441,8 +606,9 @@ export const chatActivity = () => `
             const arrow = activityText(heading, '→', 'span');
             arrow.className = 'tool-arrow';
             arrow.setAttribute('aria-hidden', 'true');
-            activityText(heading, (Object.hasOwn(inlineToolLabels, msg.tool_name) && inlineToolLabels[msg.tool_name]) ||
-                toolDisplayName(msg.tool_name), 'strong').className = 'tool-name';
+            const label = (Object.hasOwn(inlineToolLabels, msg.tool_name) && inlineToolLabels[msg.tool_name]) ||
+                toolDisplayName(msg.tool_name);
+            activityText(heading, label, 'strong').className = 'tool-name';
             const params = toolParams(args);
             const paramsViewport = activityText(heading, '', 'span');
             paramsViewport.className = 'tool-params';
@@ -467,19 +633,14 @@ export const chatActivity = () => `
             pdf.className = 'tool-full-only';
             const changes = activityText(body, '');
             const changeLog = activityText(body, '');
-            const entry = { row, heading, icon, tail, status, activity, output, diff, changes, changeLog, timer, media, pdf, args,
+            const key = msg.agent && JSON.stringify([responseTurns.get(msg.agent)?.run, msg.silent === true, msg.agent, msg.tool_name]);
+            const entry = { row, heading, accent, author, label, name: msg.tool_name, key, icon, tail, status,
+                activity, output, diff, changes, changeLog, timer, media, pdf, args,
                 startedAt: msg.silent ? 0 : msg.started_at || Date.now(),
                 params: paramsViewport, track: paramsTrack, scrollDistance: 0 };
             toolRowEntries.set(row, entry);
             setToolLevel(entry, defaultToolDisplay);
-            heading.onclick = () => {
-                entry.overridden = true;
-                const next = (toolLevels.indexOf(row.dataset.level) + 1) % toolLevels.length;
-                setToolLevel(entry, toolLevels[next]);
-            };
-            body.onclick = event => {
-                if (!event.target.closest('.chat-pdf, .chat-media-image') && !window.getSelection()?.toString()) heading.click();
-            };
+            bindToolGesture(entry, setToolLevel);
             const follow = isChatFollowing();
             chatContainer.appendChild(row);
             if (paramsTrack && toolParamVisibility && toolParamResize && typeof paramsTrack.animate === 'function') {
@@ -587,7 +748,7 @@ export const chatActivity = () => `
 
         function setToolStatus(entry, state, text, finishedAt) {
             entry.row.dataset.state = state;
-            entry.icon.textContent = { success: '✓', error: '×', waiting: '●', paused: '●', interrupted: '○', running: '●' }[state];
+            entry.icon.textContent = toolStatusIcons[state];
             entry.status.textContent = text;
             entry.activity.textContent = state === 'success' ? '' : text;
             if (!entry.startedAt) return;
@@ -831,6 +992,7 @@ export const chatActivity = () => `
                 prefix: truncated ? output.slice(0, -3).replace(/\uFFFD$/, '') : output };
             renderToolResult(entry, output);
             requestFullToolOutput(entry);
+            collectCompletedTool(entry);
         }
 
         function clearPendingToolRows(agent) {

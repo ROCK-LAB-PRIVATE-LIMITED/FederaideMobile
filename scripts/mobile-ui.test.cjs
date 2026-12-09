@@ -843,6 +843,146 @@ test('response summaries attach to the finishing agent and worker activity stays
     `);
 });
 
+test('adjacent tool calls group live and on replay and open or close one level at a time', () => {
+    const evaluate = surface('chatActivity', 'liteBridge');
+    evaluate(`
+        Object.defineProperty(Element.prototype, 'lastElementChild', { get() { return this.children.at(-1); } });
+        for (const [key, offset] of [['previousElementSibling', -1], ['nextElementSibling', 1]]) {
+            Object.defineProperty(Element.prototype, key, { get() {
+                const siblings = this.parentElement?.children;
+                return siblings?.[siblings.indexOf(this) + offset];
+            } });
+        }
+        Element.prototype.remove = function () {
+            const siblings = this.parentElement?.children;
+            if (siblings) siblings.splice(siblings.indexOf(this), 1);
+            this.parentElement = null;
+        };
+        Element.prototype.appendChild = function (child) {
+            child.remove();
+            child.parentElement = this;
+            this.children.push(child);
+            return child;
+        };
+        Element.prototype.prepend = function (child) { this.children.unshift(child); child.parentElement = this; };
+        Element.prototype.before = function (child) {
+            const parent = this.parentElement;
+            child.remove();
+            parent.children.splice(parent.children.indexOf(this), 0, child);
+            child.parentElement = parent;
+        };
+        Element.prototype.replaceChildren = function (...children) {
+            for (const child of [...this.children]) child.remove();
+            for (const child of children) this.appendChild(child);
+        };
+        Element.prototype.hasChildNodes = function () { return !!this.children.length; };
+        const isChatFollowing = () => false, getAgentColor = () => '#123456';
+        const imagePath = { test: () => false };
+        const toolPDFPath = () => '', appendChatImages = () => {}, hideTerminal = () => {};
+        const extractChatImages = text => ({ text, images: [] });
+        window.getSelection = () => null;
+        const clearInterval = clearTimeout;
+    `);
+    const source = evaluate('chatActivity()');
+    evaluate(source.slice(0, source.indexOf('function activityText')) + source.slice(source.indexOf('function diffRows')));
+    evaluate(`
+        function call(query, agent = 'Rita', tool = 'search_web') {
+            return { type:'tool_call', agent, tool_name:tool, arguments:{ query } };
+        }
+        function result(summary, agent = 'Rita', tool = 'search_web') {
+            return { type:'tool_result', agent, tool_name:tool, summary };
+        }
+        function touch(target, heading, hold) {
+            heading.closest = () => heading;
+            const pointer = { target: heading, pointerId: 1, pointerType:'touch', detail:1, button:0, clientX:20, clientY:20 };
+            target.onpointerdown(pointer);
+            if (hold) [...timers.values()].at(-1)();
+            target.onpointerup(pointer);
+            target.onclick(pointer);
+        }
+        function checkGroup(group, count) {
+            assert.equal(group.row.dataset.level, 'compact');
+            assert.equal(group.summary.textContent, count + ' searches');
+            assert.deepEqual(group.entries.map(entry => entry.heading.children[0].textContent),
+                Array.from({ length: count }, (_, index) => String(index + 1) + '.'));
+        }
+        recordTurn({ agent:'Rita', show:true });
+        beginToolRow(call('one'));
+        finishToolRow(result('first'));
+        beginToolRow(call('two'));
+        beginToolRow(call('three'));
+        assert.equal(chatContainer.children.length, 3);
+        const waiting = toolRowEntries.get(chatContainer.children[1]);
+        setToolStatus(waiting, 'waiting', 'Needs approval');
+        assert.equal(waiting.row.dataset.state, 'waiting');
+        assert.equal(chatContainer.children.length, 3);
+        finishToolRow(result('second'));
+        const group = toolGroups.get(chatContainer.children[0]);
+        checkGroup(group, 2);
+        assert.equal(chatContainer.children.length, 2);
+        assert.equal(chatContainer.lastElementChild.dataset.state, 'running');
+        finishToolRow(result('third'));
+        checkGroup(group, 3);
+        assert.equal(chatContainer.children.length, 1);
+        assert.equal(group.row.dataset.state, 'success');
+        assert.equal(group.entries[2].output.children.at(-1).textContent, 'third');
+        beginToolRow(call('failed'));
+        finishToolRow({ ...result('failed'), type:'tool_error' });
+        beginToolRow(call('after error'));
+        finishToolRow(result('after error'));
+        assert.equal(chatContainer.children.length, 3);
+        assert.equal(chatContainer.children[1].dataset.state, 'error');
+        assert.equal(toolGroups.has(chatContainer.lastElementChild), false);
+        touch(group.heading, group.heading, false);
+        assert.equal(group.row.dataset.level, 'compact');
+        touch(group.heading, group.heading, true);
+        assert.equal(group.row.dataset.level, 'preview');
+        assert.ok(group.entries.every(entry => entry.row.dataset.level === 'preview'));
+        touch(group.heading, group.heading, true);
+        assert.equal(group.row.dataset.level, 'full');
+        touch(group.heading, group.heading, true);
+        assert.equal(group.row.dataset.level, 'full');
+        touch(group.heading, group.heading, false);
+        assert.equal(group.row.dataset.level, 'preview');
+        touch(group.entries[1].row, group.entries[1].heading, true);
+        assert.equal(group.entries[1].row.dataset.level, 'full');
+        assert.equal(group.entries[0].row.dataset.level, 'preview');
+        touch(group.entries[1].row, group.entries[1].heading, false);
+        assert.equal(group.entries[1].row.dataset.level, 'preview');
+        touch(group.heading, group.heading, false);
+        checkGroup(group, 3);
+        const nextTurn = result('next turn');
+        recordTurn({ agent:'Rita', show:true });
+        finishToolRow(nextTurn);
+        assert.equal(chatContainer.children.length, 4);
+
+        const loaded = webEvents({ type:'response', action:'load_session', ok:true, status:{ workspace:'/tmp' },
+            messages:[call('saved one'),result('one'),call('saved two'),result('two'),
+                call('file', 'Rita', 'read'),result('file contents', 'Rita', 'read'),
+                call('saved three'),result('three'),call('other agent', 'Ben'),result('other', 'Ben'),
+                { role:'agent', header:'Ben', content:'a reply' }, call('after reply','Ben'),result('after','Ben')] });
+        for (const item of loaded) {
+            if (item.type === 'clear_chat') {
+                clearLiteActivity();
+                chatContainer.replaceChildren();
+            } else if (item.type === 'tool_call') beginToolRow(item);
+            else if (item.type === 'tool_result') finishToolRow(item);
+            else if (item.type === 'message_block') chatContainer.appendChild(new Element());
+        }
+        assert.equal(chatContainer.children.length, 6);
+        const saved = toolGroups.get(chatContainer.children[0]);
+        checkGroup(saved, 2);
+        assert.equal(saved.timer.textContent, '');
+        assert.ok(saved.entries.every(entry => !entry.startedAt));
+        assert.ok(chatContainer.children.slice(1).every(row => !toolGroups.has(row)));
+        touch(saved.heading, saved.heading, true);
+        touch(saved.heading, saved.heading, true);
+        assert.equal(saved.entries[1].output.children.at(-1).textContent, 'two');
+        touch(saved.heading, saved.heading, false);
+        assert.equal(saved.row.dataset.level, 'preview');
+    `);
+});
+
 test('agent editor clears save status on reply and reopen in add and manage modes', () => {
     const app = read('App.js');
     const evaluate = surface();
