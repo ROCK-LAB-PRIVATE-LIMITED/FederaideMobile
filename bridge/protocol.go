@@ -147,9 +147,15 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 				continue
 			}
 			result := backend.handle(req)
+			if req.Action == "voice_live_frame" && result["ok"] == true {
+				continue
+			}
 			result["type"] = "response"
 			result["id"] = req.ID
 			result["action"] = req.Action
+			if strings.HasPrefix(req.Action, "voice_live_") && req.Value != "" {
+				result["value"] = req.Value
+			}
 			emit(result)
 		}
 	}
@@ -171,6 +177,8 @@ type bridge struct {
 	reindexPending   atomic.Bool
 	reindexCancel    context.CancelFunc
 	reindexDone      chan struct{}
+	voiceJobs        chan struct{}
+	liveVoice        *liveVoiceSession
 }
 
 func (b *bridge) initializeMCP() {
@@ -220,6 +228,10 @@ func (b *bridge) handle(req request) event {
 	}
 	engine := b.engine
 	switch req.Action {
+	case "voice_live_get", "voice_live_save", "voice_live_start", "voice_live_frame", "voice_live_stop":
+		return b.handleLiveVoice(req)
+	case "voice_get", "voice_save", "voice_speak", "voice_transcribe":
+		return b.voice(req)
 	case "get_status", "get_turn_status", "ui_ready", "keyring_reset", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
 	case "appearance_download_font", "appearance_list_fonts", "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":

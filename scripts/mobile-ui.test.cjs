@@ -359,6 +359,61 @@ test('the masthead only shows the active agent mood while idle', () => {
     `);
 });
 
+test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {
+    const published = [], sent = [], played = [], removed = [];
+    const runtime = vm.createContext({
+        assert,
+        uiText: key => key,
+        useCallback: fn => fn,
+        useEffect: fn => fn(),
+        useState: value => [value, () => {}],
+        useRef: current => ({ current }),
+        useLiveVoice: () => ({ stop() {}, receive: () => false, isActive: () => false }),
+        AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+        PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'mic' }, RESULTS: { GRANTED: 'granted' } },
+        native: {
+            startVoiceRecording: async () => {},
+            stopVoiceRecording: async () => '/cache/fedlite-voice-record-test.wav',
+            discardVoiceRecording: async () => {},
+            playVoiceAudio: async path => { played.push(path); },
+            deleteVoiceAudio: async path => { removed.push(path); },
+            stopVoiceAudio: async () => {},
+        },
+        published, sent, played, removed,
+    });
+    const controller = read('voice.js').split('const providers =')[0]
+        .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+    vm.runInContext(controller, runtime);
+    await vm.runInContext(`(async () => {
+        const voice = useVoice(native, async (request, _, id) => sent.push({ ...request, id }), event => published.push(event));
+        voice.receive({ status: { team: '/team', session_id: 'one' } });
+        voice.receive({ type: 'response', action: 'voice_get', team: '/team', ok: true,
+            speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'compatible' } },
+            dictation: { provider: 'compatible' } });
+        voice.speak('Mira', 'Automatic playback is off.', true);
+        assert.equal(sent.at(-1).action, 'voice_get');
+        voice.speak('Rita', 'A reply', true);
+        const first = sent.at(-1);
+        assert.equal(first.action, 'voice_speak');
+        voice.receive({ status: { team: '/team', session_id: 'two' } });
+        voice.receive({ type: 'response', action: 'voice_speak', id: first.id, ok: true,
+            team: '/team', session_id: 'one', audio_paths: ['/cache/old.wav'] });
+        assert.equal(removed.join(','), '/cache/old.wav');
+        assert.equal(played.length, 0);
+        await voice.dictate();
+        assert.equal(published.at(-1).recording, true);
+        await voice.dictate();
+        const transcription = sent.at(-1);
+        assert.equal(transcription.action, 'voice_transcribe');
+        assert.equal(transcription.session_id, 'two');
+        voice.receive({ type: 'response', action: 'voice_transcribe', id: transcription.id, ok: true,
+            team: '/team', session_id: 'two', transcript: 'A draft' });
+        assert.equal(published.at(-1).type, 'voice_transcript');
+        assert.equal(published.at(-1).text, 'A draft');
+        assert.equal(sent.filter(request => request.action === 'input').length, 0);
+    })()`, runtime);
+});
+
 
 test('expanded IDE folders connect nested icons and keep marks beside file actions', () => {
     const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView');

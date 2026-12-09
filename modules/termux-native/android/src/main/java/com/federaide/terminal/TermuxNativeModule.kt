@@ -52,6 +52,8 @@ class TermuxNativeModule : Module() {
     private val pdfExecutor = Executors.newSingleThreadExecutor()
     private var bridgeProcess: Process? = null
     private var bridgeInput: BufferedWriter? = null
+    private val voiceAudio = VoiceAudio()
+    private val liveVoiceAudio = LiveVoiceAudio()
 
     private val context: Context
         get() = appContext.reactContext ?: throw IllegalStateException("React context is null")
@@ -59,7 +61,23 @@ class TermuxNativeModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("TermuxNative")
 
-        Events("onTermuxLog", "onLiteMessage", "onLiteExit")
+        Events("onTermuxLog", "onLiteMessage", "onLiteExit", "onVoiceLiveFrame", "onVoiceLiveAudioError")
+
+        AsyncFunction("startVoiceLiveAudio") { id: String, inputRate: Int, outputRate: Int, frameSamples: Int ->
+            liveVoiceAudio.start(id, inputRate, outputRate, frameSamples,
+                { data -> sendEvent("onVoiceLiveFrame", mapOf("id" to id, "data" to data)) },
+                { sendEvent("onVoiceLiveAudioError", mapOf("id" to id)) })
+        }
+        AsyncFunction("playVoiceLiveFrame") { id: String, data: String -> liveVoiceAudio.offer(id, data) }
+        AsyncFunction("flushVoiceLiveAudio") { id: String -> liveVoiceAudio.flush(id) }
+        AsyncFunction("stopVoiceLiveAudio") { id: String -> liveVoiceAudio.stop(id) }
+
+        AsyncFunction("startVoiceRecording") { voiceAudio.record(context.cacheDir) }
+        AsyncFunction("stopVoiceRecording") { voiceAudio.finishRecording() }
+        AsyncFunction("discardVoiceRecording") { voiceAudio.discardRecording() }
+        AsyncFunction("deleteVoiceAudio") { path: String -> voiceAudio.delete(context.cacheDir, path) }
+        AsyncFunction("playVoiceAudio") { path: String -> voiceAudio.play(context.cacheDir, path) }.runOnQueue(Queues.MAIN)
+        AsyncFunction("stopVoiceAudio") { voiceAudio.stopPlayback() }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("showSessionBanner") { channel: String, body: String ->
             val intent = Intent(context, AgentSessionService::class.java)
@@ -367,6 +385,8 @@ class TermuxNativeModule : Module() {
         }
 
         OnDestroy {
+            liveVoiceAudio.stop()
+            voiceAudio.close()
             appContext.reactContext?.let { it.stopService(Intent(it, AgentSessionService::class.java)) }
             pdfExecutor.shutdownNow()
             bridgeExecutor.execute {

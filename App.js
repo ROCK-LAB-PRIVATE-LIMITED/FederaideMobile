@@ -33,6 +33,7 @@ import { terminalView } from './terminalView';
 import { chatActivity } from './chatActivity';
 import { chatMediaView } from './chatMedia';
 import { innerLifeView } from './innerLifeView';
+import { useVoice, VoicePanel } from './voice';
 import { ideMarkup, ideStyles, ideView } from './ideView';
 import { appearanceMarkup, appearanceStyles, appearanceView, defaultNativeColors } from './appearanceView';
 import rendererScripts from './rendererBundle.generated';
@@ -1037,6 +1038,10 @@ const createClientHTML = () => `
             transition: all 0.2s ease;
         }
         .send-btn svg { width: 14px; height: 14px; fill: currentColor; }
+        #btn-voice-mic { padding: 0; border: 0; background: none; color: var(--text-main); flex: 0 0 28px; height: 28px; align-self: flex-start; }
+        #btn-voice-mic[aria-pressed="true"] { color: var(--brand-red); }
+        #btn-voice-mic:disabled { opacity: .45; }
+        .message-voice { margin-inline-start: auto; padding: 0 .25rem; border: 0; background: transparent; color: var(--text-muted); }
         /* Suggestions Popup */
         #suggestions-popup {
             display: none;
@@ -1332,6 +1337,10 @@ const createClientHTML = () => `
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l3-6 4 12 3-6h4M4.8 8A8 8 0 0 1 19 7M5 17a8 8 0 0 0 14-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span>${htmlText("mobile_lite_inner_life")}</span>
             </button>
+            <button class="tray-action-btn" id="btn-tray-voice">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11z"/></svg>
+                <span>${htmlText('mobile_voice_title')}</span>
+            </button>
             <button class="tray-action-btn" id="btn-tray-schedules" style="display: none;">
                 <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
                 <span>${htmlText("mobile_task_schedules")}</span>
@@ -1467,6 +1476,9 @@ const createClientHTML = () => `
             <div class="input-capsule" id="input-capsule-dropzone">
                 <div class="input-text-row">
                     <textarea id="chat-input" rows="1" placeholder='${htmlText("mobile_ask_what_can_you_do_agent_or_command")}' autofocus></textarea>
+                    <button id="btn-voice-mic" type="button" aria-pressed="false" aria-label="${htmlText('mobile_voice_dictate')}">
+                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11z"/></svg>
+                    </button>
                 </div>
 
                 <div class="input-controls-row">
@@ -3632,6 +3644,24 @@ const createClientHTML = () => `
                         else showNotice(msg.content);
                         break;
 
+                    case "voice_state":
+                        receiveVoiceState(msg);
+                        break;
+
+                    case "voice_notice":
+                        showNotice(msg.text);
+                        break;
+
+                    case "voice_transcript": {
+                        const { value, selectionStart, selectionEnd } = chatInput;
+                        const before = /\\S$/.test(value.slice(0, selectionStart)) ? ' ' : '';
+                        const after = /^\\S/.test(value.slice(selectionEnd)) ? ' ' : '';
+                        chatInput.setRangeText(before + msg.text + after, selectionStart, selectionEnd, 'end');
+                        chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+                        chatInput.focus();
+                        break;
+                    }
+
                     case "command_output":
                         showCommandOutput(msg.title, msg.content);
                         break;
@@ -3956,6 +3986,25 @@ const createClientHTML = () => `
 
         let lastOptimisticText = "";
         let lastOptimisticTime = 0;
+        let speakingAgents = new Set();
+        function receiveVoiceState(msg) {
+            speakingAgents = new Set(msg.speech || []);
+            for (const button of chatContainer.querySelectorAll('.message-voice')) {
+                button.hidden = !speakingAgents.has(button.dataset.agent);
+            }
+            const mic = document.getElementById('btn-voice-mic');
+            mic.disabled = msg.busy;
+            mic.setAttribute('aria-pressed', String(msg.recording));
+            const label = msg.recording ? ${scriptText('mobile_voice_finish_dictation')} : ${scriptText('mobile_voice_dictate')};
+            mic.setAttribute('aria-label', label);
+            mic.title = label;
+        }
+        document.getElementById('btn-tray-voice').onclick = () => {
+            toggleDrawer(false);
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_open' }));
+        };
+        document.getElementById('btn-voice-mic').onclick = () =>
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_dictate' }));
 
         function refreshAgentBubbleColors() {
             chatContainer.querySelectorAll('.message-block.ai-block[data-sender]').forEach(block => {
@@ -4006,6 +4055,18 @@ const createClientHTML = () => `
             activityText(head, user ? displayUserName() : sender, 'span').className = 'message-author';
             const body = document.createElement('div');
             body.className = 'message-body';
+            if (!user) {
+                const play = activityText(head, '▶', 'button');
+                play.className = 'message-voice';
+                play.type = 'button';
+                play.dataset.agent = sender;
+                play.hidden = !speakingAgents.has(sender);
+                play.title = ${scriptText('mobile_voice_play')};
+                play.setAttribute('aria-label', play.title);
+                play.onclick = () => window.ReactNativeWebView?.postMessage(JSON.stringify({
+                    type: '_voice_play', agent: sender, text: body.voiceText || '',
+                }));
+            }
 
             card.append(head, body);
             block.appendChild(card);
@@ -4016,6 +4077,7 @@ const createClientHTML = () => `
         function renderBubbleContent(body, text, isMarkdown) {
             const { text: clean, images } = extractChatImages(text);
             const content = stripRichTags(clean);
+            body.voiceText = content;
             if (isMarkdown) {
                 body.innerHTML = renderMarkdownText(content);
             } else {
@@ -5056,6 +5118,9 @@ export default function App() {
     if (!password) return;
     await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
   }, []);
+  const voice = useVoice(TermuxNative, sendRequest, relayToWeb, termuxEmitter);
+  const { receive: receiveVoice, speak: speakVoice, open: openVoice, dictate: dictateVoice, reset: resetVoice } = voice;
+  const voiceReplies = useRef(new Map());
 
   const unlock = useCallback(async (password, initialize = false, save = false, reset = false) => {
     if (!password || pendingUnlock.current) return;
@@ -5136,12 +5201,16 @@ export default function App() {
       try {
         const message = JSON.parse(raw);
         if (message.type === 'ready') return;
+        if ((message.type === 'response' && message.action?.startsWith('voice_')) || message.type?.startsWith('voice_live_')) {
+          receiveVoice(message);
+          return;
+        }
         if (message.type === 'error' && message.code === 'ide_git_credential_alert') {
           Alert.alert(uiText('mobile_git_title'), bridgeError(message.code));
           return;
         }
         if (message.type === 'ai_delta') {
-          responsePreviews.set(message.agent, (message.content || '').slice(0, 1024));
+          responsePreviews.set(message.agent, (message.content || '').slice(0, 24000));
           drafts.set(message.agent, message);
           if (!draftTimer) draftTimer = setTimeout(flushDrafts, 80);
           return;
@@ -5260,6 +5329,7 @@ export default function App() {
             sendRequest({ action: 'get_global_settings' }).catch(() => {});
           } else if (message.code === 'authentication_required' || message.code === 'authentication_failed') {
             passwordRef.current = '';
+            resetVoice();
             ideVisible.current = false;
             appearanceVisible.current = false;
             terminalVisible.current = false;
@@ -5302,11 +5372,19 @@ export default function App() {
             }
           }
         }
+        receiveVoice(message);
+        if (message.cleared || message.action === 'load_session' || message.action === 'switch_team') voiceReplies.current.clear();
         if (message.type === 'ai_end') {
           if (AppState.currentState !== 'active') {
-            triggerBackgroundNotification(message.agent, responsePreviews.get(message.agent) || uiText('mobile_new_response_ready'));
+            triggerBackgroundNotification(message.agent, responsePreviews.get(message.agent)?.slice(0, 1024) || uiText('mobile_new_response_ready'));
           }
+          if (responsePreviews.has(message.agent)) voiceReplies.current.set(message.agent, responsePreviews.get(message.agent));
           responsePreviews.delete(message.agent);
+        } else if (message.type === 'turn_end') {
+          speakVoice(message.agent, voiceReplies.current.get(message.agent), true);
+          voiceReplies.current.delete(message.agent);
+        } else if (message.type === 'tool_call' || message.type === 'turn_start') {
+          voiceReplies.current.delete(message.agent);
         } else if (AppState.currentState !== 'active' && ['tool_result', 'tool_error'].includes(message.type)) {
           const label = message.type === 'tool_error' ? 'mobile_notify_tool_failed' : 'mobile_notify_tool_done';
           triggerBackgroundNotification(uiText(label, { agent: message.agent, tool: message.tool_name }),
@@ -5318,6 +5396,8 @@ export default function App() {
       }
     });
     const exitSub = termuxEmitter?.addListener('onLiteExit', ({ code }) => {
+      resetVoice();
+      voiceReplies.current.clear();
       clearStartupProbe();
       stopSessionBanner();
       passwordRef.current = '';
@@ -5364,7 +5444,7 @@ export default function App() {
       passwordRef.current = '';
       pendingUnlock.current = null;
     };
-  }, [addTermuxLog, relayMedia, relayToWeb, sendRequest]);
+  }, [addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveVoice, speakVoice, resetVoice]);
 
   function dismissGitRemote() {
     if (!gitRemoteForm) return;
@@ -5391,6 +5471,10 @@ export default function App() {
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (voice.form) {
+        if (!voice.busy) voice.close();
+        return true;
+      }
       if (gitRemoteForm) {
         dismissGitRemote();
         return true;
@@ -5415,7 +5499,7 @@ export default function App() {
       return false;
     });
     return () => backHandler.remove();
-  }, [gitRemoteForm, relayToWeb]);
+  }, [gitRemoteForm, relayToWeb, voice.form, voice.busy, voice.close]);
 
   useEffect(() => {
     if (!hasShareIntent || isInitializing || isLocked || !shareIntent) return;
@@ -5469,6 +5553,15 @@ export default function App() {
         return;
       }
       if (!passwordRef.current) return;
+
+      if (parsed.type === '_voice_open') { openVoice(); return; }
+      if (parsed.type === '_voice_dictate') { await dictateVoice(); return; }
+      if (parsed.type === '_voice_play') {
+        if (typeof parsed.agent === 'string' && typeof parsed.text === 'string') speakVoice(parsed.agent, parsed.text);
+        return;
+      }
+      if (typeof parsed.action === 'string' && parsed.action.startsWith('voice_')) return;
+      if (parsed.action === 'abort') voiceReplies.current.clear();
 
       if (parsed.type === '_ide_git_remote_form') {
         const { value, workspace, path, page, remote } = parsed;
@@ -5582,7 +5675,7 @@ export default function App() {
     } catch (_) {
       addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }
-  }, [addTermuxLog, relayToWeb, sendRequest]);
+  }, [addTermuxLog, relayToWeb, sendRequest, openVoice, dictateVoice, speakVoice]);
 
   const authColors = appearanceSurface.colors;
   const nativeRadius = { borderRadius: appearanceSurface.radius ?? 6 };
@@ -5644,6 +5737,7 @@ export default function App() {
             webViewReady.current = true;
             const queued = webQueue.current.splice(0);
             queued.forEach(relayToWeb);
+            voice.publish();
             if (passwordRef.current && refreshChatForLocale.current) {
               refreshChatForLocale.current = false;
               sendRequest({ action: 'get_current_chat' }).catch(() => {});
@@ -5664,6 +5758,10 @@ export default function App() {
           showsHorizontalScrollIndicator={false}
         />
       </View>
+
+      <NativeModalMotion visible={!!voice.form && !isLocked}>
+        <VoicePanel voice={voice} colors={authColors} radius={nativeRadius} haptic={tapHaptic} />
+      </NativeModalMotion>
 
       <NativeModalMotion visible={!!gitRemoteForm && !isLocked}>
         {gitRemoteForm && <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius, { backgroundColor: authColors.surface, borderColor: authColors.border }]}>

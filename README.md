@@ -84,6 +84,25 @@ release separately when you need its APK.
   directly. The preference is saved in Fedlite settings.
   Tool responses, shell output, and user-defined labels render as data.
 
+## Voice
+
+Open **Voice** from the chat drawer. Under **Agent speech**, choose an agent and a provider, save the profile, then use the play button on that agent’s replies. Automatic reading is optional per agent and plays new replies while the app is in the foreground. Mood adaptation adjusts speaking speed when the selected model supports it.
+
+- **ElevenLabs** requires your own API key. The defaults are Flash v2.5 for speech and Scribe v2 for dictation. Leave **Voice ID** empty to match an available default voice to the agent’s pronouns where possible. To use a custom voice, design and save it in the ElevenLabs dashboard, then enter its ID. The free subscription includes 10,000 monthly credits and three Voice Design slots. Free output is for non-commercial use with attribution. Usage depends on the selected model and account plan. [ElevenLabs pricing](https://elevenlabs.io/pricing) · [Billing and usage](https://elevenlabs.io/docs/overview/administration/billing)
+- **Compatible server** accepts an OpenAI-compatible base URL such as `http://192.168.1.2:8080/v1`, the server’s model identifier, and an optional voice name or ID for speech. Use a model that supports the audio endpoint you need. For llama.cpp, use one of the names reported by the server’s `/props` endpoint if choosing a voice explicitly. A compatible server can use a bearer key over HTTPS. [llama.cpp server reference](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
+
+Set **Dictation** independently. Tap the microphone to record and tap it again to transcribe. The app inserts the result into the composer for review. Voice profiles and keys are stored in the encrypted keyring. Reply text and recordings go to the provider selected for that action.
+
+**Live** opens a separate speech-to-speech session over a LAN WebSocket. Save the endpoint, then tap **Start live voice**. The app sends microphone audio while playing streamed replies. End the session in Voice or close the modal to stop the microphone.
+
+| Mode | Server |
+| --- | --- |
+| Realtime | A full-duplex Realtime server that accepts and returns mono PCM16, such as llama.cpp with a supported full-duplex model. [llama.cpp Realtime](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) |
+| Haru (SGLang) | Haru-4B served by SGLang-Omni with Realtime enabled, typically at `ws://SERVER:8000/v1/realtime`. Optionally enter a character card and a workspace-relative PCM16 WAV reference. SGLang limits reference audio to 30 seconds and 1 MiB. [Haru serving guide](https://sgl-project.github.io/sglang-omni/cookbook/haru.html) |
+| Nemotron VoiceChat | NemotronLabs VoiceChat 11B behind a Realtime bridge, such as the llama.cpp-based GGUF server at `ws://SERVER:9070/v1/realtime`. [Nemotron GGUF Realtime bridge](https://github.com/mkotyushev/nemotron-voicechat-realtime-gguf) |
+
+Live sessions use their own server-side conversation, with microphone input and spoken replies in Voice. Use `wss://` for servers that require a bearer key.
+
 ## Mobile IDE
 
 Use `/ide` or the workspace button to browse files, and `/ide path` to open a
