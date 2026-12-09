@@ -517,7 +517,7 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
 
 test('The drawer Voice switch persists independently and keeps Voice settings accessible', () => {
     const app = read('App.js');
-    assert.ok(app.indexOf('id="btn-tray-voice"') < app.indexOf('id="btn-tray-new-chat"'));
+    assert.match(app, /class="sidebar-footer">\s*<div class="drawer-voice-row">[\s\S]*?id="btn-tray-voice-switch"[\s\S]*?<\/div>\s*<button class="tray-action-btn" id="btn-tray-settings">/);
     assert.doesNotMatch(app, /id="btn-tray-termux"/);
     assert.match(app, /id="btn-header-termux"/);
     const snippet = app.slice(app.indexOf('        const voiceSwitch ='), app.indexOf('        function refreshAgentBubbleColors()'));
