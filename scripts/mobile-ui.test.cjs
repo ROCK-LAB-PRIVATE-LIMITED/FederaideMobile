@@ -394,6 +394,7 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
             if (event.type === 'voice_haptic') vibrations.push(event.hold);
             else published.push(event);
         });
+        voice.setEnabled(true);
         voice.receive({ status: { team: '/team', session_id: 'one' } });
         voice.receive({ type: 'response', action: 'voice_get', team: '/team', ok: true,
             speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'compatible' } },
@@ -448,6 +449,24 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
             team: '/team', session_id: 'two', transcript: 'A draft' });
         assert.equal(published.at(-1).type, 'voice_transcript');
         assert.equal(published.at(-1).text, 'A draft');
+        voice.speak('Rita', 'A new reply', true);
+        const speech = sent.at(-1);
+        await voice.dictate('start');
+        voice.setEnabled(false);
+        assert.equal(published.at(-1).recording, false);
+        assert.equal(published.at(-1).speech.length, 0);
+        const requestsBefore = sent.length;
+        await voice.dictate('start');
+        voice.speak('Rita', 'Muted reply', true);
+        assert.equal(sent.length, requestsBefore);
+        voice.receive({ type: 'response', action: 'voice_speak', id: speech.id, ok: true,
+            team: '/team', session_id: 'two', audio_paths: ['/cache/muted.wav'] });
+        assert.equal(played.length, 0);
+        voice.setEnabled(true);
+        assert.equal(published.at(-1).speech.join(','), 'Rita,Mira');
+        await voice.dictate('start');
+        assert.equal(published.at(-1).recording, true);
+        await voice.dictate('cancel');
         assert.equal(sent.filter(request => request.action === 'input').length, 0);
     })()`, runtime);
 });
@@ -472,6 +491,7 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
         setTimeout: fn => { timeout = fn; },
         clearTimeout: () => { timeout = undefined; },
         vibrateSend: () => phases.push('tap'),
+        voiceEnabled: true,
         submitPrompt: () => { submits++; },
     });
     const touch = { isPrimary: true, button: 0, pointerId: 1, pointerType: 'touch', detail: 1 };
@@ -493,6 +513,35 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
     assert.deepEqual(phases.slice(-3), ['tap', 'start', 'cancel']);
     button.onclick({ detail: 0 });
     assert.equal(submits, 2);
+});
+
+test('The drawer Voice switch persists independently and keeps Voice settings accessible', () => {
+    const app = read('App.js');
+    assert.ok(app.indexOf('id="btn-tray-voice"') < app.indexOf('id="btn-tray-new-chat"'));
+    assert.doesNotMatch(app, /id="btn-tray-termux"/);
+    assert.match(app, /id="btn-header-termux"/);
+    const snippet = app.slice(app.indexOf('        const voiceSwitch ='), app.indexOf('        function refreshAgentBubbleColors()'));
+    const storage = new Map();
+    const messages = [];
+    const switchButton = { setAttribute: (name, value) => { switchButton[name] = value; } };
+    const settingsButton = {};
+    const runtime = {
+        document: { getElementById: id => id === 'btn-tray-voice-switch' ? switchButton : settingsButton },
+        localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+        window: { ReactNativeWebView: { postMessage: payload => { messages.push(JSON.parse(payload)); } } },
+        toggleDrawer: () => {},
+    };
+    vm.runInNewContext(snippet, { ...runtime });
+    assert.deepEqual(messages.at(-1), { type: '_voice_enabled', enabled: true });
+    switchButton.onclick();
+    assert.equal(switchButton['aria-checked'], 'false');
+    assert.deepEqual(messages.at(-1), { type: '_voice_enabled', enabled: false });
+    settingsButton.onclick();
+    assert.deepEqual(messages.at(-1), { type: '_voice_open' });
+    vm.runInNewContext(snippet, { ...runtime });
+    assert.equal(switchButton['aria-checked'], 'false');
+    switchButton.onclick();
+    assert.equal(switchButton['aria-checked'], 'true');
 });
 
 test('Send vibration uses the WebView actuator and falls back when it rejects the pulse', () => {

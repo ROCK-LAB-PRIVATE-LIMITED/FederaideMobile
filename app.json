@@ -12,7 +12,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/launcher-foreground.png",
-        "backgroundColor": "#060709"
+        "backgroundImage": "./assets/launcher-background.png"
       },
       "package": "in.rocklab.federaide",
       "permissions": ["android.permission.VIBRATE", "android.permission.RECORD_AUDIO"],

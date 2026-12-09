@@ -2400,3 +2400,4 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_voice_whisper_multilingual","Multilingual","বহুভাষিক","बहुभाषी"
 "mobile_voice_whisper_interrupted","The on-device Whisper process ended before transcription finished.","লেখায় রূপান্তর শেষ হওয়ার আগে ডিভাইসে Whisper প্রক্রিয়া বন্ধ হয়েছে।","बोली को लिखना पूरा होने से पहले डिवाइस पर Whisper प्रक्रिया बंद हो गई।"
 "mobile_voice_whisper_no_output","Whisper ended without returning a transcript.","Whisper লেখা না দিয়েই শেষ হয়েছে।","Whisper ने बिना लिप्यंतरण दिए काम समाप्त किया।"
+"mobile_voice_enabled","Enable voice","কণ্ঠ চালু করুন","आवाज़ चालू करें"

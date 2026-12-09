@@ -362,6 +362,57 @@ const createClientHTML = () => `
         .tray-action-btn:hover { color: var(--text-main); }
         .tray-action-btn svg { width: 16px; height: 16px; fill: currentColor; }
 
+        .drawer-voice-row {
+            display: flex;
+            align-items: center;
+            gap: .5rem;
+            margin: 0 1.25rem .7rem;
+        }
+        .drawer-voice-row .tray-action-btn {
+            flex: 1;
+            min-height: 44px;
+        }
+        .drawer-voice-switch {
+            display: grid;
+            place-items: center;
+            width: 48px;
+            min-height: 44px;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            cursor: pointer;
+        }
+        .drawer-voice-track {
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            width: 38px;
+            height: 22px;
+            padding: 2px;
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--ui-radius);
+            background: var(--bg-card);
+            transition: background-color .16s ease;
+        }
+        .drawer-voice-track::before {
+            content: '';
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            transition: transform .16s ease, background-color .16s ease;
+        }
+        .drawer-voice-switch[aria-checked="true"] .drawer-voice-track {
+            background: var(--brand-primary);
+        }
+        .drawer-voice-switch[aria-checked="true"] .drawer-voice-track::before {
+            transform: translateX(16px);
+            background: var(--theme-on-primary);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .drawer-voice-track, .drawer-voice-track::before { transition: none; }
+        }
+
         /* --- MAIN APP VIEWPORT --- */
         #app-main {
             --chat-header-height: 56px;
@@ -1317,6 +1368,17 @@ const createClientHTML = () => `
             </button>
         </div>
 
+        <div class="drawer-voice-row">
+            <button class="tray-action-btn" id="btn-tray-voice">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11z"/></svg>
+                <span>${htmlText('mobile_voice_title')}</span>
+            </button>
+            <button type="button" class="drawer-voice-switch" id="btn-tray-voice-switch" role="switch"
+                aria-checked="true" aria-label="${htmlText('mobile_voice_enabled')}">
+                <span class="drawer-voice-track" aria-hidden="true"></span>
+            </button>
+        </div>
+
         <button class="btn-new-chat-tray" id="btn-tray-new-chat">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
             <span>${htmlText("mobile_new_conversation")}</span>
@@ -1329,10 +1391,6 @@ const createClientHTML = () => `
         </div>
 
         <div class="sidebar-footer">
-            <button class="tray-action-btn" id="btn-tray-termux">
-                <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.58-2.59L7.5 9l4 4-4 4z"/></svg>
-                <span>${htmlText("mobile_lite_terminal")}</span>
-            </button>
             <button class="tray-action-btn" id="btn-tray-settings">
                 <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
                 <span>${htmlText("mobile_global_settings")}</span>
@@ -1344,10 +1402,6 @@ const createClientHTML = () => `
             <button class="tray-action-btn" id="btn-tray-inner-life">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l3-6 4 12 3-6h4M4.8 8A8 8 0 0 1 19 7M5 17a8 8 0 0 0 14-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span>${htmlText("mobile_lite_inner_life")}</span>
-            </button>
-            <button class="tray-action-btn" id="btn-tray-voice">
-                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11z"/></svg>
-                <span>${htmlText('mobile_voice_title')}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-schedules" style="display: none;">
                 <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
@@ -3265,10 +3319,6 @@ const createClientHTML = () => `
             toggleDrawer(false);
         };
 
-        document.getElementById('btn-tray-termux').onclick = () => {
-            toggleDrawer(false);
-            showTerminal(false);
-        };
         document.getElementById('btn-tray-inner-life').onclick = () => {
             toggleDrawer(false);
             openInnerLife();
@@ -4017,7 +4067,8 @@ const createClientHTML = () => `
             status.classList.toggle('error', !!msg.error);
             const send = document.getElementById('btn-send');
             send.classList.toggle('recording', !!msg.recording);
-            send.title = msg.recording ? ${scriptText('mobile_voice_release_dictation')} : ${scriptText('mobile_voice_send_or_dictate')};
+            send.title = msg.recording ? ${scriptText('mobile_voice_release_dictation')} :
+                voiceEnabled ? ${scriptText('mobile_voice_send_or_dictate')} : ${scriptText('mobile_send_enter')};
             send.setAttribute('aria-label', send.title);
         }
         let voiceBubbleSequence = 0;
@@ -4041,6 +4092,20 @@ const createClientHTML = () => `
             button.title = msg.pending ? ${scriptText('mobile_voice_synthesizing')} : ${scriptText('mobile_voice_play')};
             button.setAttribute('aria-label', button.title);
         }
+        const voiceSwitch = document.getElementById('btn-tray-voice-switch');
+        const voicePreference = 'federaide-voice-enabled';
+        let voiceEnabled = true;
+        try { voiceEnabled = localStorage.getItem(voicePreference) !== 'off'; } catch (_) {}
+        function syncVoiceEnabled() {
+            voiceSwitch.setAttribute('aria-checked', String(voiceEnabled));
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_enabled', enabled: voiceEnabled }));
+        }
+        voiceSwitch.onclick = () => {
+            voiceEnabled = !voiceEnabled;
+            try { localStorage.setItem(voicePreference, voiceEnabled ? 'on' : 'off'); } catch (_) {}
+            syncVoiceEnabled();
+        };
+        syncVoiceEnabled();
         document.getElementById('btn-tray-voice').onclick = () => {
             toggleDrawer(false);
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_open' }));
@@ -4405,7 +4470,8 @@ const createClientHTML = () => `
             press.timer = setTimeout(() => {
                 press.held = true;
                 suppressSendClick = true;
-                voiceHold('start');
+                press.dictating = voiceEnabled;
+                if (press.dictating) voiceHold('start');
             }, 400);
         });
         function finishSendPress(event) {
@@ -4414,9 +4480,8 @@ const createClientHTML = () => `
             sendPress = null;
             clearTimeout(press.timer);
             if (press.held) {
-                voiceHold(event.type === 'pointerup' ? 'release' : 'cancel');
-            }
-            else if (event.type === 'pointerup') {
+                if (press.dictating) voiceHold(event.type === 'pointerup' ? 'release' : 'cancel');
+            } else if (event.type === 'pointerup') {
                 const over = document.elementFromPoint(event.clientX, event.clientY);
                 suppressSendClick = !sendButton.contains(over);
             }
@@ -5208,7 +5273,7 @@ export default function App() {
     await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
   }, []);
   const voice = useVoice(TermuxNative, sendRequest, relayToWeb);
-  const { receive: receiveVoice, speak: speakVoice, open: openVoice, dictate: dictateVoice, reset: resetVoice } = voice;
+  const { receive: receiveVoice, speak: speakVoice, open: openVoice, dictate: dictateVoice, setEnabled: setVoiceEnabled, reset: resetVoice } = voice;
   const voiceReplies = useRef(new Map());
 
   const unlock = useCallback(async (password, initialize = false, save = false, reset = false) => {
@@ -5645,6 +5710,10 @@ export default function App() {
         TermuxNative?.uiHaptic?.(parsed.hold === true)?.catch(() => {});
         return;
       }
+      if (parsed.type === '_voice_enabled') {
+        if (typeof parsed.enabled === 'boolean') setVoiceEnabled(parsed.enabled);
+        return;
+      }
       if (!passwordRef.current) return;
 
       if (parsed.type === '_voice_open') { openVoice(); return; }
@@ -5771,7 +5840,7 @@ export default function App() {
     } catch (_) {
       addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }
-  }, [addTermuxLog, relayToWeb, sendRequest, openVoice, dictateVoice, speakVoice]);
+  }, [addTermuxLog, relayToWeb, sendRequest, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
 
   const authColors = appearanceSurface.colors;
   const nativeRadius = { borderRadius: appearanceSurface.radius ?? 6 };

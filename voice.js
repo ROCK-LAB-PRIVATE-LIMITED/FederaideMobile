@@ -18,6 +18,7 @@ export function useVoice(native, sendRequest, relay) {
   const downloadRequest = useRef('');
   const requests = useRef(0);
   const config = useRef(null);
+  const enabled = useRef(false);
   const context = useRef({ team: '', session: '' });
   const openRequest = useRef('');
   const saveRequest = useRef('');
@@ -35,7 +36,7 @@ export function useVoice(native, sendRequest, relay) {
     relay({ type: 'voice_state', recording: recordingNow, busy: !!dictating.current,
       text: error ? uiText('mobile_' + error) : recordingNow ? uiText('mobile_voice_recording_now') :
         dictating.current ? uiText('mobile_voice_transcribing') : '', error: !!error,
-      speech: Object.entries(config.current?.speech || {}).filter(([, p]) => p.provider).map(([name]) => name) });
+      speech: enabled.current ? Object.entries(config.current?.speech || {}).filter(([, p]) => p.provider).map(([name]) => name) : [] });
   }, [relay]);
   const close = useCallback(() => {
     openRequest.current = '';
@@ -72,6 +73,15 @@ export function useVoice(native, sendRequest, relay) {
     stopSpeech();
     publish();
   }, [endDictation, native, publish, stopSpeech]);
+  const setEnabled = useCallback(value => {
+    if (enabled.current === value) {
+      publish();
+      return;
+    }
+    enabled.current = value;
+    if (value) publish();
+    else cancelAudio();
+  }, [cancelAudio, publish]);
   const reset = useCallback(() => {
     config.current = null;
     context.current = { team: '', session: '' };
@@ -104,7 +114,7 @@ export function useVoice(native, sendRequest, relay) {
 
   const speak = useCallback((agent, text, auto = false, bubble) => {
     const profile = config.current?.speech?.[agent];
-    if (!profile?.provider || (auto && !profile.auto) || !text || AppState.currentState !== 'active') return;
+    if (!enabled.current || !profile?.provider || (auto && !profile.auto) || !text || AppState.currentState !== 'active') return;
     if (recording.current || playbackRequests.current.size >= 4) return;
     text = text.slice(0, 24000);
     if (Array.from(playbackRequests.current.values()).some(item => item.agent === agent && item.text === text)) return;
@@ -141,7 +151,7 @@ export function useVoice(native, sendRequest, relay) {
       try {
         path = await native.stopVoiceRecording();
       } finally {
-        relay({ type: 'voice_haptic', hold: false });
+        if (dictating.current === request) relay({ type: 'voice_haptic', hold: false });
       }
       if (dictating.current !== request || scope !== context.current) {
         await native.deleteVoiceAudio(path);
@@ -158,6 +168,7 @@ export function useVoice(native, sendRequest, relay) {
   }, [endDictation, native, publish, relay, reportDictationError, sendRequest]);
 
   const dictate = useCallback(async phase => {
+    if (!enabled.current) return;
     if (phase !== 'start') {
       const start = recording.current;
       if (!start || start.starting) {
@@ -349,7 +360,7 @@ export function useVoice(native, sendRequest, relay) {
     });
   }
   return { form, setForm, busy, select, save, close, stopSpeech, speak, dictate, receive, open, reset, publish,
-    downloadWhisper, download, whisperModels };
+    downloadWhisper, download, whisperModels, setEnabled };
 }
 
 const providers = [['', 'mobile_voice_off'], ['elevenlabs', 'mobile_voice_elevenlabs'], ['compatible', 'mobile_voice_compatible']];
