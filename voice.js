@@ -141,7 +141,7 @@ export function useVoice(native, sendRequest, relay) {
       try {
         path = await native.stopVoiceRecording();
       } finally {
-        native.uiHaptic?.(false)?.catch(() => {});
+        relay({ type: 'voice_haptic', hold: false });
       }
       if (dictating.current !== request || scope !== context.current) {
         await native.deleteVoiceAudio(path);
@@ -155,14 +155,14 @@ export function useVoice(native, sendRequest, relay) {
       endDictation(request);
       reportDictationError(reading ? 'voice_recording' : 'voice_dictation_connection');
     }
-  }, [endDictation, native, publish, reportDictationError, sendRequest]);
+  }, [endDictation, native, publish, relay, reportDictationError, sendRequest]);
 
   const dictate = useCallback(async phase => {
     if (phase !== 'start') {
       const start = recording.current;
       if (!start || start.starting) {
         if (start) start.ended = phase;
-        if (phase === 'release') native.uiHaptic?.(false)?.catch(() => {});
+        if (phase === 'release') relay({ type: 'voice_haptic', hold: false });
         return;
       }
       if (phase === 'release') await finishDictation(start);
@@ -216,7 +216,7 @@ export function useVoice(native, sendRequest, relay) {
         return;
       }
       start.starting = false;
-      native.uiHaptic?.(true)?.catch(() => {});
+      relay({ type: 'voice_haptic', hold: true });
       publish(true);
     } catch (_) {
       if (recording.current === start) {
@@ -226,7 +226,7 @@ export function useVoice(native, sendRequest, relay) {
     } finally {
       openingMic.current = false;
     }
-  }, [finishDictation, native, open, publish, reportDictationError, stopSpeech]);
+  }, [finishDictation, native, open, publish, relay, reportDictationError, stopSpeech]);
 
   const receive = useCallback((message) => {
     const status = message.status;

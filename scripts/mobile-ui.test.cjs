@@ -375,7 +375,6 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'mic' }, RESULTS: { GRANTED: 'granted' } },
         native: {
             startVoiceRecording: async () => {},
-            uiHaptic: async hold => { vibrations.push(hold); },
             stopVoiceRecording: async () => {
                 assert.equal(vibrations.at(-1), true);
                 return '/cache/fedlite-voice-record-test.wav';
@@ -391,7 +390,10 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
     vm.runInContext(controller, runtime);
     await vm.runInContext(`(async () => {
-        const voice = useVoice(native, async (request, _, id) => sent.push({ ...request, id }), event => published.push(event));
+        const voice = useVoice(native, async (request, _, id) => sent.push({ ...request, id }), event => {
+            if (event.type === 'voice_haptic') vibrations.push(event.hold);
+            else published.push(event);
+        });
         voice.receive({ status: { team: '/team', session_id: 'one' } });
         voice.receive({ type: 'response', action: 'voice_get', team: '/team', ok: true,
             speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'compatible' } },
@@ -469,7 +471,7 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
         window: { ReactNativeWebView: { postMessage: content => { const message = JSON.parse(content); phases.push(message.phase || message.type); } } },
         setTimeout: fn => { timeout = fn; },
         clearTimeout: () => { timeout = undefined; },
-        sendUIHaptic: () => phases.push('_ui_haptic'),
+        vibrateSend: () => phases.push('tap'),
         submitPrompt: () => { submits++; },
     });
     const touch = { isPrimary: true, button: 0, pointerId: 1, pointerType: 'touch', detail: 1 };
@@ -478,19 +480,32 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
     pointer('pointerup');
     button.onclick(touch);
     assert.equal(submits, 1);
-    assert.deepEqual(phases, ['_ui_haptic']);
+    assert.deepEqual(phases, ['tap']);
     pointer('pointerdown');
     timeout();
     pointer('pointerup');
     button.onclick(touch);
     assert.equal(submits, 1);
-    assert.deepEqual(phases, ['_ui_haptic', '_ui_haptic', 'start', 'release']);
+    assert.deepEqual(phases, ['tap', 'tap', 'start', 'release']);
     pointer('pointerdown');
     timeout();
     pointer('pointercancel');
-    assert.deepEqual(phases.slice(-3), ['_ui_haptic', 'start', 'cancel']);
+    assert.deepEqual(phases.slice(-3), ['tap', 'start', 'cancel']);
     button.onclick({ detail: 0 });
     assert.equal(submits, 2);
+});
+
+test('Send vibration uses the WebView actuator and falls back when it rejects the pulse', () => {
+    const script = read('App.js').split('    function vibrateSend')[1].split('    const soundFX')[0];
+    const pulses = [], fallback = [];
+    let allowed = true;
+    vm.runInNewContext('function vibrateSend' + script + 'vibrateSend(); vibrateSend(true); reject(); vibrateSend(true);', {
+        navigator: { vibrate: duration => { pulses.push(duration); return allowed; } },
+        window: { ReactNativeWebView: { postMessage: raw => fallback.push(JSON.parse(raw)) } },
+        reject: () => { allowed = false; },
+    });
+    assert.deepEqual(pulses, [65, 160, 160]);
+    assert.deepEqual(fallback, [{ type: '_send_vibration', hold: true }]);
 });
 
 test('expanded IDE folders connect nested icons and keep marks beside file actions', () => {

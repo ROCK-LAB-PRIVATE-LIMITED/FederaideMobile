@@ -124,6 +124,7 @@ import {
   ScrollView,
   useWindowDimensions,
   AppState,
+  Vibration,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { NativeModules } from 'react-native';
@@ -2205,6 +2206,12 @@ const createClientHTML = () => `
         document.addEventListener(evt, () => getAudioCtx(), { once: true });
     });
 
+    function vibrateSend(hold = false) {
+        const duration = hold ? 160 : 65;
+        if (navigator.vibrate?.(duration)) return;
+        window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_send_vibration', hold }));
+    }
+
     const soundFX = {
         // Crisp whoosh/pop on prompt submission (restored original tone with boosted volume)
         send: () => {
@@ -2221,8 +2228,6 @@ const createClientHTML = () => `
                 osc.connect(gain); gain.connect(ctx.destination);
                 osc.start(now); osc.stop(now + 0.10);
 
-                // Single strong 200ms continuous vibration pulse
-                if (navigator.vibrate) navigator.vibrate(200);
             } catch(e) {}
         },
         // Double electronic tech blip for tool calls & tool authorization
@@ -3650,6 +3655,10 @@ const createClientHTML = () => `
                         else showNotice(msg.content);
                         break;
 
+                    case "voice_haptic":
+                        vibrateSend(msg.hold === true);
+                        break;
+
                     case "voice_state":
                         receiveVoiceState(msg);
                         break;
@@ -4388,7 +4397,7 @@ const createClientHTML = () => `
         }
         sendButton.addEventListener('pointerdown', event => {
             if (event.isPrimary === false || event.button !== 0 || sendPress) return;
-            sendUIHaptic();
+            vibrateSend();
             suppressSendClick = false;
             const press = { pointer: event.pointerId, held: false };
             sendPress = press;
@@ -4419,7 +4428,7 @@ const createClientHTML = () => `
         sendButton.onclick = event => {
             const keyboard = event.detail === 0 && !event.pointerType;
             if (!suppressSendClick || keyboard) {
-                if (keyboard) sendUIHaptic();
+                if (keyboard) vibrateSend();
                 submitPrompt();
             }
             suppressSendClick = false;
@@ -5626,6 +5635,10 @@ export default function App() {
         const colors = Object.fromEntries(Object.entries(parsed.colors || {}).filter(([key, color]) =>
           ['surface', 'card', 'border', 'fg', 'muted', 'primary', 'onPrimary', 'error'].includes(key) && /^#[a-f0-9]{6}$/i.test(color)));
         setAppearanceSurface({ background: parsed.background, light: parsed.light === true, colors: { ...defaultNativeColors, ...colors }, radius });
+        return;
+      }
+      if (parsed.type === '_send_vibration') {
+        if (Platform.OS === 'android') Vibration.vibrate(parsed.hold === true ? 160 : 65);
         return;
       }
       if (parsed.type === '_ui_haptic') {
