@@ -114,7 +114,8 @@ sends the password directly to the bridge from native React code. It keeps
 the password out of WebView messages, command-line arguments, and environment
 variables. The initial protocol announcement contains only version metadata.
 
-An existing `FederateWorkspace` directory continues to be used for files.
+The app starts in `~/FedLiteWorkspace`. You can open an existing
+`~/FederateWorkspace` from the IDE or set it as your working directory for the session.
 The Lite agent data, settings, chats, and keystore use the Lite format.
 Python-era agent configuration, chat history, scheduled routines, and
 credentials are retained on disk and require a separate migration. The

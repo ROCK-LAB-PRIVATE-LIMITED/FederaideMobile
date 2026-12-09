@@ -1,5 +1,6 @@
 import { htmlText, scriptTextMap } from './uiText';
 import { ideCSVCode } from './ideCsv';
+import { ideFileIcons } from './ideFileIcons';
 import { ideGitMarkup, ideGitStyles, ideGitView } from './ideGitView';
 
 export const ideMarkup = () => `
@@ -156,9 +157,14 @@ export const ideStyles = `
         content: ''; position: absolute; inset-inline-start: var(--tree-axis); inset-block: calc(50% + .44rem) 0;
         border-inline-start: 1px solid var(--tree-line); pointer-events: none;
     }
-    .ide-tree-glyph-nerd { display: none; font-family: var(--font-mono); font-size: 1rem; }
-    :root[data-nerd-font="true"] .ide-tree-glyph-nerd { display: inline; }
-    :root[data-nerd-font="true"] .ide-tree-glyph-fallback { display: none; }
+    #mobile-ide .ide-tree-icon { font-family: system-ui, sans-serif; }
+    #mobile-ide .ide-tree-icon[data-nerd="true"] { font-family: var(--font-mono); font-size: 1rem; }
+    .ide-tree-parent { position: relative; }
+    .ide-tree-parent[data-has-children="true"]::after {
+        content: ''; position: absolute; inset-inline-start: calc(var(--tree-column) + var(--tree-axis));
+        inset-block: calc(50% + .48rem) 0; border-inline-start: 1px solid var(--tree-line); pointer-events: none;
+    }
+    .ide-tree-root { padding-inline-start: var(--tree-column); }
     .ide-tree-message { display: flex; gap: .4rem; align-items: center; min-height: 1.95rem; color: var(--text-muted); font-size: .78rem; }
     .ide-file-row input {
         accent-color: var(--brand-teal); flex: 0 0 auto; width: .9rem; height: .9rem; margin: 0 .4rem;
@@ -293,6 +299,10 @@ export const ideView = () => String.raw`
         let ideRequestSequence = 0;
         let ideConfirm = null;
         let ideRunners = null;
+        let ideShowHidden = false;
+        let ideClipboard = null;
+        let ideTransferPending = false;
+        const ideIcons = ${JSON.stringify(ideFileIcons)};
         ${ideGitView()}
 
         function ideNotice(text = '', error = false) {
@@ -354,6 +364,31 @@ export const ideView = () => String.raw`
 
         function ideParentPath(path) {
             return path.split('/').slice(0, -1).join('/') || '.';
+        }
+
+        function ideFolderName(path) {
+            return path.split('/').filter(Boolean).at(-1) || '/';
+        }
+
+        function ideFileGlyph(name) {
+            let suffix = name.toLowerCase();
+            if (Object.hasOwn(ideIcons.names, suffix)) return ideIcons.names[suffix];
+            for (let dot = suffix.indexOf('.'); dot >= 0; dot = suffix.indexOf('.')) {
+                suffix = suffix.slice(dot + 1);
+                if (Object.hasOwn(ideIcons.extensions, suffix)) return ideIcons.extensions[suffix];
+            }
+            return '';
+        }
+
+        function renderIDEFileIcon(icon) {
+            const glyph = icon.dataset.ideGlyph;
+            const available = typeof appearanceHasFileGlyph === 'function' && appearanceHasFileGlyph(glyph);
+            icon.dataset.nerd = String(available);
+            icon.textContent = available ? glyph : '📄';
+        }
+
+        function refreshIDEFileIcons() {
+            for (const icon of ideBrowser.querySelectorAll('[data-ide-glyph]')) renderIDEFileIcon(icon);
         }
 
         function showIDEFolder() {
@@ -501,7 +536,7 @@ export const ideView = () => String.raw`
             loadIDEPath(path);
         }
 
-        function loadIDEPath(path, replaceFile = null) {
+        function loadIDEPath(path, replaceFile = null, afterDirectory = null) {
             const key = ideFileKey(ideWorkspace, path);
             if (!replaceFile && ideFiles.has(key)) { activateIDETab(ideFiles.get(key)); return; }
             const sequence = ++ideOpenSequence;
@@ -537,6 +572,7 @@ export const ideView = () => String.raw`
                     for (const path of state.expanded) {
                         if (!state.children.has(path)) loadIDETreeBranch(state, path);
                     }
+                    afterDirectory?.();
                 } else {
                     const key = ideFileKey(msg.workspace, msg.path);
                     let file = ideFiles.get(key);
@@ -547,11 +583,11 @@ export const ideView = () => String.raw`
             });
         }
 
-        function refreshIDEFolder() {
+        function refreshIDEFolder(afterDirectory) {
             const state = ideDirectory.get(ideWorkspace);
             if (!ideRoot.hidden && !ideBrowser.hidden && state) {
                 state.children.clear();
-                loadIDEPath(state.path);
+                loadIDEPath(state.path, null, afterDirectory);
             }
         }
 
@@ -564,16 +600,77 @@ export const ideView = () => String.raw`
             const list = document.getElementById('ide-actions-list');
             list.replaceChildren();
             for (const [label, action] of actions) {
-                ideButton(list, label, () => { dismissIDEActions(); action(); });
+                const button = ideButton(list, label, () => { dismissIDEActions(); action?.(); });
+                button.disabled = !action;
             }
             ideButton(list, ideLabels.close, dismissIDEActions);
             ideActions.hidden = false;
         }
 
-        function shareIDEPath(path) {
+        function shareIDEPath(path, args) {
             ideNotice();
-            ideRequest('ide_share', { path, workspace: ideWorkspace }, msg => {
+            ideRequest('ide_share', { path, args, workspace: ideWorkspace }, msg => {
                 if (!msg.ok) ideNotice(msg.error, true);
+            });
+        }
+
+        function stageIDESelection(operation, state) {
+            const paths = [...state.marked].filter(path => {
+                for (let parent = ideParentPath(path); parent !== '.'; parent = ideParentPath(parent)) {
+                    if (state.marked.has(parent)) return false;
+                }
+                return true;
+            });
+            ideClipboard = { workspace: ideWorkspace, operation, paths };
+            ideNotice(operation === 'cut' ? ideLabels.cut_marked : ideLabels.copy_marked);
+        }
+
+        function pasteIDEClipboard(directory) {
+            if (ideTransferPending || ideClipboard?.workspace !== ideWorkspace) return;
+            const clipboard = ideClipboard;
+            const { workspace, operation, paths } = clipboard;
+            ideTransferPending = true;
+            ideNotice(ideLabels.transferring);
+            ideRequest('ide_paste', { workspace, operation, path: directory, args: paths }, msg => {
+                ideTransferPending = false;
+                const completed = msg.completed || [];
+                const current = ideDirectory.get(workspace);
+                if (operation === 'cut' && completed.length) {
+                    const movedSource = path => completed.find(source => path === source || path.startsWith(source + '/'));
+                    for (const path of current?.marked || []) if (movedSource(path)) current.marked.delete(path);
+                    for (const path of current?.expanded || []) if (movedSource(path)) current.expanded.delete(path);
+                    for (const tab of [...ideFiles.values()]) {
+                        if (tab.workspace !== workspace) continue;
+                        const source = movedSource(tab.path);
+                        if (!source) continue;
+                        const name = source.split('/').pop();
+                        const newPath = (directory === '.' ? name : directory + '/' + name) + tab.path.slice(source.length);
+                        if (newPath === tab.path) continue;
+                        ideFiles.delete(tab.key);
+                        if (tab.kind === 'media') {
+                            tab.node.remove();
+                            const replacement = createIDEMedia({ workspace, path: newPath, media_kind: tab.mediaKind });
+                            if (ideActive === tab) activateIDETab(replacement);
+                            else replacement.node.hidden = true;
+                        } else {
+                            tab.path = newPath;
+                            tab.key = ideFileKey(workspace, newPath);
+                            tab.editor.setAttribute('aria-label', formatMobileText(ideLabels.edit_file, { file: newPath }));
+                            ideFiles.set(tab.key, tab);
+                        }
+                    }
+                }
+                if (clipboard === ideClipboard && (operation === 'cut' || !msg.ok) && completed.length) {
+                    const remaining = paths.filter(path => !completed.includes(path));
+                    ideClipboard = remaining.length ? { ...clipboard, paths: remaining } : null;
+                }
+                if (workspace !== ideWorkspace || ideRoot.hidden) return;
+                const showResult = () => ideNotice(msg.ok ? ideLabels.transfer_done : completed.length
+                    ? formatMobileText(ideLabels.transfer_partial, { count: completed.length, error: msg.error })
+                    : msg.error, !msg.ok);
+                if (completed.length && !ideBrowser.hidden) refreshIDEFolder(showResult);
+                else showResult();
+                renderIDETabs();
             });
         }
 
@@ -663,7 +760,7 @@ export const ideView = () => String.raw`
         function createIDEMedia(msg) {
             const node = activityText(ideBuffers, '');
             node.className = 'ide-buffer';
-            const tab = { kind: 'media', node, key: ideFileKey(msg.workspace, msg.path), path: msg.path, workspace: msg.workspace };
+            const tab = { kind: 'media', node, key: ideFileKey(msg.workspace, msg.path), path: msg.path, workspace: msg.workspace, mediaKind: msg.media_kind };
             ideFiles.set(tab.key, tab);
             const toolbar = activityText(node, '');
             toolbar.className = 'ide-toolbar ide-ribbon-actions';
@@ -717,26 +814,34 @@ export const ideView = () => String.raw`
             renderIDETabs();
             const crumbs = document.getElementById('ide-breadcrumb');
             crumbs.replaceChildren();
-            ideButton(crumbs, ideLabels.title, () => loadIDEPath('.'));
+            const rootName = ideFolderName(ideWorkspace);
+            ideButton(crumbs, rootName, () => loadIDEPath('.'));
             if (state.path !== '.') {
                 const parts = state.path.split('/');
                 parts.forEach((part, index) => ideButton(crumbs, part, () => loadIDEPath(parts.slice(0, index + 1).join('/'))));
             }
+            crumbs.lastElementChild?.setAttribute('aria-current', 'location');
+            crumbs.scrollLeft = crumbs.scrollWidth;
             const list = document.getElementById('ide-file-list');
             const position = list.scrollTop;
             list.replaceChildren();
-            {
-                const parentRow = activityText(list, '');
-                parentRow.className = 'ide-file-row';
+            let parentRow;
+            if (state.path !== '.' || ideWorkspace !== '/') {
+                parentRow = activityText(list, '');
+                parentRow.className = 'ide-file-row ide-tree-parent';
                 const icon = activityText(parentRow, '↰', 'span');
                 icon.className = 'ide-tree-icon ide-parent-icon';
                 icon.setAttribute('aria-hidden', 'true');
-                const up = ideButton(parentRow, '../', () => state.path === '.' ? sendToBridge({ action: 'set_directory', path: '..' }) : loadIDEPath(ideParentPath(state.path)));
+                const parent = ideParentPath(state.path);
+                const workspaceParent = ideWorkspace.slice(0, ideWorkspace.lastIndexOf('/')) || '/';
+                const parentName = parent === '.' ? (state.path === '.' ? ideFolderName(workspaceParent) : rootName) : ideFolderName(parent);
+                const up = ideButton(parentRow, '../  ' + parentName, () => state.path === '.' ? sendToBridge({ action: 'set_directory', path: '..' }) : loadIDEPath(parent));
                 up.className = 'ide-file-link ide-parent-folder';
                 up.setAttribute('aria-label', ideLabels.parent_folder);
             }
             const filter = document.getElementById('ide-filter').value.toLowerCase();
             function hasMatch(item, path) {
+                if (!ideShowHidden && item.name.startsWith('.')) return false;
                 return !filter || item.name.toLowerCase().includes(filter) ||
                     (state.expanded.has(path) && state.children.get(path)?.some(child => hasMatch(child, path + '/' + child.name)));
             }
@@ -752,13 +857,7 @@ export const ideView = () => String.raw`
                 }
             }
 
-            let rowIndex = state.path === '.' ? 0 : 1;
-            const fileIcons = {
-                pdf: '', csv: '', xlsx: '', md: '', js: '', ts: '', py: '', go: '',
-                sh: '', json: '', html: '', css: '', zip: '',
-                png: '', jpg: '', jpeg: '', webp: '', svg: '',
-                ttf: '', otf: '', woff: '', woff2: '',
-            };
+            let rowIndex = 0;
             function renderBranch(parent, items, directory, ancestry, hasGuides) {
                 const visible = items
                     .map(item => ({ item, path: directory === '.' ? item.name : directory + '/' + item.name }))
@@ -780,14 +879,11 @@ export const ideView = () => String.raw`
                         icon.setAttribute('aria-hidden', 'true');
                     }
                     icon.className = 'ide-tree-icon';
-                    const fallback = activityText(icon, item.is_dir ? (expanded ? '📂' : '📁') : '📄', 'span');
-                    fallback.className = 'ide-tree-glyph-fallback';
-                    fallback.setAttribute('aria-hidden', 'true');
-                    const extension = item.name.split('.').pop().toLowerCase();
-                    const glyph = item.is_dir ? (expanded ? '' : '') : (fileIcons[extension] || '');
-                    const nerd = activityText(icon, glyph, 'span');
-                    nerd.className = 'ide-tree-glyph-nerd';
-                    nerd.setAttribute('aria-hidden', 'true');
+                    if (item.is_dir) icon.textContent = expanded ? '📂' : '📁';
+                    else {
+                        icon.dataset.ideGlyph = ideFileGlyph(item.name);
+                        renderIDEFileIcon(icon);
+                    }
 
                     const button = ideButton(row, item.name + (item.is_dir ? '/' : ''), () => loadIDEPath(path));
                     if (item.is_dir) {
@@ -823,7 +919,7 @@ export const ideView = () => String.raw`
                         const children = state.children.get(path);
                         const childAncestry = hasGuides ? [...ancestry, last ? 'space' : 'stem'] : ancestry;
                         if (children?.length) renderBranch(branch, children, path, childAncestry, true);
-                        else {
+                        if (!branch.childElementCount) {
                             const status = activityText(branch, '');
                             status.className = 'ide-file-row ide-tree-message';
                             status.dataset.stripe = String(rowIndex++ % 2 === 1);
@@ -834,7 +930,9 @@ export const ideView = () => String.raw`
                 }
             }
             const root = activityText(list, '');
-            renderBranch(root, state.items, state.path, [], false);
+            if (parentRow) root.className = 'ide-tree-root';
+            renderBranch(root, state.items, state.path, [], !!parentRow);
+            if (parentRow) parentRow.dataset.hasChildren = String(root.childElementCount > 0);
             if (!root.childElementCount) activityText(list, ideLabels.empty);
             list.scrollTop = position;
             document.getElementById('ide-selection').hidden = state.marked.size === 0;
@@ -844,9 +942,25 @@ export const ideView = () => String.raw`
         document.getElementById('ide-files').onclick = showIDEFolder;
         document.getElementById('ide-filter').oninput = renderIDEBrowser;
         document.getElementById('ide-workspace-actions').onclick = () => {
+            const state = ideDirectory.get(ideWorkspace);
+            const marked = state?.marked?.size || 0;
             showIDEActions(ideLabels.workspace_actions, [
-                [ideLabels.refresh, refreshIDEFolder],
                 [gitLabel('title'), openIDEGit],
+                ...(marked > 1 ? [[ideLabels.share_selected, () => shareIDEPath('.', [...state.marked])]] : []),
+                [ideLabels.cut_files, marked && !ideTransferPending ? () => stageIDESelection('cut', state) : null],
+                [ideLabels.copy_files, marked && !ideTransferPending ? () => stageIDESelection('copy', state) : null],
+                [ideLabels.paste, !ideTransferPending && state && ideClipboard?.workspace === ideWorkspace ? () => pasteIDEClipboard(state.path) : null],
+                [ideShowHidden ? ideLabels.hide_hidden : ideLabels.show_hidden, () => {
+                    ideShowHidden = !ideShowHidden;
+                    const state = ideDirectory.get(ideWorkspace);
+                    if (!ideShowHidden && state) {
+                        for (const path of state.marked) {
+                            if (path.split('/').some(part => part.startsWith('.'))) state.marked.delete(path);
+                        }
+                    }
+                    renderIDEBrowser();
+                }],
+                [ideLabels.refresh, refreshIDEFolder],
                 [ideLabels.clear_exports, () => ideRequest('ide_clear_exports', { workspace: ideWorkspace }, msg => {
                     ideNotice(msg.ok ? formatMobileText(ideLabels.exports_cleared, { count: msg.count }) : msg.error, !msg.ok);
                 })],

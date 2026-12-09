@@ -242,8 +242,16 @@ func (b *bridge) ide(req request) event {
 	}
 	switch req.Action {
 	case "ide_share":
+		if len(req.Args) > 0 {
+			return shareIDESelection(workspace, req.Args)
+		}
 		req.Action, req.Path = "prepare_share", path
 		return b.workspace(req)
+	case "ide_paste":
+		if b.engine.IsBusy() {
+			return failure("engine_busy", nil)
+		}
+		return pasteIDESelection(b.ctx, workspace, path, req.Args, req.Operation)
 	case "ide_delete":
 		if b.engine.IsBusy() {
 			return failure("engine_busy", nil)

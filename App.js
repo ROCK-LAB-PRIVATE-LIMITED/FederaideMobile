@@ -5120,6 +5120,12 @@ export default function App() {
     });
     showSessionBanner();
     let draftTimer;
+    let startupTimer;
+    let startupRequestId;
+    const clearStartupProbe = () => {
+      clearTimeout(startupTimer);
+      startupRequestId = undefined;
+    };
     const flushDrafts = () => {
       clearTimeout(draftTimer);
       draftTimer = undefined;
@@ -5129,6 +5135,7 @@ export default function App() {
     const messageSub = termuxEmitter?.addListener('onLiteMessage', ({ raw }) => {
       try {
         const message = JSON.parse(raw);
+        if (message.type === 'ready') return;
         if (message.type === 'error' && message.code === 'ide_git_credential_alert') {
           Alert.alert(uiText('mobile_git_title'), bridgeError(message.code));
           return;
@@ -5142,8 +5149,10 @@ export default function App() {
         if (drafts.size) flushDrafts();
         if (message.type === 'ai_start') responsePreviews.delete(message.agent);
         if (message.detail && message.ok !== true) addTermuxLog(message.detail, 'error');
-        if (message.type === 'ready') {
-          if (message.protocol !== PROTOCOL_VERSION) {
+        if (message.type === 'response' && message.action === 'startup_status') {
+          if (!startupRequestId || message.id !== startupRequestId) return;
+          clearStartupProbe();
+          if (!message.ok || message.protocol !== PROTOCOL_VERSION) {
             setInitError(uiText('mobile_lite_protocol_mismatch'));
             return;
           }
@@ -5309,6 +5318,7 @@ export default function App() {
       }
     });
     const exitSub = termuxEmitter?.addListener('onLiteExit', ({ code }) => {
+      clearStartupProbe();
       stopSessionBanner();
       passwordRef.current = '';
       ideVisible.current = false;
@@ -5326,8 +5336,17 @@ export default function App() {
         const crash = await TermuxNative.getLastCrashLog();
         if (crash) addTermuxLog(crash, 'error');
         await TermuxNative.setupEnvironment();
+        if (!mounted) return;
+        startupTimer = setTimeout(() => {
+          console.warn('Fedlite startup handshake timed out');
+          setInitError(uiText('mobile_lite_startup_timeout'));
+        }, 20000);
         await TermuxNative.startLiteBridge();
+        if (!mounted) return;
+        startupRequestId = String(++requestSequence.current);
+        await TermuxNative.sendToLite(JSON.stringify({ action: 'startup_status', id: startupRequestId }));
       } catch (err) {
+        clearStartupProbe();
         if (mounted) stopSessionBanner();
         if (mounted) setInitError(uiText('mobile_initialization_failed_error', { error: err.message }));
       }
@@ -5339,6 +5358,7 @@ export default function App() {
       stopSessionBanner();
       logSub?.remove();
       clearTimeout(draftTimer);
+      clearStartupProbe();
       messageSub?.remove();
       exitSub?.remove();
       passwordRef.current = '';

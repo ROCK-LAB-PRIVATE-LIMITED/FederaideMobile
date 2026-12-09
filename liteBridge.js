@@ -130,6 +130,10 @@ export function bridgeError(code) {
       return uiText('mobile_ide_run_limit');
     case 'ide_copy_failed':
       return uiText('mobile_ide_copy_failed');
+    case 'ide_transfer_failed':
+    case 'ide_transfer_exists':
+    case 'ide_transfer_inside_source':
+      return uiText('mobile_' + code);
     default:
       return uiText('mobile_lite_action_failed');
   }

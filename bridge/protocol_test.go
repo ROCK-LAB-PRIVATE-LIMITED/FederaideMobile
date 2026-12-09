@@ -155,6 +155,68 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		}
 	}
 
+	t.Run("replays shared tool calls before their answer", func(t *testing.T) {
+		path := filepath.Join(b.engine.Paths.SessionsDir(), "sess_790_Preferred.json")
+		if err := os.WriteFile(path, []byte(`[
+			{"role":"human","content":"Question"},
+			{"role":"human","content":"<AGENT_INTERCOM sender=\"Other\">\nShared answer\n</AGENT_INTERCOM>"},
+			{"role":"human","content":"<AGENT_INTERCOM_TOOL_RESPONSE agent=\"Other\" tool=\"run_terminal_command\">\nFirst result\n</AGENT_INTERCOM_TOOL_RESPONSE>"},
+			{"role":"human","content":"<AGENT_INTERCOM_TOOL_RESPONSE agent=\"Other\" tool=\"fetch_url\">\nHidden result\n</AGENT_INTERCOM_TOOL_RESPONSE>"},
+			{"role":"human","content":"<AGENT_INTERCOM_TOOL_RESPONSE agent=\"Other\" tool=\"dispatch_subagent\">\nSecond result\n</AGENT_INTERCOM_TOOL_RESPONSE>"},
+			{"role":"human","content":"Follow-up"}
+		]`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		loaded := b.handle(request{Action: "load_session", Path: path, Password: "test-password"})
+		messages, _ := loaded["messages"].([]event)
+		if len(messages) != 5 || messages[0]["content"] != "Question" ||
+			messages[1]["summary"] != "First result" || messages[2]["summary"] != "Second result" ||
+			messages[3]["content"] != "Shared answer" || messages[4]["content"] != "Follow-up" {
+			t.Fatalf("unexpected replay order: %v", loaded)
+		}
+	})
+
+	t.Run("refreshes the affect setting from the edited profile", func(t *testing.T) {
+		agent, _ := b.engine.Agents.GetAgent("Other")
+		agent.EnableEmotions = true
+		agent.Pronouns = "she/her"
+		if err := b.engine.Agents.SaveAgent(agent); err != nil {
+			t.Fatal(err)
+		}
+		query := request{Action: "get_inner_life", Name: agent.Name, Value: "inspector_refresh", Password: "test-password"}
+		data := b.handle(query)["data"].(event)
+		if data["enabled"] != true || data["nsfw_enabled"] == true {
+			t.Fatalf("unexpected initial affect state: %v", data["enabled"])
+		}
+		agent.EnableNSFWAffect = true
+		raw, err := json.Marshal(agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(b.engine.Paths.AgentsDir(), agent.Name+".json")
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		data = b.handle(query)["data"].(event)
+		if data["nsfw_enabled"] != true {
+			t.Fatalf("the edited affect setting did not appear: %v", data["nsfw_enabled"])
+		}
+		found := false
+		for _, relation := range data["relationships"].([]event) {
+			for _, axis := range relation["axes"].([]innerLifeAxis) {
+				found = found || axis.ID == "sexual_desire"
+			}
+		}
+		if !found {
+			t.Fatal("the enabled affect axis was missing from the inspector")
+		}
+		b.handle(request{Action: "clear_all", NoMemory: true, Password: "test-password"})
+		data = b.handle(query)["data"].(event)
+		if data["enabled"] != false || data["nsfw_enabled"] != false {
+			t.Fatal("no-memory chat exposed affect state")
+		}
+	})
+
 	// A stale preference must not prevent starting a new chat.
 	send(request{Action: "select_agent", Name: "Other"})
 	if err := b.engine.Agents.SetDefaultAgentName("Missing"); err != nil {
@@ -179,7 +241,7 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 
 }
 
-func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
+func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	config.SetDisableOSKeychain(true)
@@ -214,7 +276,7 @@ func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 			_ = output.Close()
 		}
 	}
-	send := func(encoder *json.Encoder, decoder *json.Decoder, req request, code string) {
+	send := func(encoder *json.Encoder, decoder *json.Decoder, req request, code string) event {
 		t.Helper()
 		req.ID = "test"
 		if err := encoder.Encode(req); err != nil {
@@ -231,11 +293,20 @@ func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 			if message["id"] != req.ID || message["ok"] != (code == "") || (code != "" && message["code"] != code) {
 				t.Fatalf("%s: unexpected result %v, expected code %q", req.Action, message, code)
 			}
-			return
+			return message
+		}
+	}
+	checkStartup := func(encoder *json.Encoder, decoder *json.Decoder, needsSetup bool) {
+		t.Helper()
+		message := send(encoder, decoder, request{Action: "startup_status"}, "")
+		if message["action"] != "startup_status" || message["protocol"] != float64(protocolVersion) ||
+			message["needs_password_setup"] != needsSetup || message["status"] != nil || len(message) != 7 {
+			t.Fatalf("unexpected startup status: %v", message)
 		}
 	}
 
 	encoder, decoder, stop := start()
+	checkStartup(encoder, decoder, true)
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")
 	send(encoder, decoder, request{Action: "terminal_open", Cols: 80, Rows: 24}, "authentication_required")
 	send(encoder, decoder, request{Action: "input", Password: "wrong", Text: "hello"}, "authentication_required")
@@ -244,6 +315,8 @@ func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 	}
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "keyring_uninitialized")
 	send(encoder, decoder, request{Action: "keyring_initialize", Password: "test-password"}, "")
+	// A new Activity can query the same process after the first ready announcement.
+	checkStartup(encoder, decoder, false)
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")
 	send(encoder, decoder, request{Action: "set_mode", Password: "wrong", Mode: "EXECUTE"}, "authentication_failed")
 	send(encoder, decoder, request{Action: "get_status", Password: "test-password"}, "")
@@ -319,7 +392,10 @@ func TestBridgeRequiresKeystorePasswordForEveryAction(t *testing.T) {
 	}
 	encoder, decoder, stop = start()
 	send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement"}, "authentication_required")
-	send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement", Approved: true}, "")
+	reset := send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement", Approved: true}, "")
+	if got := reset["status"].(map[string]any)["workspace"]; got != filepath.Join(home, "FedLiteWorkspace") {
+		t.Fatalf("fresh bridge opened workspace %v", got)
+	}
 	stop()
 	restored := config.NewKeystore(config.NewPaths(""), false)
 	if err := restored.Unlock("replacement"); err != nil {

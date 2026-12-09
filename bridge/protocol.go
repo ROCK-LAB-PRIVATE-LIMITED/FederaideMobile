@@ -63,6 +63,15 @@ type request struct {
 	Purge      bool                `json:"purge"`
 }
 
+func startupStatus() event {
+	_, keyringErr := os.Lstat(filepath.Join(config.HomeDir(), ".fedlite", "keystore.enc.json"))
+	version := mobileFedliteRelease
+	if version == "" {
+		version = fedlite.Version()
+	}
+	return event{"needs_password_setup": os.IsNotExist(keyringErr), "protocol": protocolVersion, "version": version}
+}
+
 func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -97,12 +106,9 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 			clear(backend.passwordHash[:])
 		}
 	}()
-	_, keyringErr := os.Lstat(filepath.Join(config.HomeDir(), ".fedlite", "keystore.enc.json"))
-	version := mobileFedliteRelease
-	if version == "" {
-		version = fedlite.Version()
-	}
-	emit(event{"type": "ready", "needs_password_setup": os.IsNotExist(keyringErr), "protocol": protocolVersion, "version": version})
+	ready := startupStatus()
+	ready["type"] = "ready"
+	emit(ready)
 
 	lines := make(chan []byte)
 	scanErr := make(chan error, 1)
@@ -203,6 +209,12 @@ func (b *bridge) status() event {
 }
 
 func (b *bridge) handle(req request) event {
+	// A recreated Activity may attach to a bridge that already announced readiness.
+	if req.Action == "startup_status" {
+		result := startupStatus()
+		result["ok"] = true
+		return result
+	}
 	if err := b.authenticate(req); err != nil {
 		return err
 	}
@@ -222,7 +234,7 @@ func (b *bridge) handle(req request) event {
 		result := b.ideGit(req)
 		result["value"] = req.Value
 		return result
-	case "ide_open", "ide_save", "ide_copy", "ide_share", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
+	case "ide_open", "ide_save", "ide_copy", "ide_share", "ide_paste", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
 		result := b.ide(req)
 		result["value"] = req.Value
 		return result

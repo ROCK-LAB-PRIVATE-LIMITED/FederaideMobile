@@ -31,6 +31,10 @@ func affectAxis(axis affect.AxisDef, mood, acute map[string]float64, weight floa
 
 func (b *bridge) innerLife(req request) event {
 	engine := b.engine
+	if req.Value == "inspector_refresh" {
+		// Opening or refreshing the inspector also picks up edits made to agent files.
+		engine.Agents.LoadAgents()
+	}
 	agent := engine.ActiveAgent()
 	if req.Name != "" {
 		var ok bool
@@ -49,7 +53,8 @@ func (b *bridge) innerLife(req request) event {
 
 	summary := affect.GetInspectorSummary(engine.Paths, agent, noMemory, sessionID, agents)
 	data := event{"agent_name": agent.Name, "color": agent.Color, "enabled": summary.Enabled,
-		"is_nomem": noMemory, "mood_label": summary.MoodLabel, "salience": summary.Salience,
+		"nsfw_enabled": summary.NSFWEnabled,
+		"is_nomem":     noMemory, "mood_label": summary.MoodLabel, "salience": summary.Salience,
 		"expressiveness": summary.Expressiveness, "sensitivity": summary.Sensitivity, "resilience": summary.Resilience,
 		"desires": summary.State.Desires, "sentiments": summary.Sentiments, "carryover": summary.State.LastSessionEndingContext}
 	if !summary.Enabled {

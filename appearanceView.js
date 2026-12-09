@@ -160,10 +160,30 @@ export const appearanceView = () => String.raw`
         let appearanceWorkspace = '';
         const appearanceLocalFonts = new Map();
         let appearanceFontSequence = 0;
-        const appearanceNerdFaces = new Set();
-        function updateNerdIcons(code) {
-            document.documentElement.dataset.nerdFont = String(
-                appearanceNerdFaces.has(JSON.stringify([appearanceWorkspace, code?.trim()])));
+        const appearanceGlyphCoverage = new Map();
+        let appearanceGlyphCanvas;
+
+        function appearanceHasFileGlyph(glyph) {
+            const key = JSON.stringify([appearanceWorkspace, activeAppearanceFonts.code?.trim()]);
+            const alias = appearanceLocalFonts.get(key);
+            const coverage = appearanceGlyphCoverage.get(alias);
+            if (!coverage) return false;
+            if (!coverage.has(glyph)) {
+                appearanceGlyphCanvas ||= document.createElement('canvas');
+                appearanceGlyphCanvas.width = appearanceGlyphCanvas.height = 56;
+                const context = appearanceGlyphCanvas.getContext?.('2d', { willReadFrequently: true });
+                if (!context) return false;
+                const draw = family => {
+                    context.clearRect(0, 0, 56, 56);
+                    context.font = '26px ' + family;
+                    context.fillText(glyph, 5, 40);
+                    return context.getImageData(0, 0, 56, 56).data;
+                };
+                const fallback = draw('monospace');
+                const face = draw(alias + ', monospace');
+                coverage.set(glyph, face.some((pixel, index) => pixel !== fallback[index]));
+            }
+            return coverage.get(glyph);
         }
         let appearanceEpoch = 0;
         let appearanceSequence = 0;
@@ -338,7 +358,6 @@ export const appearanceView = () => String.raw`
             root.dataset.theme = appearanceTone;
             applyChatFeather(root, fonts);
             root.style.setProperty('--ui-radius', (fonts.radius ?? 6) + 'px');
-            updateNerdIcons(fonts.code);
             document.getElementById('theme-sun-icon').style.display = light ? 'none' : 'block';
             document.getElementById('theme-moon-icon').style.display = light ? 'block' : 'none';
             const colors = {
@@ -358,6 +377,7 @@ export const appearanceView = () => String.raw`
                 return stack;
             });
             activeCodeFont = stacks[2];
+            if (typeof refreshIDEFileIcons === 'function') refreshIDEFileIcons();
             updateAppearanceTerminals();
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: canvas, light, radius: fonts.radius ?? 6,
                 colors: { surface, card, border, fg, muted, primary, onPrimary, error } }));
@@ -376,15 +396,8 @@ export const appearanceView = () => String.raw`
                         }
                         const face = await new FontFace(alias, 'url("' + result.data + '")').load();
                         document.fonts.add(face);
-                        if (/nerd[ _-]*font|[ _-]nf(?:m|p)?(?=[ ._-])/i.test(choice)) appearanceNerdFaces.add(key);
-                        const context = document.createElement('canvas').getContext?.('2d');
-                        if (context && !appearanceNerdFaces.has(key)) {
-                            context.font = '24px sans-serif';
-                            const fallbackWidth = context.measureText('').width;
-                            context.font = '24px ' + alias + ', sans-serif';
-                            if (Math.abs(context.measureText('').width - fallbackWidth) > .1) appearanceNerdFaces.add(key);
-                        }
-                        updateNerdIcons(activeAppearanceFonts.code);
+                        appearanceGlyphCoverage.set(alias, new Map());
+                        if (typeof refreshIDEFileIcons === 'function') refreshIDEFileIcons();
                         refitAppearanceTerminals();
                     }).catch(() => {
                         appearanceLocalFonts.delete(key);

@@ -241,7 +241,7 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(choices.hidden, true);
         const request = requests.find(request => request.operation === 'font');
         assert.equal(request.path, 'assets/NovaNerdFont.ttf');
-        assert.equal(document.documentElement.dataset.nerdFont, 'false');
+        assert.equal(appearanceHasFileGlyph(''), false);
         receiveChatMedia({ value: request.value, ok: true, data: 'data:font/ttf;base64,AAEAAA==' });
 
         const radius = document.getElementById('appearance-radius');
@@ -294,7 +294,16 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(save.settings.code, 'assets/NovaNerdFont.ttf');
     `);
     await tick();
-    evaluate(`assert.equal(document.documentElement.dataset.nerdFont, 'true');`);
+    evaluate(`
+        const glyphContext = {
+            font: '', glyph: '', clearRect() {},
+            fillText(glyph) { this.glyph = glyph; },
+            getImageData() { return { data: [Number(this.font.includes('FederaideFont') && this.glyph === '')] }; },
+        };
+        appearanceGlyphCanvas = { getContext: () => glyphContext };
+        assert.equal(appearanceHasFileGlyph(''), true);
+        assert.equal(appearanceHasFileGlyph(''), false);
+    `);
     assert.match(read('App.js'), /margin-block: min\(var\(--top-offset\), 20%\) min\(var\(--bottom-offset\), 20%\)/);
     assert.match(read('App.js'), /--top-offset: max\(-1 \* var\(--chat-header-height\), var\(--panel-feather-top, 0px\)\)/);
     assert.match(read('App.js'), /--bottom-offset: max\(-1 \* var\(--chat-dock-height, 0px\), var\(--panel-feather-bottom, 0px\)\)/);
@@ -334,17 +343,32 @@ test('the masthead only shows the active agent mood while idle', () => {
         isNoMemorySession = true;
         updateHeaderMood();
         assert.equal(mood.hidden, true);
+
+        isNoMemorySession = false;
+        innerLife.style.display = 'flex';
+        innerLifeAgent.value = 'Rita';
+        innerLifeRefresh.onclick();
+        assert.equal(requests.at(-1).value, 'inspector_refresh');
+        const profile = { agent_name: 'Rita', enabled: true, mood_label: 'curious', salience: 0.5,
+            sensitivity: 1, resilience: 1, expressiveness: 'balanced' };
+        for (const enabled of [false, true]) {
+            renderInnerLife({ ...profile, nsfw_enabled: enabled });
+            const label = catalog.en[enabled ? 'mobile_lite_inner_nsfw_enabled' : 'mobile_lite_inner_nsfw_disabled'];
+            assert.equal(innerLifeBody.children[0].children.at(-1).textContent, label);
+        }
     `);
 });
 
 
 test('expanded IDE folders connect nested icons and keep marks beside file actions', () => {
-    const evaluate = surface('ideCsv', 'ideGitView', 'ideView');
+    const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView');
     evaluate(evaluate('ideView()'));
     evaluate(`
-        ideWorkspace = '/workspace';
+        ideWorkspace = '/home/workspace';
+        let supportedGlyph = '';
+        const appearanceHasFileGlyph = glyph => glyph === supportedGlyph;
         const state = {
-            path: '.', items: [{ name: 'fonts', is_dir: true }, { name: 'README.md' }],
+            path: '.', items: [{ name: 'fonts', is_dir: true }, { name: 'README.md' }, { name: '.git', is_dir: true }],
             expanded: new Set(['fonts']), children: new Map([['fonts', [{ name: 'NovaNerdFont.ttf' }]]]),
             marked: new Set(), loading: new Set(), errors: new Map(),
         };
@@ -353,27 +377,73 @@ test('expanded IDE folders connect nested icons and keep marks beside file actio
         const list = document.getElementById('ide-file-list');
         const [folder, branch, sibling] = list.children[1].children;
         const [file] = branch.children;
-        assert.equal(folder.children[0].attributes['aria-expanded'], 'true');
-        assert.equal(folder.children[0].children[0].textContent, '📂');
-        assert.equal(folder.children[0].children[1].className, 'ide-tree-glyph-nerd');
-        assert.equal(file.children[0].children[0].dataset.kind, 'end');
+        assert.equal(document.getElementById('ide-breadcrumb').children[0].textContent, 'workspace');
+        assert.equal(list.children[0].children[1].textContent, '../  home');
+        assert.equal(list.children[0].dataset.hasChildren, 'true');
+        assert.equal(folder.children[0].children[0].dataset.kind, 'joint');
+        assert.equal(folder.children[1].attributes['aria-expanded'], 'true');
+        assert.equal(folder.children[1].textContent, '📂');
+        assert.equal(file.children[0].children[1].dataset.kind, 'end');
+        assert.equal(file.children[1].textContent, '📄');
+        supportedGlyph = ideFileGlyph('README.md');
+        renderIDEFileIcon(sibling.children[1]);
+        assert.equal(sibling.children[1].textContent, supportedGlyph);
+        assert.notEqual(ideFileGlyph('main.cpp'), ideFileGlyph('main.c'));
         assert.equal(folder.dataset.stripe, 'false');
         assert.equal(file.dataset.stripe, 'true');
         assert.equal(sibling.dataset.stripe, 'false');
+        assert.equal(list.children[1].children.length, 3);
+        document.getElementById('ide-workspace-actions').onclick();
+        const actions = document.getElementById('ide-actions-list');
+        assert.equal(actions.children[0].textContent, gitLabel('title'));
+        actions.children.find(button => button.textContent === ideLabels.show_hidden).onclick();
+        assert.equal(list.children[1].children.at(-1).children[2].textContent, '.git/');
         const mark = file.children.at(-2);
         assert.equal(mark.type, 'checkbox');
         assert.equal(file.children.at(-1).textContent, '⋯');
         mark.checked = true;
         mark.onchange();
         assert.equal(state.marked.has('fonts/NovaNerdFont.ttf'), true);
-        folder.children[0].onclick();
+        folder.children[1].onclick();
         assert.equal(state.expanded.has('fonts'), false);
-        assert.equal(list.children[1].children.length, 2);
+        assert.equal(list.children[1].children.length, 3);
+    `);
+});
+
+test('IDE Actions shares and transfers a marked mix of files and folders', () => {
+    const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView');
+    evaluate(evaluate('ideView()'));
+    evaluate(`
+        ideWorkspace = '/workspace';
+        const state = { path: 'source', marked: new Set(['source/folder', 'source/folder/file', 'source/readme.md']),
+            children: new Map(), expanded: new Set() };
+        ideDirectory.set(ideWorkspace, state);
+        const open = document.getElementById('ide-workspace-actions').onclick;
+        const action = key => document.getElementById('ide-actions-list').children.find(node => node.textContent === ideLabels[key]);
+        open();
+        assert.equal(action('paste').disabled, true);
+        action('share_selected').onclick();
+        assert.equal(requests.at(-1).action, 'ide_share');
+        assert.deepEqual(requests.at(-1).args, [...state.marked]);
+        open();
+        action('cut_files').onclick();
+        state.path = 'destination';
+        open();
+        action('paste').onclick();
+        const paste = requests.at(-1);
+        assert.equal(paste.action, 'ide_paste');
+        assert.equal(paste.operation, 'cut');
+        assert.equal(paste.path, 'destination');
+        assert.deepEqual(paste.args, ['source/folder', 'source/readme.md']);
+        receiveIDE({ value: paste.value, ok: true, completed: paste.args });
+        assert.equal(requests.at(-1).action, 'ide_open');
+        assert.equal(ideClipboard, null);
+        assert.equal(state.marked.size, 0);
     `);
 });
 
 test('IDE Git keeps its own panel and hands remote credentials to native UI', () => {
-    const evaluate = surface('ideCsv', 'ideGitView', 'ideView', 'liteBridge');
+    const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView', 'liteBridge');
     evaluate(evaluate('ideView()'));
     evaluate(`
         ideWorkspace = '/work';
@@ -420,7 +490,7 @@ test('IDE Git keeps its own panel and hands remote credentials to native UI', ()
 });
 
 test('IDE Git can save a repository identity while keeping the commit draft', () => {
-    const evaluate = surface('ideCsv', 'ideGitView', 'ideView', 'liteBridge');
+    const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView', 'liteBridge');
     evaluate(evaluate('ideView()'));
     evaluate(`
         ideWorkspace = '/work';

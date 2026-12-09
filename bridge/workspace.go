@@ -174,6 +174,10 @@ func stageWorkspaceFile(root *os.Root, path, cache string) event {
 }
 
 func zipWorkspaceFolder(root *os.Root, path string) event {
+	return zipWorkspaceSelection(root, []string{path}, filepath.Dir(path), filepath.Base(path)+".zip")
+}
+
+func zipWorkspaceSelection(root *os.Root, paths []string, base, filename string) event {
 	cache := os.Getenv("CACHE_DIR")
 	if cache == "" {
 		return failure("share_file_failed", nil)
@@ -184,11 +188,11 @@ func zipWorkspaceFolder(root *os.Root, path string) event {
 	}
 	defer archive.Close()
 	writer := zip.NewWriter(archive)
-	walkErr := fs.WalkDir(root.FS(), filepath.ToSlash(path), func(name string, entry fs.DirEntry, err error) error {
+	add := func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.Type()&os.ModeSymlink != 0 {
 			return err
 		}
-		relative, err := filepath.Rel(filepath.Dir(path), name)
+		relative, err := filepath.Rel(base, name)
 		if err != nil {
 			return err
 		}
@@ -211,7 +215,13 @@ func zipWorkspaceFolder(root *os.Root, path string) event {
 		}
 		_, err = io.Copy(destination, source)
 		return err
-	})
+	}
+	var walkErr error
+	for _, path := range paths {
+		if walkErr = fs.WalkDir(root.FS(), filepath.ToSlash(path), add); walkErr != nil {
+			break
+		}
+	}
 	zipErr := writer.Close()
 	closeErr := archive.Close()
 	for _, err := range []error{walkErr, zipErr, closeErr} {
@@ -220,5 +230,5 @@ func zipWorkspaceFolder(root *os.Root, path string) event {
 			return failure("share_file_failed", err)
 		}
 	}
-	return event{"ok": true, "path": archive.Name(), "filename": filepath.Base(path) + ".zip", "mime_type": "application/zip"}
+	return event{"ok": true, "path": archive.Name(), "filename": filename, "mime_type": "application/zip"}
 }

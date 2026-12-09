@@ -1,11 +1,13 @@
 package main
 
 import (
+	"archive/zip"
 	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,65 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 )
+
+func TestIDEMixedSelectionShareCopyAndCut(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("CACHE_DIR", t.TempDir())
+	for _, dir := range []string{"src/folder/child", "copy", "move"} {
+		if err := os.MkdirAll(filepath.Join(workspace, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"src/run.sh", "src/folder/child/notes.txt"} {
+		if err := os.WriteFile(filepath.Join(workspace, path), []byte(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	selection := []string{"src/folder", "src/folder/child/notes.txt", "src/run.sh"}
+	share := shareIDESelection(workspace, selection)
+	if share["ok"] != true {
+		t.Fatalf("share selection: %v", share)
+	}
+	archive, err := zip.OpenReader(share["path"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, file := range archive.File {
+		names = append(names, file.Name)
+	}
+	if err = archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(names, []string{"src/folder/", "src/folder/child/", "src/folder/child/notes.txt", "src/run.sh"}) {
+		t.Fatalf("unexpected archive contents %v", names)
+	}
+
+	for _, test := range []struct {
+		directory, operation, code string
+	}{
+		{"src/folder/child", "copy", "ide_transfer_inside_source"},
+		{"copy", "copy", ""},
+		{"copy", "cut", "ide_transfer_exists"},
+		{"move", "cut", ""},
+	} {
+		result := pasteIDESelection(t.Context(), workspace, test.directory, selection, test.operation)
+		if test.code == "" && result["ok"] != true || test.code != "" && result["code"] != test.code {
+			t.Fatalf("paste %+v: %v", test, result)
+		}
+	}
+	for _, dir := range []string{"copy", "move"} {
+		for _, path := range []string{"run.sh", "folder/child/notes.txt"} {
+			data, err := os.ReadFile(filepath.Join(workspace, dir, path))
+			if err != nil || string(data) != "src/"+path {
+				t.Fatalf("unexpected file %s/%s: %q (%v)", dir, path, data, err)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "src/run.sh")); !os.IsNotExist(err) {
+		t.Fatalf("cut left the original behind: %v", err)
+	}
+}
 
 func TestIDEFileSaveUsesRevision(t *testing.T) {
 	dir := t.TempDir()

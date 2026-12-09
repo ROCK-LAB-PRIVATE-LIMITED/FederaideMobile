@@ -122,7 +122,8 @@ func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 	history := b.engine.Sessions.GetHistory(agent.Name)
 	settings := config.LoadGlobalSettings()
 	messages := make([]event, 0, len(history))
-	for _, message := range history {
+	for i := 0; i < len(history); i++ {
+		message := history[i]
 		switch message.Role {
 		case "ai":
 			calls := make(map[string]map[string]any)
@@ -154,17 +155,30 @@ func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 				messages = append(messages, event{"role": "agent", "header": agent.Name, "content": content, "color": agent.Color})
 			}
 		case "human":
-			appendHumanReplay(&messages, message.Content, settings, b.engine)
+			item := humanReplayMessage(message.Content, settings, b.engine)
+			if item["role"] == "agent" {
+				// Fedlite puts shared tool results immediately after the sender's reply in storage.
+				// Replay them first, as they appeared during the turn.
+				for i+1 < len(history) && history[i+1].Role == "human" {
+					tool := humanReplayMessage(history[i+1].Content, settings, b.engine)
+					if tool["type"] != "tool_result" || tool["agent"] != item["header"] {
+						break
+					}
+					messages = appendHumanReplay(messages, tool)
+					i++
+				}
+			}
+			messages = appendHumanReplay(messages, item)
 		}
 	}
 	return event{"ok": true, "status": b.status(), "messages": messages}
 }
 
-func appendHumanReplay(messages *[]event, content string, settings config.GlobalSettings, engine *orchestrator.Orchestrator) {
-	if strings.HasPrefix(content, "<AGENT_INTERCOM") {
+func humanReplayMessage(content string, settings config.GlobalSettings, engine *orchestrator.Orchestrator) event {
+	if strings.HasPrefix(content, "<AGENT_INTERCOM ") || strings.HasPrefix(content, "<AGENT_INTERCOM_TOOL_RESPONSE ") {
 		open, rest, ok := strings.Cut(content, ">")
 		if !ok {
-			return
+			return nil
 		}
 		attr := `sender="`
 		if strings.HasPrefix(open, "<AGENT_INTERCOM_TOOL_RESPONSE") {
@@ -176,20 +190,30 @@ func appendHumanReplay(messages *[]event, content string, settings config.Global
 		if strings.HasPrefix(open, "<AGENT_INTERCOM_TOOL_RESPONSE") {
 			_, name, _ := strings.Cut(open, `tool="`)
 			name, _, _ = strings.Cut(name, `"`)
-			switch name {
-			case "run_terminal_command", "resume_terminal_command", "dispatch_subagent":
-				*messages = append(*messages, event{"type": "tool_result", "agent": sender, "color": agent.Color,
-					"tool_name": name, "summary": strings.TrimSpace(strings.TrimSuffix(rest, "</AGENT_INTERCOM_TOOL_RESPONSE>"))})
-			}
-			return
+			return event{"type": "tool_result", "agent": sender, "color": agent.Color,
+				"tool_name": name, "summary": strings.TrimSpace(strings.TrimSuffix(rest, "</AGENT_INTERCOM_TOOL_RESPONSE>"))}
 		}
 		body := affect.StripAffectTags(strings.TrimSpace(strings.TrimSuffix(rest, "</AGENT_INTERCOM>")))
 		if body != "" && sender != "" {
-			*messages = append(*messages, event{"role": "agent", "header": sender, "content": body, "color": agent.Color})
+			return event{"role": "agent", "header": sender, "content": body, "color": agent.Color}
 		}
-		return
+		return nil
 	}
-	*messages = append(*messages, replayUserMessage(content, settings))
+	return replayUserMessage(content, settings)
+}
+
+func appendHumanReplay(messages []event, item event) []event {
+	if item == nil {
+		return messages
+	}
+	if item["type"] == "tool_result" {
+		switch item["tool_name"] {
+		case "run_terminal_command", "resume_terminal_command", "dispatch_subagent":
+		default:
+			return messages
+		}
+	}
+	return append(messages, item)
 }
 
 func replayUserMessage(content string, settings config.GlobalSettings) event {

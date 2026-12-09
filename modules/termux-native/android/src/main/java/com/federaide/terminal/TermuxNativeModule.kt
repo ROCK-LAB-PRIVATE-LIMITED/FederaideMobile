@@ -285,6 +285,7 @@ class TermuxNativeModule : Module() {
             bridgeExecutor.execute {
                 try {
                     if (bridgeProcess?.isAlive == true) {
+                        Log.i("TermuxNative", "Reusing running Fedlite bridge")
                         promise.resolve(true)
                         return@execute
                     }
@@ -323,6 +324,7 @@ class TermuxNativeModule : Module() {
                         .start()
                     bridgeProcess = process
                     bridgeInput = process.outputStream.bufferedWriter(StandardCharsets.UTF_8)
+                    Log.i("TermuxNative", "Started Fedlite bridge")
 
                     Thread {
                         try {
