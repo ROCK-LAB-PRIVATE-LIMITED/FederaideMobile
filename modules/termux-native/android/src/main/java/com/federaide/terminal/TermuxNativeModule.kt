@@ -53,7 +53,6 @@ class TermuxNativeModule : Module() {
     private var bridgeProcess: Process? = null
     private var bridgeInput: BufferedWriter? = null
     private val voiceAudio = VoiceAudio()
-    private val liveVoiceAudio = LiveVoiceAudio()
 
     private val context: Context
         get() = appContext.reactContext ?: throw IllegalStateException("React context is null")
@@ -61,16 +60,7 @@ class TermuxNativeModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("TermuxNative")
 
-        Events("onTermuxLog", "onLiteMessage", "onLiteExit", "onVoiceLiveFrame", "onVoiceLiveAudioError")
-
-        AsyncFunction("startVoiceLiveAudio") { id: String, inputRate: Int, outputRate: Int, frameSamples: Int ->
-            liveVoiceAudio.start(id, inputRate, outputRate, frameSamples,
-                { data -> sendEvent("onVoiceLiveFrame", mapOf("id" to id, "data" to data)) },
-                { sendEvent("onVoiceLiveAudioError", mapOf("id" to id)) })
-        }
-        AsyncFunction("playVoiceLiveFrame") { id: String, data: String -> liveVoiceAudio.offer(id, data) }
-        AsyncFunction("flushVoiceLiveAudio") { id: String -> liveVoiceAudio.flush(id) }
-        AsyncFunction("stopVoiceLiveAudio") { id: String -> liveVoiceAudio.stop(id) }
+        Events("onTermuxLog", "onLiteMessage", "onLiteExit")
 
         AsyncFunction("startVoiceRecording") { voiceAudio.record(context.cacheDir) }
         AsyncFunction("stopVoiceRecording") { voiceAudio.finishRecording() }
@@ -336,6 +326,11 @@ class TermuxNativeModule : Module() {
                             Log.w("TermuxNative", "Could not prepare the Fedlite Git launcher", error)
                         }
                     }
+                    val whisper = File(nativeLibs, "libfedlite_whisper.so")
+                    if (whisper.isFile) {
+                        env["FEDLITE_WHISPER"] = whisper.absolutePath
+                        env["FEDLITE_WHISPER_MODELS"] = File(context.filesDir, "whisper-models").absolutePath
+                    }
                     val process = ProcessBuilder(binary.absolutePath)
                         .directory(homeDir)
                         .apply { environment().putAll(env) }
@@ -385,7 +380,6 @@ class TermuxNativeModule : Module() {
         }
 
         OnDestroy {
-            liveVoiceAudio.stop()
             voiceAudio.close()
             appContext.reactContext?.let { it.stopService(Intent(it, AgentSessionService::class.java)) }
             pdfExecutor.shutdownNow()

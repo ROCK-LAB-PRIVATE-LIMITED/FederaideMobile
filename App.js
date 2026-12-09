@@ -1038,9 +1038,14 @@ const createClientHTML = () => `
             transition: all 0.2s ease;
         }
         .send-btn svg { width: 14px; height: 14px; fill: currentColor; }
-        #btn-voice-mic { padding: 0; border: 0; background: none; color: var(--text-main); flex: 0 0 28px; height: 28px; align-self: flex-start; }
-        #btn-voice-mic[aria-pressed="true"] { color: var(--brand-red); }
-        #btn-voice-mic:disabled { opacity: .45; }
+        #btn-send { touch-action: none; -webkit-touch-callout: none; }
+        #btn-send .send-mic, #btn-send.recording .send-arrow { display: none; }
+        #btn-send.recording .send-mic { display: block; }
+        #btn-send.recording { background: var(--brand-red); }
+        .message-voice[aria-busy="true"] { font-size: 0; }
+        .message-voice[aria-busy="true"]::after { content: ''; display: block; width: .85rem; height: .85rem; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: voice-spin .8s linear infinite; }
+        @keyframes voice-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .message-voice[aria-busy="true"]::after { animation: none; } }
         .message-voice { margin-inline-start: auto; padding: 0 .25rem; border: 0; background: transparent; color: var(--text-muted); }
         /* Suggestions Popup */
         #suggestions-popup {
@@ -1476,9 +1481,6 @@ const createClientHTML = () => `
             <div class="input-capsule" id="input-capsule-dropzone">
                 <div class="input-text-row">
                     <textarea id="chat-input" rows="1" placeholder='${htmlText("mobile_ask_what_can_you_do_agent_or_command")}' autofocus></textarea>
-                    <button id="btn-voice-mic" type="button" aria-pressed="false" aria-label="${htmlText('mobile_voice_dictate')}">
-                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11z"/></svg>
-                    </button>
                 </div>
 
                 <div class="input-controls-row">
@@ -1519,8 +1521,9 @@ const createClientHTML = () => `
 
                         <span id="status-nomem-badge" class="badge-pill" hidden title="${htmlText('mobile_lite_no_memory_short')}">${htmlText('mobile_lite_nomem_pill')}</span>
                     </div>
-                    <button class="send-btn" id="btn-send" title="${htmlText("mobile_send_enter")}">
-                        <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                    <button class="send-btn" id="btn-send" title="${htmlText("mobile_voice_send_or_dictate")}">
+                        <svg class="send-mic" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11z"/></svg>
+                        <svg class="send-arrow" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                     </button>
                 </div>
             </div>
@@ -3648,6 +3651,10 @@ const createClientHTML = () => `
                         receiveVoiceState(msg);
                         break;
 
+                    case "voice_playback":
+                        receiveVoicePlayback(msg);
+                        break;
+
                     case "voice_notice":
                         showNotice(msg.text);
                         break;
@@ -3992,19 +3999,36 @@ const createClientHTML = () => `
             for (const button of chatContainer.querySelectorAll('.message-voice')) {
                 button.hidden = !speakingAgents.has(button.dataset.agent);
             }
-            const mic = document.getElementById('btn-voice-mic');
-            mic.disabled = msg.busy;
-            mic.setAttribute('aria-pressed', String(msg.recording));
-            const label = msg.recording ? ${scriptText('mobile_voice_finish_dictation')} : ${scriptText('mobile_voice_dictate')};
-            mic.setAttribute('aria-label', label);
-            mic.title = label;
+            const send = document.getElementById('btn-send');
+            send.classList.toggle('recording', !!msg.recording);
+            send.title = msg.recording ? ${scriptText('mobile_voice_release_dictation')} : ${scriptText('mobile_voice_send_or_dictate')};
+            send.setAttribute('aria-label', send.title);
+        }
+        let voiceBubbleSequence = 0;
+        const voicePendingButtons = new Map();
+        function receiveVoicePlayback(msg) {
+            let button;
+            if (msg.pending) {
+                const text = msg.text.trim();
+                const buttons = Array.from(chatContainer.querySelectorAll('.message-voice'));
+                button = msg.bubble ? buttons.find(item => item.dataset.voiceBubble === msg.bubble) :
+                    buttons.reverse().find(item => item.dataset.agent === msg.agent && item.voiceBody.voiceText.trim().startsWith(text));
+                if (!button) return;
+                voicePendingButtons.set(msg.id, button);
+            } else {
+                button = voicePendingButtons.get(msg.id);
+                voicePendingButtons.delete(msg.id);
+                if (!button) return;
+            }
+            button.setAttribute('aria-busy', String(msg.pending));
+            button.setAttribute('aria-disabled', String(msg.pending));
+            button.title = msg.pending ? ${scriptText('mobile_voice_synthesizing')} : ${scriptText('mobile_voice_play')};
+            button.setAttribute('aria-label', button.title);
         }
         document.getElementById('btn-tray-voice').onclick = () => {
             toggleDrawer(false);
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_open' }));
         };
-        document.getElementById('btn-voice-mic').onclick = () =>
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_dictate' }));
 
         function refreshAgentBubbleColors() {
             chatContainer.querySelectorAll('.message-block.ai-block[data-sender]').forEach(block => {
@@ -4060,12 +4084,18 @@ const createClientHTML = () => `
                 play.className = 'message-voice';
                 play.type = 'button';
                 play.dataset.agent = sender;
+                play.dataset.voiceBubble = String(++voiceBubbleSequence);
+                play.voiceBody = body;
+                body.voiceText = '';
                 play.hidden = !speakingAgents.has(sender);
                 play.title = ${scriptText('mobile_voice_play')};
                 play.setAttribute('aria-label', play.title);
-                play.onclick = () => window.ReactNativeWebView?.postMessage(JSON.stringify({
-                    type: '_voice_play', agent: sender, text: body.voiceText || '',
-                }));
+                play.onclick = () => {
+                    if (play.getAttribute('aria-busy') === 'true') return;
+                    window.ReactNativeWebView?.postMessage(JSON.stringify({
+                        type: '_voice_play', agent: sender, text: body.voiceText, bubble: play.dataset.voiceBubble,
+                    }));
+                };
             }
 
             card.append(head, body);
@@ -4077,7 +4107,7 @@ const createClientHTML = () => `
         function renderBubbleContent(body, text, isMarkdown) {
             const { text: clean, images } = extractChatImages(text);
             const content = stripRichTags(clean);
-            body.voiceText = content;
+            body.voiceText = text || '';
             if (isMarkdown) {
                 body.innerHTML = renderMarkdownText(content);
             } else {
@@ -4343,7 +4373,43 @@ const createClientHTML = () => `
             chatInput.focus();
         }
 
-        document.getElementById('btn-send').onclick = submitPrompt;
+        const sendButton = document.getElementById('btn-send');
+        let sendPress = null;
+        let suppressSendClick = false;
+        function voiceHold(phase) {
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_hold', phase }));
+        }
+        sendButton.addEventListener('pointerdown', event => {
+            if (!event.isPrimary || event.button !== 0 || sendPress) return;
+            suppressSendClick = false;
+            const press = { pointer: event.pointerId, held: false };
+            sendPress = press;
+            sendButton.setPointerCapture(event.pointerId);
+            press.timer = setTimeout(() => {
+                press.held = true;
+                suppressSendClick = true;
+                voiceHold('start');
+            }, 400);
+        });
+        function finishSendPress(event) {
+            if (sendPress?.pointer !== event.pointerId) return;
+            const press = sendPress;
+            sendPress = null;
+            clearTimeout(press.timer);
+            if (press.held) voiceHold(event.type === 'pointerup' ? 'release' : 'cancel');
+            else if (event.type === 'pointerup') {
+                const over = document.elementFromPoint(event.clientX, event.clientY);
+                suppressSendClick = !sendButton.contains(over);
+            }
+        }
+        for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+            sendButton.addEventListener(event, finishSendPress);
+        }
+        sendButton.addEventListener('contextmenu', event => event.preventDefault());
+        sendButton.onclick = event => {
+            if (!suppressSendClick || (event.detail === 0 && !event.pointerType)) submitPrompt();
+            suppressSendClick = false;
+        };
 
         let modeLongPressTimer = null;
         let modeLongPressTriggered = false;
@@ -5118,7 +5184,7 @@ export default function App() {
     if (!password) return;
     await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
   }, []);
-  const voice = useVoice(TermuxNative, sendRequest, relayToWeb, termuxEmitter);
+  const voice = useVoice(TermuxNative, sendRequest, relayToWeb);
   const { receive: receiveVoice, speak: speakVoice, open: openVoice, dictate: dictateVoice, reset: resetVoice } = voice;
   const voiceReplies = useRef(new Map());
 
@@ -5201,7 +5267,7 @@ export default function App() {
       try {
         const message = JSON.parse(raw);
         if (message.type === 'ready') return;
-        if ((message.type === 'response' && message.action?.startsWith('voice_')) || message.type?.startsWith('voice_live_')) {
+        if (message.type === 'response' && message.action?.startsWith('voice_')) {
           receiveVoice(message);
           return;
         }
@@ -5555,9 +5621,12 @@ export default function App() {
       if (!passwordRef.current) return;
 
       if (parsed.type === '_voice_open') { openVoice(); return; }
-      if (parsed.type === '_voice_dictate') { await dictateVoice(); return; }
+      if (parsed.type === '_voice_hold') {
+        if (['start', 'release', 'cancel'].includes(parsed.phase)) await dictateVoice(parsed.phase);
+        return;
+      }
       if (parsed.type === '_voice_play') {
-        if (typeof parsed.agent === 'string' && typeof parsed.text === 'string') speakVoice(parsed.agent, parsed.text);
+        if (typeof parsed.agent === 'string' && typeof parsed.text === 'string') speakVoice(parsed.agent, parsed.text, false, typeof parsed.bubble === 'string' ? parsed.bubble : undefined);
         return;
       }
       if (typeof parsed.action === 'string' && parsed.action.startsWith('voice_')) return;

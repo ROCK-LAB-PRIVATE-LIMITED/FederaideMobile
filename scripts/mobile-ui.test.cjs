@@ -360,7 +360,7 @@ test('the masthead only shows the active agent mood while idle', () => {
 });
 
 test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {
-    const published = [], sent = [], played = [], removed = [];
+    const published = [], sent = [], played = [], removed = [], vibrations = [];
     const runtime = vm.createContext({
         assert,
         uiText: key => key,
@@ -368,18 +368,18 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         useEffect: fn => fn(),
         useState: value => [value, () => {}],
         useRef: current => ({ current }),
-        useLiveVoice: () => ({ stop() {}, receive: () => false, isActive: () => false }),
         AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
         PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'mic' }, RESULTS: { GRANTED: 'granted' } },
         native: {
             startVoiceRecording: async () => {},
+            uiHaptic: async hold => { vibrations.push(hold); },
             stopVoiceRecording: async () => '/cache/fedlite-voice-record-test.wav',
             discardVoiceRecording: async () => {},
             playVoiceAudio: async path => { played.push(path); },
             deleteVoiceAudio: async path => { removed.push(path); },
             stopVoiceAudio: async () => {},
         },
-        published, sent, played, removed,
+        published, sent, played, removed, vibrations,
     });
     const controller = read('voice.js').split('const providers =')[0]
         .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
@@ -395,14 +395,19 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         voice.speak('Rita', 'A reply', true);
         const first = sent.at(-1);
         assert.equal(first.action, 'voice_speak');
+        assert.equal(published.at(-1).pending, true);
+        voice.speak('Rita', 'A reply');
+        assert.equal(sent.at(-1).id, first.id);
         voice.receive({ status: { team: '/team', session_id: 'two' } });
+        assert.ok(published.some(message => message.type === 'voice_playback' && message.pending === false));
         voice.receive({ type: 'response', action: 'voice_speak', id: first.id, ok: true,
             team: '/team', session_id: 'one', audio_paths: ['/cache/old.wav'] });
         assert.equal(removed.join(','), '/cache/old.wav');
         assert.equal(played.length, 0);
-        await voice.dictate();
+        await voice.dictate('start');
         assert.equal(published.at(-1).recording, true);
-        await voice.dictate();
+        assert.equal(vibrations.join(','), 'true');
+        await voice.dictate('release');
         const transcription = sent.at(-1);
         assert.equal(transcription.action, 'voice_transcribe');
         assert.equal(transcription.session_id, 'two');
@@ -414,6 +419,47 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
     })()`, runtime);
 });
 
+
+test('Send taps submit while a completed or cancelled hold controls dictation only', () => {
+    const handlers = {};
+    const phases = [];
+    let timeout;
+    let submits = 0;
+    const button = {
+        addEventListener: (type, fn) => { handlers[type] = fn; },
+        setPointerCapture() {},
+        contains: node => node === button,
+    };
+    const script = read('App.js').split("        const sendButton = document.getElementById('btn-send');")[1]
+        .split('        let modeLongPressTimer')[0];
+    vm.runInNewContext('const sendButton = button;' + script, {
+        button,
+        document: { elementFromPoint: () => button },
+        window: { ReactNativeWebView: { postMessage: content => phases.push(JSON.parse(content).phase) } },
+        setTimeout: fn => { timeout = fn; },
+        clearTimeout: () => { timeout = undefined; },
+        submitPrompt: () => { submits++; },
+    });
+    const touch = { isPrimary: true, button: 0, pointerId: 1, pointerType: 'touch', detail: 1 };
+    const pointer = type => handlers[type]({ ...touch, type });
+    pointer('pointerdown');
+    pointer('pointerup');
+    button.onclick(touch);
+    assert.equal(submits, 1);
+    assert.deepEqual(phases, []);
+    pointer('pointerdown');
+    timeout();
+    pointer('pointerup');
+    button.onclick(touch);
+    assert.equal(submits, 1);
+    assert.deepEqual(phases, ['start', 'release']);
+    pointer('pointerdown');
+    timeout();
+    pointer('pointercancel');
+    assert.deepEqual(phases, ['start', 'release', 'start', 'cancel']);
+    button.onclick({ detail: 0 });
+    assert.equal(submits, 2);
+});
 
 test('expanded IDE folders connect nested icons and keep marks beside file actions', () => {
     const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView');

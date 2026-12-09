@@ -86,22 +86,30 @@ release separately when you need its APK.
 
 ## Voice
 
-Open **Voice** from the chat drawer. Under **Agent speech**, choose an agent and a provider, save the profile, then use the play button on that agent’s replies. Automatic reading is optional per agent and plays new replies while the app is in the foreground. Mood adaptation adjusts speaking speed when the selected model supports it.
+Open **Voice** from the chat drawer. Under **Agent speech**, choose an agent and a provider, save the profile, then use the play button on that agent’s replies. Automatic reading is optional per agent and plays new replies while the app is in the foreground. A spinner shows while speech is generated. Replay uses the app’s private audio cache for up to 24 hours.
 
-- **ElevenLabs** requires your own API key. The defaults are Flash v2.5 for speech and Scribe v2 for dictation. Leave **Voice ID** empty to match an available default voice to the agent’s pronouns where possible. To use a custom voice, design and save it in the ElevenLabs dashboard, then enter its ID. The free subscription includes 10,000 monthly credits and three Voice Design slots. Free output is for non-commercial use with attribution. Usage depends on the selected model and account plan. [ElevenLabs pricing](https://elevenlabs.io/pricing) · [Billing and usage](https://elevenlabs.io/docs/overview/administration/billing)
-- **Compatible server** accepts an OpenAI-compatible base URL such as `http://192.168.1.2:8080/v1`, the server’s model identifier, and an optional voice name or ID for speech. Use a model that supports the audio endpoint you need. For llama.cpp, use one of the names reported by the server’s `/props` endpoint if choosing a voice explicitly. A compatible server can use a bearer key over HTTPS. [llama.cpp server reference](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
+- **ElevenLabs** requires your own API key. The first speech key is shared by agents on the same team by default. Enter a key on another agent to override it. Dictation has separate credentials. The defaults are Flash v2.5 for speech and Scribe v2 for dictation. Leave **Voice ID** empty to match an available default voice to the agent’s pronouns where possible. To use a custom voice, design and save it in the ElevenLabs dashboard, then enter its ID. The free subscription includes 10,000 monthly credits and three Voice Design slots. Free output is for non-commercial use with attribution. Usage depends on the selected model and account plan. [ElevenLabs pricing](https://elevenlabs.io/pricing) · [Billing and usage](https://elevenlabs.io/docs/overview/administration/billing)
+- **Compatible server** accepts an OpenAI-compatible base URL such as `http://192.168.1.2:8080/v1`, the server’s model identifier, and an optional voice name or ID for speech. Use a model that supports the audio endpoint you need. A compatible server can use a bearer key over HTTPS. [llama.cpp server reference](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
 
-Set **Dictation** independently. Tap the microphone to record and tap it again to transcribe. The app inserts the result into the composer for review. Voice profiles and keys are stored in the encrypted keyring. Reply text and recordings go to the provider selected for that action.
+- **Qwen3-TTS VoiceDesign (GGML)** connects to `qwentts.cpp` running the 1.7B VoiceDesign checkpoint. Set a **Voice description** for each agent, such as a warm alto with clear diction. Use **Delivery instruction** for a persistent speaking style, and enable **Follow agent mood** to add the agent’s current emotion at synthesis time. The app sends these as instructions alongside the dialogue.
+- **Qwen3-TTS compatible API** also supports endpoints that select VoiceDesign or CustomVoice through `task_type`. VoiceDesign uses a description. CustomVoice uses a named speaker and accepts delivery instructions when the model supports them.
 
-**Live** opens a separate speech-to-speech session over a LAN WebSocket. Save the endpoint, then tap **Start live voice**. The app sends microphone audio while playing streamed replies. End the session in Voice or close the modal to stop the microphone.
+For the native GGML option, use the VoiceDesign talker and its matching codec from the [qwentts.cpp GGUF repository](https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF). Run `tts-server` on your LAN host:
 
-| Mode | Server |
-| --- | --- |
-| Realtime | A full-duplex Realtime server that accepts and returns mono PCM16, such as llama.cpp with a supported full-duplex model. [llama.cpp Realtime](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) |
-| Haru (SGLang) | Haru-4B served by SGLang-Omni with Realtime enabled, typically at `ws://SERVER:8000/v1/realtime`. Optionally enter a character card and a workspace-relative PCM16 WAV reference. SGLang limits reference audio to 30 seconds and 1 MiB. [Haru serving guide](https://sgl-project.github.io/sglang-omni/cookbook/haru.html) |
-| Nemotron VoiceChat | NemotronLabs VoiceChat 11B behind a Realtime bridge, such as the llama.cpp-based GGUF server at `ws://SERVER:9070/v1/realtime`. [Nemotron GGUF Realtime bridge](https://github.com/mkotyushev/nemotron-voicechat-realtime-gguf) |
+```sh
+./build/tts-server \
+  --model models/qwen-talker-1.7b-voicedesign-Q8_0.gguf \
+  --codec models/qwen-tokenizer-12hz-Q8_0.gguf \
+  --host 192.168.1.2 --port 8080 --alias qwen3-tts-voicedesign
+```
 
-Live sessions use their own server-side conversation, with microphone input and spoken replies in Voice. Use `wss://` for servers that require a bearer key.
+Replace the bind address with your host’s LAN address. In Voice, set the server URL to that address and port. The default model field matches the alias in this command. [qwentts.cpp server](https://github.com/ServeurpersoCom/qwentts.cpp)
+
+Mainline `llama-tts` documents Qwen3-TTS Base, and `llama-server` ignores speech instructions. Existing llama.cpp Base profiles remain editable, and the VoiceDesign option requires an instruction-capable server. [llama.cpp Qwen3-TTS notes](https://github.com/ggml-org/llama.cpp/blob/master/docs/multimodal/tts.md#qwen3-tts) · [llama-server speech API](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-v1audiospeech-openai-compatible-speech-api)
+
+Set **Dictation** independently. For offline dictation, choose **On-device Whisper**, download and save Small, Medium, or Large v3. The quantized models take about 190 MB, 539 MB, or 1.08 GB respectively. The APK includes whisper.cpp and your recording stays on the device in this mode. ElevenLabs and compatible transcription servers are also available. [Whisper models](https://huggingface.co/ggerganov/whisper.cpp)
+
+Hold **Send** until the second haptic confirms the microphone is active. Release to transcribe into the composer. Review the draft and tap **Send** to submit. Voice settings and keys are stored in the encrypted keyring. Remote speech and dictation send the requested content to the selected provider.
 
 ## Mobile IDE
 

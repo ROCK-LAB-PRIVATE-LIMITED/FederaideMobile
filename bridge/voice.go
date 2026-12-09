@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -21,33 +24,79 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 )
 
+const qwenGGMLModel = "qwen3-tts-voicedesign"
+
 const elevenVoiceURL = "https://api.elevenlabs.io"
 const voiceRecordingLimit = 2 << 20
 const voicePlaybackLimit = 12 << 20
 
 type voiceProfile struct {
-	Provider string `json:"provider"`
-	Endpoint string `json:"endpoint,omitempty"`
-	Model    string `json:"model,omitempty"`
-	Voice    string `json:"voice,omitempty"`
-	Auto     bool   `json:"auto,omitempty"`
-	Affect   bool   `json:"affect,omitempty"`
-	APIKey   string `json:"api_key,omitempty"`
+	Provider      string `json:"provider"`
+	Endpoint      string `json:"endpoint,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Voice         string `json:"voice,omitempty"`
+	Auto          bool   `json:"auto,omitempty"`
+	Affect        bool   `json:"affect,omitempty"`
+	APIKey        string `json:"api_key,omitempty"`
+	Description   string `json:"description,omitempty"`
+	Delivery      string `json:"delivery,omitempty"`
+	Reference     string `json:"reference,omitempty"`
+	ReferenceText string `json:"reference_text,omitempty"`
 }
 
 type voiceSettings struct {
-	Speech    map[string]voiceProfile `json:"speech"`
-	Dictation voiceProfile            `json:"dictation"`
-	Live      liveVoiceProfile        `json:"live"`
-}
-
-func voiceSettingsKey(team string) string {
-	return fmt.Sprintf("mobile.voice.%x", sha256.Sum256([]byte(team)))
+	Speech          map[string]voiceProfile `json:"speech"`
+	Dictation       voiceProfile            `json:"dictation"`
+	ElevenLabsKey   string                  `json:"elevenlabs_speech_key,omitempty"`
+	ElevenLabsOwner string                  `json:"elevenlabs_speech_owner,omitempty"`
 }
 
 func publicVoiceProfile(p voiceProfile) event {
 	return event{"provider": p.Provider, "endpoint": p.Endpoint, "model": p.Model, "voice": p.Voice,
-		"auto": p.Auto, "affect": p.Affect, "has_key": p.APIKey != ""}
+		"auto": p.Auto, "affect": p.Affect, "has_key": p.APIKey != "",
+		"description": p.Description, "delivery": p.Delivery, "reference": p.Reference, "reference_text": p.ReferenceText}
+}
+
+func (s voiceSettings) speechProfile(agent string) voiceProfile {
+	p := s.Speech[agent]
+	if p.Provider == "elevenlabs" && p.APIKey == "" {
+		p.APIKey = s.ElevenLabsKey
+	}
+	return p
+}
+
+func (s voiceSettings) publicSpeechProfile(agent string) event {
+	result := publicVoiceProfile(s.speechProfile(agent))
+	result["has_own_key"] = s.Speech[agent].APIKey != ""
+	return result
+}
+
+func (s *voiceSettings) selectSharedElevenLabsKey() {
+	// Older settings did not remember which agent was configured first.
+	names := make([]string, 0, len(s.Speech))
+	for name := range s.Speech {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if p := s.Speech[name]; p.Provider == "elevenlabs" && p.APIKey != "" && (s.ElevenLabsKey == "" || s.ElevenLabsKey == p.APIKey) {
+			s.ElevenLabsKey, s.ElevenLabsOwner = p.APIKey, name
+			break
+		}
+	}
+}
+
+func (s *voiceSettings) saveSpeech(agent string, p voiceProfile, clearKey bool) {
+	s.Speech[agent] = p
+	if p.Provider != "elevenlabs" {
+		return
+	}
+	if clearKey && s.ElevenLabsOwner == agent {
+		s.ElevenLabsKey, s.ElevenLabsOwner = "", ""
+		s.selectSharedElevenLabsKey()
+	} else if p.APIKey != "" && (s.ElevenLabsKey == "" || s.ElevenLabsOwner == agent) {
+		s.ElevenLabsKey, s.ElevenLabsOwner = p.APIKey, agent
+	}
 }
 
 func readVoiceSettings(keys *config.Keystore, key string) (voiceSettings, error) {
@@ -63,6 +112,9 @@ func readVoiceSettings(keys *config.Keystore, key string) (voiceSettings, error)
 	if settings.Speech == nil {
 		settings.Speech = make(map[string]voiceProfile)
 	}
+	if err == nil && settings.ElevenLabsOwner == "" {
+		settings.selectSharedElevenLabsKey()
+	}
 	return settings, err
 }
 
@@ -71,6 +123,13 @@ func normalizeVoiceProfile(profile voiceProfile, previous voiceProfile, clearKey
 	profile.Voice = strings.TrimSpace(profile.Voice)
 	profile.Endpoint = strings.TrimRight(strings.TrimSpace(profile.Endpoint), "/")
 	profile.APIKey = strings.TrimSpace(profile.APIKey)
+	profile.Description = strings.TrimSpace(profile.Description)
+	profile.Delivery = strings.TrimSpace(profile.Delivery)
+	profile.Reference = strings.TrimSpace(profile.Reference)
+	profile.ReferenceText = strings.TrimSpace(profile.ReferenceText)
+	if len(profile.Description) > 1500 || len(profile.Delivery) > 900 || len(profile.ReferenceText) > 1500 || len(profile.Reference) > 1024 {
+		return profile, false
+	}
 	if len(profile.Model) > 200 || len(profile.Voice) > 200 || len(profile.Endpoint) > 2048 ||
 		len(profile.APIKey) > 2048 || strings.ContainsAny(profile.APIKey, "\r\n") {
 		return profile, false
@@ -86,7 +145,40 @@ func normalizeVoiceProfile(profile voiceProfile, previous voiceProfile, clearKey
 				profile.Model = "scribe_v2"
 			}
 		}
-	case "compatible":
+	case "whisper":
+		if !dictation {
+			return profile, false
+		}
+		if profile.Model == "" {
+			profile.Model = "small"
+		}
+		_, ok := lookupWhisperModel(profile.Model)
+		return voiceProfile{Provider: profile.Provider, Model: profile.Model}, ok
+	case "compatible", "llama", "qwen", "qwen_ggml":
+		if profile.Provider != "compatible" && dictation {
+			return profile, false
+		}
+		if profile.Provider == "llama" {
+			if profile.Model == "" {
+				profile.Model = "tts"
+			}
+			if profile.Reference != "" && (!filepath.IsLocal(profile.Reference) || !isVoiceReference(profile.Reference)) {
+				return profile, false
+			}
+			profile.Voice = ""
+		}
+		if profile.Provider == "qwen_ggml" {
+			if profile.Model == "" {
+				profile.Model = qwenGGMLModel
+			}
+			profile.Voice, profile.Reference, profile.ReferenceText = "", "", ""
+		}
+		if profile.Provider == "qwen" && profile.Model == "" {
+			profile.Model = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+			if profile.Voice != "" {
+				profile.Model = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+			}
+		}
 		u, err := url.Parse(profile.Endpoint)
 		if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" ||
 			profile.Model == "" || (u.Scheme != "http" && u.Scheme != "https") {
@@ -110,21 +202,23 @@ func (b *bridge) voice(req request) event {
 	engine := b.engine
 	team := engine.Paths.TeamDir()
 	sessionID := engine.Sessions.CurrentSessionID()
-	key := voiceSettingsKey(team)
+	key := fmt.Sprintf("mobile.voice.%x", sha256.Sum256([]byte(team)))
 	settings, err := readVoiceSettings(engine.Keystore, key)
 	if err != nil {
 		return failure("voice_failed", nil)
 	}
 	switch req.Action {
+	case "voice_whisper_download":
+		return b.startWhisperDownload(req)
 	case "voice_get":
 		speech := make(map[string]event)
 		var agents []string
 		for _, agent := range engine.Agents.AllAgents() {
 			agents = append(agents, agent.Name)
-			speech[agent.Name] = publicVoiceProfile(settings.Speech[agent.Name])
+			speech[agent.Name] = settings.publicSpeechProfile(agent.Name)
 		}
 		return event{"ok": true, "team": team, "operation": req.Operation, "agents": agents, "active_agent": engine.ActiveAgent().Name,
-			"speech": speech, "dictation": publicVoiceProfile(settings.Dictation)}
+			"speech": speech, "whisper_models": publicWhisperModels(), "elevenlabs_shared_key": settings.ElevenLabsKey != "", "dictation": publicVoiceProfile(settings.Dictation)}
 	case "voice_save":
 		if req.Path != team {
 			return failure("voice_invalid", nil)
@@ -144,26 +238,30 @@ func (b *bridge) voice(req request) event {
 		if !ok {
 			return failure("voice_invalid", nil)
 		}
+		var public event
 		if dictation {
 			settings.Dictation = p
+			public = publicVoiceProfile(p)
 		} else {
-			settings.Speech[req.Name] = p
+			settings.saveSpeech(req.Name, p, req.Purge)
+			public = settings.publicSpeechProfile(req.Name)
 		}
 		raw, err := json.Marshal(settings)
 		defer clear(raw)
 		if err != nil || engine.Keystore.SetSecret(key, raw) != nil {
 			return failure("voice_failed", nil)
 		}
-		return event{"ok": true, "team": team, "operation": req.Operation, "agent": req.Name, "profile": publicVoiceProfile(p)}
+		return event{"ok": true, "team": team, "operation": req.Operation, "agent": req.Name, "profile": public, "elevenlabs_shared_key": settings.ElevenLabsKey != ""}
 	}
 	if req.SessionID != sessionID {
 		return failure("voice_context_changed", nil)
 	}
 	p := settings.Dictation
-	var text, gender string
+	var text, gender, moodLabel string
+	workspace := engine.Paths.WorkspaceDir()
 	speed := 1.0
 	if req.Action == "voice_speak" {
-		p = settings.Speech[req.Name]
+		p = settings.speechProfile(req.Name)
 		if p.Provider == "" || (req.Operation == "auto" && !p.Auto) {
 			return event{"ok": true, "ignored": true}
 		}
@@ -179,11 +277,12 @@ func (b *bridge) voice(req request) event {
 		if p.Affect {
 			mood := affect.GetInspectorSummary(engine.Paths, agent, engine.Sessions.IsNoMemory(), sessionID, engine.Agents.AllAgents())
 			if mood.Enabled {
-				speed = voiceSpeed(mood.MoodLabel)
+				moodLabel = mood.MoodLabel
+				speed = voiceSpeed(moodLabel)
 			}
 		}
 	}
-	if p.Provider == "" || (p.Provider == "elevenlabs" && p.APIKey == "") {
+	if p.Provider == "" || (req.Action != "voice_speak" && p.Provider == "elevenlabs" && p.APIKey == "") {
 		return failure("voice_unconfigured", nil)
 	}
 	if b.voiceJobs == nil {
@@ -196,11 +295,31 @@ func (b *bridge) voice(req request) event {
 	}
 	go func() {
 		defer func() { <-b.voiceJobs }()
-		ctx, cancel := context.WithTimeout(b.ctx, 80*time.Second)
+		timeout := 80 * time.Second
+		if p.Provider == "whisper" || p.Provider == "llama" || p.instructionSpeech() {
+			timeout = 5 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(b.ctx, timeout)
 		defer cancel()
 		var result event
 		if req.Action == "voice_speak" {
-			result = synthesizeReply(ctx, p, text, gender, speed)
+			result = cachedSpeech(ctx, team, sessionID, req.Name, p.cacheInput(text), func() event {
+				if p.Provider == "elevenlabs" && p.APIKey == "" {
+					return failure("voice_unconfigured", nil)
+				}
+				style := speechStyle{gender: gender, mood: moodLabel, speed: speed}
+				if p.Provider == "qwen_ggml" {
+					style.seed = qwenSpeakerSeed(team, req.Name)
+				}
+				if p.Provider == "llama" && p.Reference != "" {
+					ref, err := readVoiceReference(workspace, p.Reference)
+					if err != nil {
+						return failure("voice_reference_invalid", nil)
+					}
+					style.reference = ref
+				}
+				return synthesizeReply(ctx, p, text, style)
+			})
 		} else {
 			result = transcribeVoice(ctx, p, req.SourcePath)
 		}
@@ -238,11 +357,15 @@ func voiceSpeed(mood string) float64 {
 }
 
 var speechCodeBlock = regexp.MustCompile("(?s)" + "`" + "{3,}.*?" + "`" + "{3,}")
+var speechRichTags = regexp.MustCompile(`\[/?(?:bold|dim|italic|underline|#[a-fA-F0-9]{6})(?:\s+[a-zA-Z0-9#_]+)?\]|\[/\]`)
+var speechImage = regexp.MustCompile(`\[(?:ImageBase64|Attached Image):[^\]]+(?:\]|$)`)
 var speechMarkdownLink = regexp.MustCompile(`!?\[([^\]\n]*)\]\([^\)\n]+\)`)
 
 func cleanSpeechText(text string) string {
 	text = affect.StripAffectTags(text)
 	text = speechCodeBlock.ReplaceAllString(text, " ")
+	text = speechRichTags.ReplaceAllString(text, "")
+	text = speechImage.ReplaceAllString(text, " ")
 	text = speechMarkdownLink.ReplaceAllString(text, "$1")
 	return strings.Join(strings.Fields(text), " ")
 }
@@ -288,7 +411,22 @@ func voiceHTTP(ctx context.Context, p voiceProfile, method, endpoint, contentTyp
 	case 402, 429:
 		return nil, "", "voice_quota"
 	}
+	if p.instructionSpeech() && strings.EqualFold(resp.Header.Get("Server"), "llama.cpp") {
+		return nil, "", "voice_qwen_llama_unsupported"
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if p.Provider == "qwen_ggml" && resp.StatusCode == http.StatusBadRequest {
+			var result struct {
+				Error struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			_ = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&result)
+			message := result.Error.Message
+			if message == "--instruct is not supported for base models" || message == "custom_voice models require --speaker" {
+				return nil, "", "voice_qwen_wrong_checkpoint"
+			}
+		}
 		return nil, "", "voice_provider_error"
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -308,9 +446,87 @@ func compatibleVoiceURL(base, route string) string {
 	return base + "/v1" + route
 }
 
-func synthesizeReply(ctx context.Context, p voiceProfile, text, gender string, speed float64) event {
+type speechStyle struct {
+	gender, mood, reference string
+	speed                   float64
+	seed                    uint32
+}
+
+func (p voiceProfile) instructionSpeech() bool {
+	return p.Provider == "qwen" || p.Provider == "qwen_ggml"
+}
+
+func (p voiceProfile) cacheInput(text string) string {
+	if !p.instructionSpeech() {
+		return text
+	}
+	// Reuse the original performance as moods change, but regenerate when
+	// the user changes the speech profile or switches from base to VoiceDesign.
+	scope, _ := json.Marshal([]any{p.Provider, p.Endpoint, p.Model, p.Voice, p.Description, p.Delivery, p.Affect, text})
+	return string(scope)
+}
+
+func qwenSpeakerSeed(team, agent string) uint32 {
+	identity, _ := json.Marshal([]string{team, agent})
+	digest := sha256.Sum256(identity)
+	return binary.BigEndian.Uint32(digest[:4]) & 0x7fffffff
+}
+
+func qwenSpeechInstruction(p voiceProfile, style speechStyle) string {
+	var parts []string
+	if p.Description != "" {
+		parts = append(parts, p.Description)
+	} else if p.Voice == "" {
+		if style.gender != "" {
+			parts = append(parts, "A natural conversational "+style.gender+" voice.")
+		} else {
+			parts = append(parts, "A natural conversational voice.")
+		}
+	}
+	if p.Delivery != "" {
+		parts = append(parts, "Delivery: "+p.Delivery)
+	}
+	if p.Affect && style.mood != "" {
+		parts = append(parts, "Current emotional tone: "+style.mood+".")
+	}
+	return strings.Join(parts, "\n")
+}
+
+func isVoiceReference(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".wav", ".mp3":
+		return true
+	default:
+		return false
+	}
+}
+
+func readVoiceReference(workspace, path string) (string, error) {
+	const limit = 2 << 20
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit || info.Size() == 0 {
+		return "", errors.New("invalid voice reference")
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || len(raw) == 0 || len(raw) > limit {
+		return "", errors.New("invalid voice reference")
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
+}
+
+func synthesizeReply(ctx context.Context, p voiceProfile, text string, style speechStyle) event {
 	if p.Provider == "elevenlabs" && p.Voice == "" {
-		id, code := elevenVoiceID(ctx, p, gender)
+		id, code := elevenVoiceID(ctx, p, style.gender)
 		if code != "" {
 			return failure(code, nil)
 		}
@@ -318,17 +534,21 @@ func synthesizeReply(ctx context.Context, p voiceProfile, text, gender string, s
 	}
 	var audio []string
 	remaining := []rune(text)
+	chunk := 4000
+	if p.Provider == "llama" || p.instructionSpeech() {
+		chunk = 600
+	}
 	for len(remaining) > 0 {
-		end := min(4000, len(remaining))
+		end := min(chunk, len(remaining))
 		if end < len(remaining) {
-			for at := end - 1; at >= 3000; at-- {
+			for at := end - 1; at >= chunk*3/4; at-- {
 				if remaining[at] == ' ' {
 					end = at + 1
 					break
 				}
 			}
 		}
-		result := synthesizeVoice(ctx, p, strings.TrimSpace(string(remaining[:end])), gender, speed)
+		result := synthesizeVoice(ctx, p, strings.TrimSpace(string(remaining[:end])), style)
 		if result["ok"] != true {
 			if len(audio) > 0 {
 				result["audio_paths"] = audio
@@ -368,17 +588,40 @@ func elevenVoiceID(ctx context.Context, p voiceProfile, gender string) (string, 
 
 var elevenVoiceIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
-func synthesizeVoice(ctx context.Context, p voiceProfile, text, gender string, speed float64) event {
+func synthesizeVoice(ctx context.Context, p voiceProfile, text string, style speechStyle) event {
 	endpoint := compatibleVoiceURL(p.Endpoint, "/audio/speech")
 	body := event{"model": p.Model, "input": text, "response_format": "wav"}
 	if p.Voice != "" {
 		body["voice"] = p.Voice
 	}
-	if speed != 1 {
-		body["speed"] = speed
+	switch p.Provider {
+	case "llama":
+		if style.reference != "" {
+			body["speaker_ref_b64"] = style.reference
+			if p.ReferenceText != "" {
+				body["speaker_ref_text"] = p.ReferenceText
+			}
+		}
+	case "qwen_ggml":
+		delete(body, "voice")
+		body["instructions"] = qwenSpeechInstruction(p, style)
+		body["seed"] = style.seed
+	case "qwen":
+		if p.Voice == "" {
+			body["task_type"] = "VoiceDesign"
+		} else {
+			body["task_type"] = "CustomVoice"
+		}
+		if instruction := qwenSpeechInstruction(p, style); instruction != "" {
+			body["instructions"] = instruction
+		}
+	default:
+		if style.speed != 1 {
+			body["speed"] = style.speed
+		}
 	}
 	if p.Provider == "elevenlabs" {
-		id, code := elevenVoiceID(ctx, p, gender)
+		id, code := elevenVoiceID(ctx, p, style.gender)
 		if code != "" {
 			return failure(code, nil)
 		}
@@ -386,7 +629,7 @@ func synthesizeVoice(ctx context.Context, p voiceProfile, text, gender string, s
 			return failure("voice_invalid", nil)
 		}
 		endpoint = elevenVoiceURL + "/v1/text-to-speech/" + id + "?output_format=mp3_44100_128"
-		body = event{"model_id": p.Model, "text": text, "voice_settings": event{"speed": speed}}
+		body = event{"model_id": p.Model, "text": text, "voice_settings": event{"speed": style.speed}}
 	}
 	raw, _ := json.Marshal(body)
 	data, mime, code := voiceHTTP(ctx, p, http.MethodPost, endpoint, "application/json", bytes.NewReader(raw), voicePlaybackLimit)
@@ -431,6 +674,9 @@ func transcribeVoice(ctx context.Context, p voiceProfile, recording string) even
 	info, err := root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 44 || info.Size() > voiceRecordingLimit {
 		return failure("voice_recording", nil)
+	}
+	if p.Provider == "whisper" {
+		return transcribeWithWhisper(ctx, p.Model, recording)
 	}
 	src, err := root.Open(name)
 	if err != nil {

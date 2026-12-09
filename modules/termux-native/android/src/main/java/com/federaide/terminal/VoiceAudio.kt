@@ -107,13 +107,14 @@ internal class VoiceAudio {
     }
 
     fun delete(cache: File, path: String) {
-        cacheFile(cache, path, "fedlite-voice-")?.delete()
+        cacheFile(cache, path, "fedlite-voice-")?.let(::deleteTemporaryAudio)
     }
 
     fun play(cache: File, path: String) {
-        val file = requireNotNull(cacheFile(cache, path, "fedlite-voice-play-"))
-        if (queue.size >= 24) {
-            file.delete()
+        val file = requireNotNull(cacheFile(cache, path, "fedlite-voice-play-")
+            ?: cacheFile(cache, path, "fedlite-voice-cached-")?.takeIf { it.extension in setOf("wav", "mp3") })
+        if (queue.size >= 224) {
+            deleteTemporaryAudio(file)
             return
         }
         queue.add(file)
@@ -147,13 +148,17 @@ internal class VoiceAudio {
     private fun releasePlayer() {
         player?.release()
         player = null
-        current?.delete()
+        current?.let(::deleteTemporaryAudio)
         current = null
     }
 
     fun stopPlayback() {
         releasePlayer()
-        while (queue.isNotEmpty()) queue.removeFirst().delete()
+        while (queue.isNotEmpty()) deleteTemporaryAudio(queue.removeFirst())
+    }
+
+    private fun deleteTemporaryAudio(file: File) {
+        if (!file.name.startsWith("fedlite-voice-cached-")) file.delete()
     }
 
     fun close() {

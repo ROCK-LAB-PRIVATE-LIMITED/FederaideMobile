@@ -65,7 +65,7 @@ else
     fi
 fi
 
-for library in libfedlite_mobile.so libfedlite_git.so libtermux.so libtermux-exec.so; do
+for library in libfedlite_mobile.so libfedlite_git.so libfedlite_whisper.so libtermux.so libtermux-exec.so; do
     elf="$temporary/$library"
     unzip -p "$apk" "lib/$abi/$library" > "$elf"
     signature=$(LC_ALL=C od -An -t u1 -N 6 "$elf" | awk '{$1=$1; print}')
@@ -76,6 +76,10 @@ for library in libfedlite_mobile.so libfedlite_git.so libtermux.so libtermux-exe
     fi
 done
 
+if ! grep -Fxq 'assets/licenses/whisper.cpp.txt' <<<"$entries"; then
+    echo "APK is missing the bundled whisper.cpp license." >&2
+    exit 1
+fi
 if ! grep -Fxq 'assets/index.android.bundle' <<<"$entries"; then
     echo "APK is missing the embedded React Native bundle." >&2
     exit 1
