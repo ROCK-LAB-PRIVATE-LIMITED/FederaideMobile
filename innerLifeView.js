@@ -155,8 +155,6 @@ export const innerLifeView = () => `
                 salience: affectNumber.format(data.salience), tone: emotionTones[data.expressiveness] || data.expressiveness,
                 sensitivity: affectNumber.format(data.sensitivity), resilience: affectNumber.format(data.resilience),
             }), 'p');
-            activityText(overview, data.nsfw_enabled ? ${scriptText('mobile_lite_inner_nsfw_enabled')} :
-                ${scriptText('mobile_lite_inner_nsfw_disabled')}, 'p');
             if (data.carryover) activityText(overview, data.carryover, 'p');
             innerLifeBody.appendChild(overview);
 

@@ -1646,8 +1646,6 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_lite_inner_loading","Loading inner life…","অন্তর্জগতের তথ্য লোড হচ্ছে…","आंतरिक जीवन लोड हो रहा है…"
 "mobile_lite_inner_nomem","Inner life is unavailable in no-memory chats.","স্মৃতিহীন চ্যাটে অন্তর্জগতের তথ্য পাওয়া যায় না।","स्मृतिरहित चैट में आंतरिक जीवन उपलब्ध नहीं है।"
 "mobile_lite_inner_profile","Salience {salience} · {tone} · Sensitivity {sensitivity} · Resilience {resilience}","প্রাবল্য {salience} · {tone} · সংবেদনশীলতা {sensitivity} · স্থিতিস্থাপকতা {resilience}","प्रमुखता {salience} · {tone} · संवेदनशीलता {sensitivity} · स्थिरता {resilience}"
-"mobile_lite_inner_nsfw_enabled","NSFW affect enabled","NSFW আবেগ সক্রিয়","NSFW भाव सक्रिय हैं"
-"mobile_lite_inner_nsfw_disabled","NSFW affect disabled","NSFW আবেগ নিষ্ক্রিয়","NSFW भाव निष्क्रिय हैं"
 "mobile_lite_inner_weather","Emotional state","আবেগের অবস্থা","भावनात्मक स्थिति"
 "mobile_lite_inner_quiet","No active emotions above the baseline.","ভিত্তিমাত্রার ওপরে সক্রিয় আবেগ নেই।","आधार स्तर से ऊपर कोई सक्रिय भावना नहीं है।"
 "mobile_lite_inner_dormant","Dormant emotions ({count})","সুপ্ত আবেগ ({count})","सुप्त भावनाएँ ({count})"

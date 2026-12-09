@@ -375,8 +375,9 @@ test('the masthead only shows the active agent mood while idle', () => {
             sensitivity: 1, resilience: 1, expressiveness: 'balanced' };
         for (const enabled of [false, true]) {
             renderInnerLife({ ...profile, nsfw_enabled: enabled });
-            const label = catalog.en[enabled ? 'mobile_lite_inner_nsfw_enabled' : 'mobile_lite_inner_nsfw_disabled'];
-            assert.equal(innerLifeBody.children[0].children.at(-1).textContent, label);
+            const overview = innerLifeBody.children[0];
+            assert.equal(overview.children[0].textContent, 'curious');
+            assert.equal(overview.children.length, 2);
         }
     `);
 });
