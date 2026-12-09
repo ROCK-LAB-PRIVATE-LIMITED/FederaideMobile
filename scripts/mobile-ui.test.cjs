@@ -900,9 +900,9 @@ test('adjacent tool calls group live and on replay and open or close one level a
             target.onpointerup(pointer);
             target.onclick(pointer);
         }
-        function checkGroup(group, count) {
+        function checkGroup(group, count, failed = 0) {
             assert.equal(group.row.dataset.level, 'compact');
-            assert.equal(group.summary.textContent, count + ' searches');
+            assert.equal(group.summary.textContent, 'ran ' + count + ' searches' + (failed ? ', ' + failed + ' failed' : ''));
             assert.deepEqual(group.entries.map(entry => entry.heading.children[0].textContent),
                 Array.from({ length: count }, (_, index) => String(index + 1) + '.'));
         }
@@ -930,9 +930,11 @@ test('adjacent tool calls group live and on replay and open or close one level a
         finishToolRow({ ...result('failed'), type:'tool_error' });
         beginToolRow(call('after error'));
         finishToolRow(result('after error'));
-        assert.equal(chatContainer.children.length, 3);
-        assert.equal(chatContainer.children[1].dataset.state, 'error');
-        assert.equal(toolGroups.has(chatContainer.lastElementChild), false);
+        assert.equal(chatContainer.children.length, 1);
+        checkGroup(group, 5, 1);
+        assert.equal(group.row.dataset.state, 'error');
+        assert.equal(group.entries[3].row.dataset.state, 'error');
+        assert.equal(group.entries[4].row.dataset.state, 'success');
         touch(group.heading, group.heading, false);
         assert.equal(group.row.dataset.level, 'compact');
         touch(group.heading, group.heading, true);
@@ -950,17 +952,22 @@ test('adjacent tool calls group live and on replay and open or close one level a
         touch(group.entries[1].row, group.entries[1].heading, false);
         assert.equal(group.entries[1].row.dataset.level, 'preview');
         touch(group.heading, group.heading, false);
-        checkGroup(group, 3);
+        checkGroup(group, 5, 1);
         const nextTurn = result('next turn');
         recordTurn({ agent:'Rita', show:true });
         finishToolRow(nextTurn);
-        assert.equal(chatContainer.children.length, 4);
+        assert.equal(chatContainer.children.length, 2);
 
+        const bash = [];
+        for (let i = 1; i <= 13; i++) {
+            bash.push(call('', 'Rita', 'run_terminal_command'), result(i <= 2 ? 'EXIT_ERROR: example' : 'OUTPUT: command output',
+                'Rita', 'run_terminal_command'));
+        }
         const loaded = webEvents({ type:'response', action:'load_session', ok:true, status:{ workspace:'/tmp' },
             messages:[call('saved one'),result('one'),call('saved two'),result('two'),
                 call('file', 'Rita', 'read'),result('file contents', 'Rita', 'read'),
                 call('saved three'),result('three'),call('other agent', 'Ben'),result('other', 'Ben'),
-                { role:'agent', header:'Ben', content:'a reply' }, call('after reply','Ben'),result('after','Ben')] });
+                { role:'agent', header:'Ben', content:'a reply' }, call('after reply','Ben'),result('after','Ben'), ...bash] });
         for (const item of loaded) {
             if (item.type === 'clear_chat') {
                 clearLiteActivity();
@@ -969,12 +976,15 @@ test('adjacent tool calls group live and on replay and open or close one level a
             else if (item.type === 'tool_result') finishToolRow(item);
             else if (item.type === 'message_block') chatContainer.appendChild(new Element());
         }
-        assert.equal(chatContainer.children.length, 6);
+        assert.equal(chatContainer.children.length, 7);
         const saved = toolGroups.get(chatContainer.children[0]);
         checkGroup(saved, 2);
         assert.equal(saved.timer.textContent, '');
         assert.ok(saved.entries.every(entry => !entry.startedAt));
-        assert.ok(chatContainer.children.slice(1).every(row => !toolGroups.has(row)));
+        assert.ok(chatContainer.children.slice(1, -1).every(row => !toolGroups.has(row)));
+        const bashGroup = toolGroups.get(chatContainer.lastElementChild);
+        assert.equal(bashGroup.summary.textContent, 'ran 13 Bash, 2 failed');
+        assert.equal(bashGroup.entries.filter(entry => entry.row.dataset.state === 'error').length, 2);
         touch(saved.heading, saved.heading, true);
         touch(saved.heading, saved.heading, true);
         assert.equal(saved.entries[1].output.children.at(-1).textContent, 'two');

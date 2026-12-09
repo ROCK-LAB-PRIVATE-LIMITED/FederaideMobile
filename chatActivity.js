@@ -455,12 +455,17 @@ export const chatActivity = () => `
         }
 
         function updateToolGroup(group) {
-            const { entries, summary, timer } = group;
+            const { entries, row, icon, summary, timer } = group;
             const latest = entries.at(-1).timer;
             timer.textContent = latest.textContent;
             timer.title = latest.title;
-            summary.textContent = formatMobileText(group.name === 'search_web' ? ${scriptText('mobile_lite_tool_search_collection')} :
+            const failed = entries.filter(entry => entry.row.dataset.state === 'error').length;
+            row.dataset.state = failed ? 'error' : 'success';
+            icon.textContent = failed && failed < entries.length ? '!' : toolStatusIcons[row.dataset.state];
+            const total = formatMobileText(group.name === 'search_web' ? ${scriptText('mobile_lite_tool_search_collection')} :
                 ${scriptText('mobile_lite_tool_collection')}, { count: entries.length, tool: group.label });
+            summary.textContent = failed ? formatMobileText(${scriptText('mobile_lite_tool_collection_failures')},
+                { summary: total, count: failed }) : total;
         }
 
         function numberToolCall(entry, index) {
@@ -472,38 +477,37 @@ export const chatActivity = () => `
             entry.number.textContent = String(index + 1) + '.';
         }
 
+        function isCompletedTool(entry) {
+            const state = entry?.row.dataset.state;
+            return entry?.result && (state === 'success' || state === 'error');
+        }
+
         function completedToolNeighbor(row, key) {
             const group = toolGroups.get(row);
             if (group?.key === key) return group;
             const entry = toolRowEntries.get(row);
-            if (entry?.key === key && row.dataset.state === 'success') return { row, entries: [entry] };
+            if (entry?.key === key && isCompletedTool(entry)) return { row, entries: [entry] };
             return null;
         }
 
         function createToolGroup(first) {
             const row = document.createElement('section');
             row.className = 'tool-collection';
-            row.dataset.state = 'success';
             row.style.setProperty('--activity-accent', first.accent);
             const heading = activityText(row, '', 'button');
             heading.type = 'button';
             heading.className = 'tool-heading';
-            const icon = activityText(heading, toolStatusIcons.success, 'span');
+            const icon = activityText(heading, '', 'span');
             icon.className = 'tool-icon';
             icon.setAttribute('aria-hidden', 'true');
             activityText(heading, first.author, 'span').className = 'tool-agent';
-            const arrow = activityText(heading, '→', 'span');
-            arrow.className = 'tool-arrow';
-            arrow.setAttribute('aria-hidden', 'true');
             const summary = activityText(heading, '', 'strong');
             summary.className = 'tool-collection-summary';
             const timer = activityText(heading, '', 'span');
             timer.className = 'tool-timer';
-            const status = activityText(heading, first.status.textContent, 'span');
-            status.className = 'tool-status-caption';
             const members = activityText(row, '');
             members.className = 'tool-collection-entries';
-            const group = { row, heading, summary, timer, members, key: first.key, label: first.label, name: first.name,
+            const group = { row, heading, icon, summary, timer, members, key: first.key, label: first.label, name: first.name,
                 entries: [], overridden: first.overridden };
             updateToolHeading(group, first.row.dataset.level);
             bindToolGesture(group, setToolGroupLevel, heading);
@@ -512,7 +516,7 @@ export const chatActivity = () => `
         }
 
         function collectCompletedTool(entry) {
-            if (!entry.key || entry.row.dataset.state !== 'success') return;
+            if (!entry.key || !isCompletedTool(entry)) return;
             const before = completedToolNeighbor(entry.row.previousElementSibling, entry.key);
             const after = completedToolNeighbor(entry.row.nextElementSibling, entry.key);
             if (!before && !after) return;

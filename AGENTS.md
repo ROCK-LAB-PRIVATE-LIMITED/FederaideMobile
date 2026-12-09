@@ -3,8 +3,9 @@
 This repository owns the Android app. The desktop app, Python harness, and Go
 harness are separate projects. Treat Fedlite as immutable upstream when working
 here. Record upstream defects and missing APIs in [UPSTREAM_ISSUES.md](UPSTREAM_ISSUES.md).
-Keep upstream fixes in Fedlite and adopt them through a release tag. The README
-is for users and build instructions.
+Keep upstream fixes in Fedlite and adopt them through a release tag. The
+[README](README.md) is for users. Keep build and protocol notes in the
+[development guide](docs/DEVELOPMENT.md).
 
 ## Where code belongs
 
