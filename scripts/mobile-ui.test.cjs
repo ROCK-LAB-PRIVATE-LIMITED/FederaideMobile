@@ -375,8 +375,11 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'mic' }, RESULTS: { GRANTED: 'granted' } },
         native: {
             startVoiceRecording: async () => {},
-            voiceHaptic: async hold => { vibrations.push(hold); },
-            stopVoiceRecording: async () => '/cache/fedlite-voice-record-test.wav',
+            uiHaptic: async hold => { vibrations.push(hold); },
+            stopVoiceRecording: async () => {
+                assert.equal(vibrations.at(-1), true);
+                return '/cache/fedlite-voice-record-test.wav';
+            },
             discardVoiceRecording: async () => {},
             playVoiceAudio: async path => { played.push(path); },
             deleteVoiceAudio: async path => { removed.push(path); },
@@ -412,6 +415,7 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         assert.equal(published.at(-1).recording, true);
         assert.equal(vibrations.join(','), 'true');
         await voice.dictate('release');
+        assert.equal(vibrations.join(','), 'true,false');
         const transcription = sent.at(-1);
         assert.equal(transcription.action, 'voice_transcribe');
         assert.equal(transcription.session_id, 'two');
@@ -465,6 +469,7 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
         window: { ReactNativeWebView: { postMessage: content => { const message = JSON.parse(content); phases.push(message.phase || message.type); } } },
         setTimeout: fn => { timeout = fn; },
         clearTimeout: () => { timeout = undefined; },
+        sendUIHaptic: () => phases.push('_ui_haptic'),
         submitPrompt: () => { submits++; },
     });
     const touch = { isPrimary: true, button: 0, pointerId: 1, pointerType: 'touch', detail: 1 };
@@ -473,17 +478,17 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
     pointer('pointerup');
     button.onclick(touch);
     assert.equal(submits, 1);
-    assert.deepEqual(phases, ['_send_haptic']);
+    assert.deepEqual(phases, ['_ui_haptic']);
     pointer('pointerdown');
     timeout();
     pointer('pointerup');
     button.onclick(touch);
     assert.equal(submits, 1);
-    assert.deepEqual(phases, ['_send_haptic', '_send_haptic', 'start', '_send_haptic', 'release']);
+    assert.deepEqual(phases, ['_ui_haptic', '_ui_haptic', 'start', 'release']);
     pointer('pointerdown');
     timeout();
     pointer('pointercancel');
-    assert.deepEqual(phases.slice(-3), ['_send_haptic', 'start', 'cancel']);
+    assert.deepEqual(phases.slice(-3), ['_ui_haptic', 'start', 'cancel']);
     button.onclick({ detail: 0 });
     assert.equal(submits, 2);
 });

@@ -138,7 +138,11 @@ export function useVoice(native, sendRequest, relay) {
     let path;
     let reading = true;
     try {
-      path = await native.stopVoiceRecording();
+      try {
+        path = await native.stopVoiceRecording();
+      } finally {
+        native.uiHaptic?.(false)?.catch(() => {});
+      }
       if (dictating.current !== request || scope !== context.current) {
         await native.deleteVoiceAudio(path);
         return;
@@ -156,9 +160,11 @@ export function useVoice(native, sendRequest, relay) {
   const dictate = useCallback(async phase => {
     if (phase !== 'start') {
       const start = recording.current;
-      if (!start) return;
-      start.ended = phase;
-      if (start.starting) return;
+      if (!start || start.starting) {
+        if (start) start.ended = phase;
+        if (phase === 'release') native.uiHaptic?.(false)?.catch(() => {});
+        return;
+      }
       if (phase === 'release') await finishDictation(start);
       else {
         recording.current = null;
@@ -210,7 +216,7 @@ export function useVoice(native, sendRequest, relay) {
         return;
       }
       start.starting = false;
-      native.voiceHaptic?.(true)?.catch(() => {});
+      native.uiHaptic?.(true)?.catch(() => {});
       publish(true);
     } catch (_) {
       if (recording.current === start) {

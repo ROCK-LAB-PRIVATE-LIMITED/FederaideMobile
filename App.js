@@ -4386,12 +4386,9 @@ const createClientHTML = () => `
         function voiceHold(phase) {
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_hold', phase }));
         }
-        function sendButtonPulse() {
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_send_haptic' }));
-        }
         sendButton.addEventListener('pointerdown', event => {
             if (event.isPrimary === false || event.button !== 0 || sendPress) return;
-            sendButtonPulse();
+            sendUIHaptic();
             suppressSendClick = false;
             const press = { pointer: event.pointerId, held: false };
             sendPress = press;
@@ -4408,7 +4405,6 @@ const createClientHTML = () => `
             sendPress = null;
             clearTimeout(press.timer);
             if (press.held) {
-                if (event.type === 'pointerup') sendButtonPulse();
                 voiceHold(event.type === 'pointerup' ? 'release' : 'cancel');
             }
             else if (event.type === 'pointerup') {
@@ -4423,7 +4419,7 @@ const createClientHTML = () => `
         sendButton.onclick = event => {
             const keyboard = event.detail === 0 && !event.pointerType;
             if (!suppressSendClick || keyboard) {
-                if (keyboard) sendButtonPulse();
+                if (keyboard) sendUIHaptic();
                 submitPrompt();
             }
             suppressSendClick = false;
@@ -5630,10 +5626,6 @@ export default function App() {
         const colors = Object.fromEntries(Object.entries(parsed.colors || {}).filter(([key, color]) =>
           ['surface', 'card', 'border', 'fg', 'muted', 'primary', 'onPrimary', 'error'].includes(key) && /^#[a-f0-9]{6}$/i.test(color)));
         setAppearanceSurface({ background: parsed.background, light: parsed.light === true, colors: { ...defaultNativeColors, ...colors }, radius });
-        return;
-      }
-      if (parsed.type === '_send_haptic') {
-        TermuxNative?.voiceHaptic?.(false)?.catch(() => {});
         return;
       }
       if (parsed.type === '_ui_haptic') {
