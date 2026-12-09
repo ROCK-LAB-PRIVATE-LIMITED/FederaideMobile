@@ -79,6 +79,22 @@ class TermuxNativeModule : Module() {
             context.stopService(Intent(context, AgentSessionService::class.java))
         }
 
+        AsyncFunction("voiceHaptic") { recording: Boolean ->
+            if (android.provider.Settings.System.getInt(context.contentResolver,
+                    android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1) {
+                val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                    context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+                } else context.getSystemService(android.os.Vibrator::class.java)
+                if (vibrator?.hasVibrator() == true) {
+                    val duration = if (recording) 55L else 22L
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        vibrator.vibrate(android.os.VibrationEffect.createOneShot(duration,
+                            android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                    } else vibrator.vibrate(duration)
+                }
+            }
+        }.runOnQueue(Queues.MAIN)
+
         AsyncFunction("uiHaptic") { hold: Boolean ->
             val view = appContext.currentActivity?.window?.decorView
             val effect = if (hold) android.view.HapticFeedbackConstants.LONG_PRESS

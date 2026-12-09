@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,13 +22,19 @@ type whisperModel struct {
 	megabytes                      int64
 }
 
+const defaultWhisperModel = "small.en"
+
 var whisperModels = []whisperModel{
+	{"small.en", "ggml-small.en-q5_1.bin", "fb5ed9369c26eaf08392504d8446da431e0fffb9", "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30", 190},
+	{"medium.en", "ggml-medium.en-q5_0.bin", "fb5ed9369c26eaf08392504d8446da431e0fffb9", "76733e26ad8fe1c7a5bf7531a9d41917b2adc0f20f2e4f5531688a8c6cd88eb0", 539},
+	{"large.en", "ggml-large-v3-q5_0.bin", "fb5ed9369c26eaf08392504d8446da431e0fffb9", "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", 1080},
 	{"small", "ggml-small-q5_1.bin", "0b364b566045a405be7225ee1e415a073e04da77", "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", 190},
 	{"medium", "ggml-medium-q5_0.bin", "0b364b566045a405be7225ee1e415a073e04da77", "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f", 539},
 	{"large", "ggml-large-v3-q5_0.bin", "fb5ed9369c26eaf08392504d8446da431e0fffb9", "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", 1080},
 }
 
-var whisperDownloadMu, whisperInferenceMu sync.Mutex
+var whisperDownloadMu sync.Mutex
+var whisperInference = make(chan struct{}, 1)
 
 func lookupWhisperModel(name string) (whisperModel, bool) {
 	for _, model := range whisperModels {
@@ -35,6 +43,13 @@ func lookupWhisperModel(name string) (whisperModel, bool) {
 		}
 	}
 	return whisperModel{}, false
+}
+
+func (model whisperModel) language() string {
+	if strings.HasSuffix(model.id, ".en") {
+		return "en"
+	}
+	return "auto"
 }
 
 func (model whisperModel) path() string {
@@ -157,12 +172,14 @@ func transcribeWithWhisper(ctx context.Context, modelName, recording string) eve
 	}
 	bin := os.Getenv("FEDLITE_WHISPER")
 	if bin == "" {
-		return failure("voice_whisper_failed", nil)
+		return failure("voice_whisper_launch", nil)
 	}
-	if !whisperInferenceMu.TryLock() {
-		return failure("voice_busy", nil)
+	select {
+	case whisperInference <- struct{}{}:
+		defer func() { <-whisperInference }()
+	case <-ctx.Done():
+		return failure("voice_dictation_timeout", nil)
 	}
-	defer whisperInferenceMu.Unlock()
 	output, err := os.MkdirTemp(filepath.Dir(recording), "fedlite-whisper-")
 	if err != nil {
 		return failure("voice_whisper_failed", nil)
@@ -170,15 +187,66 @@ func transcribeWithWhisper(ctx context.Context, modelName, recording string) eve
 	defer os.RemoveAll(output)
 	out := filepath.Join(output, "transcript")
 	cmd := exec.CommandContext(ctx, bin, "-m", model.path(), "-f", recording,
-		"-t", fmt.Sprint(min(4, runtime.NumCPU())), "-l", "auto", "-np", "-nt", "-ng", "-sns", "-otxt", "-of", out)
+		"-t", fmt.Sprint(min(4, runtime.NumCPU())), "-l", model.language(), "-bs", "1", "-bo", "1", "-nt", "-ng", "-sns", "-otxt", "-of", out)
 	// The APK executable uses the Android system runtime and static C++ libraries.
 	cmd.Env = []string{"LANG=C", "TMPDIR=" + output}
+	diagnostics := &whisperDiagnostics{}
+	cmd.Stderr = diagnostics
 	if err := cmd.Run(); err != nil {
-		return failure("voice_whisper_failed", nil)
+		if ctx.Err() != nil {
+			return failure("voice_dictation_timeout", nil)
+		}
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			return failure("voice_whisper_launch", nil)
+		}
+		issue := whisperFailure(diagnostics.String())
+		if issue["code"] == "voice_whisper_failed" && exit.ExitCode() < 0 {
+			return failure("voice_whisper_interrupted", nil)
+		}
+		return issue
 	}
 	text, err := os.ReadFile(out + ".txt")
 	if err != nil {
-		return failure("voice_whisper_failed", nil)
+		issue := whisperFailure(diagnostics.String())
+		if issue["code"] == "voice_whisper_failed" {
+			return failure("voice_whisper_no_output", nil)
+		}
+		return issue
 	}
 	return event{"ok": true, "transcript": strings.TrimSpace(string(text))}
+}
+
+// The CLI can print audio paths and decoded text. Use its bounded diagnostics
+// only to classify failures, and keep the raw output inside the bridge.
+type whisperDiagnostics struct{ bytes.Buffer }
+
+func (d *whisperDiagnostics) Write(p []byte) (int, error) {
+	const limit = 8192
+	if len(p) >= limit {
+		d.Reset()
+		_, _ = d.Buffer.Write(p[len(p)-limit:])
+	} else {
+		if excess := d.Len() + len(p) - limit; excess > 0 {
+			d.Next(excess)
+		}
+		_, _ = d.Buffer.Write(p)
+	}
+	return len(p), nil
+}
+
+func whisperFailure(diagnostics string) event {
+	diagnostics = strings.ToLower(diagnostics)
+	switch {
+	case strings.Contains(diagnostics, "cannot link executable"):
+		return failure("voice_whisper_launch", nil)
+	case strings.Contains(diagnostics, "failed to initialize whisper context"),
+		strings.Contains(diagnostics, "failed to load model"),
+		strings.Contains(diagnostics, "failed to open model"):
+		return failure("voice_whisper_model_failed", nil)
+	case strings.Contains(diagnostics, "failed to read audio file"):
+		return failure("voice_whisper_audio_failed", nil)
+	default:
+		return failure("voice_whisper_failed", nil)
+	}
 }

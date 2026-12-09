@@ -130,26 +130,42 @@ func TestVoiceProvidersUseTheirAudioContracts(t *testing.T) {
 	}
 }
 
-func TestElevenLabsSpeechInheritanceAndRotation(t *testing.T) {
+func TestElevenLabsTeamKeyCanBeSetAndRotatedFromEitherTab(t *testing.T) {
 	settings := voiceSettings{Speech: make(map[string]voiceProfile)}
-	settings.saveSpeech("Rita", voiceProfile{Provider: "elevenlabs", APIKey: "first-api-key"}, false)
-	settings.saveSpeech("Danny", voiceProfile{Provider: "elevenlabs"}, false)
-	if settings.speechProfile("Danny").APIKey != "first-api-key" ||
-		settings.publicSpeechProfile("Danny")["has_own_key"] != false {
-		t.Fatal("the second agent did not inherit the first credential")
+	speech, _ := normalizeVoiceProfile(voiceProfile{Provider: "elevenlabs"}, voiceProfile{}, false, false)
+	dictation, _ := normalizeVoiceProfile(voiceProfile{Provider: "elevenlabs", APIKey: "dictation-key"}, voiceProfile{}, false, true)
+	if speech.Model != "eleven_v4_turbo" || dictation.Model != "scribe_v2" {
+		t.Fatal("unexpected ElevenLabs defaults")
 	}
-	settings.saveSpeech("Danny", voiceProfile{Provider: "elevenlabs", APIKey: "override-api-key"}, false)
-	settings.saveSpeech("Rita", voiceProfile{Provider: "elevenlabs", APIKey: "rotated-api-key"}, false)
-	if settings.speechProfile("Danny").APIKey != "override-api-key" || settings.ElevenLabsKey != "rotated-api-key" {
-		t.Fatal("rotating the shared key replaced an override")
+	settings.saveProfile("", true, dictation, false)
+	settings.saveProfile("Rita", false, speech, false)
+	if settings.speechProfile("Rita").APIKey != "dictation-key" {
+		t.Fatal("speech did not inherit the key from Dictation")
 	}
-	settings.saveSpeech("Danny", voiceProfile{Provider: "elevenlabs"}, true)
-	if settings.speechProfile("Danny").APIKey != "rotated-api-key" || settings.Dictation.APIKey != "" {
-		t.Fatal("clearing the override did not return to the separate speech default")
+	speech.APIKey = "rotated-key"
+	public := settings.saveProfile("Rita", false, speech, false)
+	if settings.withTeamKey(settings.Dictation).APIKey != "rotated-key" {
+		t.Fatal("dictation did not receive the rotated key")
 	}
-	public, _ := json.Marshal(settings.publicSpeechProfile("Danny"))
-	if bytes.Contains(public, []byte("rotated-api-key")) {
-		t.Fatal("speech settings disclosed the inherited key")
+	raw, _ := json.Marshal(public)
+	if bytes.Contains(raw, []byte("rotated-key")) || public["has_key"] != true {
+		t.Fatal("shared key must appear only as a masked placeholder")
+	}
+	settings.saveProfile("", true, dictation, true)
+	if settings.speechProfile("Rita").APIKey != "" || settings.Dictation.APIKey != "" {
+		t.Fatal("clearing the team key left an active key")
+	}
+}
+
+func TestLegacyElevenLabsKeysMigrateWithoutLeavingOverrides(t *testing.T) {
+	settings := voiceSettings{
+		ElevenLabsKey: "team", Dictation: voiceProfile{Provider: "elevenlabs", APIKey: "old-dictation"},
+		Speech: map[string]voiceProfile{"Rita": {Provider: "elevenlabs", APIKey: "old-speech"}},
+	}
+	settings.migrateElevenLabsKeys()
+	if settings.speechProfile("Rita").APIKey != "team" || settings.Dictation.APIKey != "" ||
+		settings.Speech["Rita"].APIKey != "" {
+		t.Fatal("migration did not consolidate the team key")
 	}
 }
 
@@ -371,5 +387,55 @@ func TestVoiceDesignReportsUnsupportedLlamaAndWrongCheckpoints(t *testing.T) {
 				t.Fatalf("wanted %s, got %v", tc.code, got)
 			}
 		})
+	}
+}
+
+func TestWhisperEnglishDefaultPreservesMultilingualModels(t *testing.T) {
+	t.Setenv("FEDLITE_WHISPER_MODELS", t.TempDir())
+	p, ok := normalizeVoiceProfile(voiceProfile{Provider: "whisper"}, voiceProfile{}, false, true)
+	if !ok || p.Model != "small.en" {
+		t.Fatalf("unexpected default Whisper profile: %+v", p)
+	}
+	en, _ := lookupWhisperModel("small.en")
+	multi, _ := lookupWhisperModel("small")
+	if en.language() != "en" || multi.language() != "auto" || en.path() == multi.path() {
+		t.Fatal("Small English and multilingual models should use separate weights")
+	}
+	large, _ := lookupWhisperModel("large")
+	largeEnglish, _ := lookupWhisperModel("large.en")
+	if large.path() != largeEnglish.path() || largeEnglish.language() != "en" {
+		t.Fatal("Large v3 should share weights across English and multilingual modes")
+	}
+}
+
+func TestWhisperErrorsAreVisibleWithoutExposingCommandOutput(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FEDLITE_WHISPER_MODELS", dir)
+	model, _ := lookupWhisperModel("small.en")
+	weights, err := os.Create(model.path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := weights.Truncate(model.megabytes * 1000000); err != nil {
+		t.Fatal(err)
+	}
+	if err := weights.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fixture := filepath.Join(dir, "whisper")
+	t.Setenv("FEDLITE_WHISPER", fixture)
+	for _, tc := range []struct{ program, code string }{
+		{"exit 0", "voice_whisper_no_output"},
+		{"printf 'failed to read audio file private-path' >&2; exit 0", "voice_whisper_audio_failed"},
+		{"printf 'failed to initialize whisper context private-path' >&2; exit 1", "voice_whisper_model_failed"},
+		{"printf 'CANNOT LINK EXECUTABLE private-path' >&2; exit 1", "voice_whisper_launch"},
+	} {
+		if err := os.WriteFile(fixture, []byte("#!/bin/sh\n"+tc.program+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		result := transcribeWithWhisper(t.Context(), model.id, filepath.Join(dir, "recording.wav"))
+		if result["code"] != tc.code || result["detail"] != nil {
+			t.Fatalf("unexpected error event: %+v", result)
+		}
 	}
 }

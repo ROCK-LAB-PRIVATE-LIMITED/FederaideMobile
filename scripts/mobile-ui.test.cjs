@@ -361,9 +361,12 @@ test('the masthead only shows the active agent mood while idle', () => {
 
 test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {
     const published = [], sent = [], played = [], removed = [], vibrations = [];
+    const jobs = new Set();
     const runtime = vm.createContext({
         assert,
         uiText: key => key,
+        setTimeout: fn => { jobs.add(fn); return fn; },
+        clearTimeout: fn => jobs.delete(fn),
         useCallback: fn => fn,
         useEffect: fn => fn(),
         useState: value => [value, () => {}],
@@ -372,14 +375,14 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'mic' }, RESULTS: { GRANTED: 'granted' } },
         native: {
             startVoiceRecording: async () => {},
-            uiHaptic: async hold => { vibrations.push(hold); },
+            voiceHaptic: async hold => { vibrations.push(hold); },
             stopVoiceRecording: async () => '/cache/fedlite-voice-record-test.wav',
             discardVoiceRecording: async () => {},
             playVoiceAudio: async path => { played.push(path); },
             deleteVoiceAudio: async path => { removed.push(path); },
             stopVoiceAudio: async () => {},
         },
-        published, sent, played, removed, vibrations,
+        published, sent, played, removed, vibrations, jobs,
     });
     const controller = read('voice.js').split('const providers =')[0]
         .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
@@ -389,7 +392,8 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         voice.receive({ status: { team: '/team', session_id: 'one' } });
         voice.receive({ type: 'response', action: 'voice_get', team: '/team', ok: true,
             speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'compatible' } },
-            dictation: { provider: 'compatible' } });
+            dictation: { provider: 'whisper', model: 'small.en' },
+            whisper_models: [{ id: 'small.en', installed: true }] });
         voice.speak('Mira', 'Automatic playback is off.', true);
         assert.equal(sent.at(-1).action, 'voice_get');
         voice.speak('Rita', 'A reply', true);
@@ -411,7 +415,30 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         const transcription = sent.at(-1);
         assert.equal(transcription.action, 'voice_transcribe');
         assert.equal(transcription.session_id, 'two');
+        assert.equal(published.at(-1).text, 'mobile_voice_transcribing');
+        await voice.dictate('start');
+        assert.equal(published.at(-1).recording, true);
+        await voice.dictate('release');
+        const replacement = sent.at(-1);
+        assert.equal(sent.at(-2).action, 'voice_transcribe_cancel');
+        assert.equal(sent.at(-2).call_id, transcription.id);
         voice.receive({ type: 'response', action: 'voice_transcribe', id: transcription.id, ok: true,
+            team: '/team', session_id: 'two', transcript: 'Discarded draft' });
+        assert.equal(published.at(-1).text, 'mobile_voice_transcribing');
+        voice.receive({ type: 'response', action: 'voice_transcribe', id: replacement.id, ok: false,
+            team: '/team', session_id: 'two', code: 'voice_whisper_model_failed' });
+        assert.equal(published.at(-1).error, true);
+        assert.equal(published.at(-1).text, 'mobile_voice_whisper_model_failed');
+        await voice.dictate('start');
+        await voice.dictate('release');
+        const stalled = sent.at(-1);
+        assert.equal(jobs.size, 1);
+        [...jobs][0]();
+        assert.equal(published.at(-1).text, 'mobile_voice_dictation_timeout');
+        assert.equal(sent.at(-1).call_id, stalled.id);
+        await voice.dictate('start');
+        await voice.dictate('release');
+        voice.receive({ type: 'response', action: 'voice_transcribe', id: sent.at(-1).id, ok: true,
             team: '/team', session_id: 'two', transcript: 'A draft' });
         assert.equal(published.at(-1).type, 'voice_transcript');
         assert.equal(published.at(-1).text, 'A draft');
@@ -435,7 +462,7 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
     vm.runInNewContext('const sendButton = button;' + script, {
         button,
         document: { elementFromPoint: () => button },
-        window: { ReactNativeWebView: { postMessage: content => phases.push(JSON.parse(content).phase) } },
+        window: { ReactNativeWebView: { postMessage: content => { const message = JSON.parse(content); phases.push(message.phase || message.type); } } },
         setTimeout: fn => { timeout = fn; },
         clearTimeout: () => { timeout = undefined; },
         submitPrompt: () => { submits++; },
@@ -446,17 +473,17 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
     pointer('pointerup');
     button.onclick(touch);
     assert.equal(submits, 1);
-    assert.deepEqual(phases, []);
+    assert.deepEqual(phases, ['_send_haptic']);
     pointer('pointerdown');
     timeout();
     pointer('pointerup');
     button.onclick(touch);
     assert.equal(submits, 1);
-    assert.deepEqual(phases, ['start', 'release']);
+    assert.deepEqual(phases, ['_send_haptic', '_send_haptic', 'start', '_send_haptic', 'release']);
     pointer('pointerdown');
     timeout();
     pointer('pointercancel');
-    assert.deepEqual(phases, ['start', 'release', 'start', 'cancel']);
+    assert.deepEqual(phases.slice(-3), ['_send_haptic', 'start', 'cancel']);
     button.onclick({ detail: 0 });
     assert.equal(submits, 2);
 });

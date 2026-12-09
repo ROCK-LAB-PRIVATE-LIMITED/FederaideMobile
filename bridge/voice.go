@@ -26,6 +26,8 @@ import (
 
 const qwenGGMLModel = "qwen3-tts-voicedesign"
 
+const elevenSpeechModel = "eleven_v4_turbo"
+
 const elevenVoiceURL = "https://api.elevenlabs.io"
 const voiceRecordingLimit = 2 << 20
 const voicePlaybackLimit = 12 << 20
@@ -45,10 +47,9 @@ type voiceProfile struct {
 }
 
 type voiceSettings struct {
-	Speech          map[string]voiceProfile `json:"speech"`
-	Dictation       voiceProfile            `json:"dictation"`
-	ElevenLabsKey   string                  `json:"elevenlabs_speech_key,omitempty"`
-	ElevenLabsOwner string                  `json:"elevenlabs_speech_owner,omitempty"`
+	Speech        map[string]voiceProfile `json:"speech"`
+	Dictation     voiceProfile            `json:"dictation"`
+	ElevenLabsKey string                  `json:"elevenlabs_speech_key,omitempty"`
 }
 
 func publicVoiceProfile(p voiceProfile) event {
@@ -57,46 +58,62 @@ func publicVoiceProfile(p voiceProfile) event {
 		"description": p.Description, "delivery": p.Delivery, "reference": p.Reference, "reference_text": p.ReferenceText}
 }
 
-func (s voiceSettings) speechProfile(agent string) voiceProfile {
-	p := s.Speech[agent]
-	if p.Provider == "elevenlabs" && p.APIKey == "" {
+func (s voiceSettings) withTeamKey(p voiceProfile) voiceProfile {
+	if p.Provider == "elevenlabs" {
 		p.APIKey = s.ElevenLabsKey
 	}
 	return p
 }
 
-func (s voiceSettings) publicSpeechProfile(agent string) event {
-	result := publicVoiceProfile(s.speechProfile(agent))
-	result["has_own_key"] = s.Speech[agent].APIKey != ""
-	return result
+func (s voiceSettings) speechProfile(agent string) voiceProfile {
+	return s.withTeamKey(s.Speech[agent])
 }
 
-func (s *voiceSettings) selectSharedElevenLabsKey() {
-	// Older settings did not remember which agent was configured first.
+func (s voiceSettings) publicSpeechProfile(agent string) event {
+	return publicVoiceProfile(s.speechProfile(agent))
+}
+
+func (s *voiceSettings) migrateElevenLabsKeys() {
+	// Prefer the existing team key, then the saved dictation key, then the
+	// first saved agent key in a stable order for older settings.
+	if s.Dictation.Provider == "elevenlabs" {
+		if s.ElevenLabsKey == "" {
+			s.ElevenLabsKey = s.Dictation.APIKey
+		}
+		s.Dictation.APIKey = ""
+	}
 	names := make([]string, 0, len(s.Speech))
 	for name := range s.Speech {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if p := s.Speech[name]; p.Provider == "elevenlabs" && p.APIKey != "" && (s.ElevenLabsKey == "" || s.ElevenLabsKey == p.APIKey) {
-			s.ElevenLabsKey, s.ElevenLabsOwner = p.APIKey, name
-			break
+		p := s.Speech[name]
+		if p.Provider == "elevenlabs" {
+			if s.ElevenLabsKey == "" {
+				s.ElevenLabsKey = p.APIKey
+			}
+			p.APIKey = ""
+			s.Speech[name] = p
 		}
 	}
 }
 
-func (s *voiceSettings) saveSpeech(agent string, p voiceProfile, clearKey bool) {
-	s.Speech[agent] = p
-	if p.Provider != "elevenlabs" {
-		return
+func (s *voiceSettings) saveProfile(agent string, dictation bool, p voiceProfile, clearKey bool) event {
+	if p.Provider == "elevenlabs" {
+		if clearKey {
+			s.ElevenLabsKey = ""
+		} else if p.APIKey != "" {
+			s.ElevenLabsKey = p.APIKey
+		}
+		p.APIKey = ""
 	}
-	if clearKey && s.ElevenLabsOwner == agent {
-		s.ElevenLabsKey, s.ElevenLabsOwner = "", ""
-		s.selectSharedElevenLabsKey()
-	} else if p.APIKey != "" && (s.ElevenLabsKey == "" || s.ElevenLabsOwner == agent) {
-		s.ElevenLabsKey, s.ElevenLabsOwner = p.APIKey, agent
+	if dictation {
+		s.Dictation = p
+	} else {
+		s.Speech[agent] = p
 	}
+	return publicVoiceProfile(s.withTeamKey(p))
 }
 
 func readVoiceSettings(keys *config.Keystore, key string) (voiceSettings, error) {
@@ -112,8 +129,8 @@ func readVoiceSettings(keys *config.Keystore, key string) (voiceSettings, error)
 	if settings.Speech == nil {
 		settings.Speech = make(map[string]voiceProfile)
 	}
-	if err == nil && settings.ElevenLabsOwner == "" {
-		settings.selectSharedElevenLabsKey()
+	if err == nil {
+		settings.migrateElevenLabsKeys()
 	}
 	return settings, err
 }
@@ -140,7 +157,7 @@ func normalizeVoiceProfile(profile voiceProfile, previous voiceProfile, clearKey
 	case "elevenlabs":
 		profile.Endpoint = ""
 		if profile.Model == "" {
-			profile.Model = "eleven_flash_v2_5"
+			profile.Model = elevenSpeechModel
 			if dictation {
 				profile.Model = "scribe_v2"
 			}
@@ -150,7 +167,7 @@ func normalizeVoiceProfile(profile voiceProfile, previous voiceProfile, clearKey
 			return profile, false
 		}
 		if profile.Model == "" {
-			profile.Model = "small"
+			profile.Model = defaultWhisperModel
 		}
 		_, ok := lookupWhisperModel(profile.Model)
 		return voiceProfile{Provider: profile.Provider, Model: profile.Model}, ok
@@ -199,6 +216,14 @@ func normalizeVoiceProfile(profile voiceProfile, previous voiceProfile, clearKey
 }
 
 func (b *bridge) voice(req request) event {
+	if req.Action == "voice_transcribe_cancel" {
+		if req.CallID != "" && req.CallID == b.voiceTranscriptionID && b.voiceTranscriptionCancel != nil {
+			b.voiceTranscriptionCancel()
+			b.voiceTranscriptionCancel = nil
+			b.voiceTranscriptionID = ""
+		}
+		return event{"ok": true}
+	}
 	engine := b.engine
 	team := engine.Paths.TeamDir()
 	sessionID := engine.Sessions.CurrentSessionID()
@@ -218,7 +243,7 @@ func (b *bridge) voice(req request) event {
 			speech[agent.Name] = settings.publicSpeechProfile(agent.Name)
 		}
 		return event{"ok": true, "team": team, "operation": req.Operation, "agents": agents, "active_agent": engine.ActiveAgent().Name,
-			"speech": speech, "whisper_models": publicWhisperModels(), "elevenlabs_shared_key": settings.ElevenLabsKey != "", "dictation": publicVoiceProfile(settings.Dictation)}
+			"speech": speech, "whisper_models": publicWhisperModels(), "elevenlabs_shared_key": settings.ElevenLabsKey != "", "dictation": publicVoiceProfile(settings.withTeamKey(settings.Dictation))}
 	case "voice_save":
 		if req.Path != team {
 			return failure("voice_invalid", nil)
@@ -238,14 +263,7 @@ func (b *bridge) voice(req request) event {
 		if !ok {
 			return failure("voice_invalid", nil)
 		}
-		var public event
-		if dictation {
-			settings.Dictation = p
-			public = publicVoiceProfile(p)
-		} else {
-			settings.saveSpeech(req.Name, p, req.Purge)
-			public = settings.publicSpeechProfile(req.Name)
-		}
+		public := settings.saveProfile(req.Name, dictation, p, req.Purge)
 		raw, err := json.Marshal(settings)
 		defer clear(raw)
 		if err != nil || engine.Keystore.SetSecret(key, raw) != nil {
@@ -256,7 +274,7 @@ func (b *bridge) voice(req request) event {
 	if req.SessionID != sessionID {
 		return failure("voice_context_changed", nil)
 	}
-	p := settings.Dictation
+	p := settings.withTeamKey(settings.Dictation)
 	var text, gender, moodLabel string
 	workspace := engine.Paths.WorkspaceDir()
 	speed := 1.0
@@ -293,13 +311,19 @@ func (b *bridge) voice(req request) event {
 	default:
 		return failure("voice_busy", nil)
 	}
+	timeout := 80 * time.Second
+	if p.Provider == "whisper" || p.Provider == "llama" || p.instructionSpeech() {
+		timeout = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, timeout)
+	if req.Action == "voice_transcribe" {
+		if b.voiceTranscriptionCancel != nil {
+			b.voiceTranscriptionCancel()
+		}
+		b.voiceTranscriptionID, b.voiceTranscriptionCancel = req.ID, cancel
+	}
 	go func() {
 		defer func() { <-b.voiceJobs }()
-		timeout := 80 * time.Second
-		if p.Provider == "whisper" || p.Provider == "llama" || p.instructionSpeech() {
-			timeout = 5 * time.Minute
-		}
-		ctx, cancel := context.WithTimeout(b.ctx, timeout)
 		defer cancel()
 		var result event
 		if req.Action == "voice_speak" {

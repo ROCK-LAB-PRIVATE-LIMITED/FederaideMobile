@@ -1042,6 +1042,8 @@ const createClientHTML = () => `
         #btn-send .send-mic, #btn-send.recording .send-arrow { display: none; }
         #btn-send.recording .send-mic { display: block; }
         #btn-send.recording { background: var(--brand-red); }
+        #voice-dictation-status { margin: 0 0 .35rem; color: var(--text-muted); font-size: .8rem; }
+        #voice-dictation-status.error { color: var(--brand-red); }
         .message-voice[aria-busy="true"] { font-size: 0; }
         .message-voice[aria-busy="true"]::after { content: ''; display: block; width: .85rem; height: .85rem; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: voice-spin .8s linear infinite; }
         @keyframes voice-spin { to { transform: rotate(360deg); } }
@@ -1479,6 +1481,7 @@ const createClientHTML = () => `
                     <button id="header-mood" hidden></button>
                 </div>
             <div class="input-capsule" id="input-capsule-dropzone">
+                <div id="voice-dictation-status" role="status" aria-live="polite" hidden></div>
                 <div class="input-text-row">
                     <textarea id="chat-input" rows="1" placeholder='${htmlText("mobile_ask_what_can_you_do_agent_or_command")}' autofocus></textarea>
                 </div>
@@ -2735,7 +2738,7 @@ const createClientHTML = () => `
                 (typeof node.onclick === 'function' && node.tabIndex >= 0)
             ));
             if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true') return;
-            sendUIHaptic();
+            if (control.id !== 'btn-send') sendUIHaptic();
             if (control.closest('#mobile-ide') && !document.getElementById('ide-buffers').hidden) return;
             if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
             const abort = control.id === 'btn-header-abort';
@@ -3999,6 +4002,10 @@ const createClientHTML = () => `
             for (const button of chatContainer.querySelectorAll('.message-voice')) {
                 button.hidden = !speakingAgents.has(button.dataset.agent);
             }
+            const status = document.getElementById('voice-dictation-status');
+            status.textContent = msg.text || '';
+            status.hidden = !msg.text;
+            status.classList.toggle('error', !!msg.error);
             const send = document.getElementById('btn-send');
             send.classList.toggle('recording', !!msg.recording);
             send.title = msg.recording ? ${scriptText('mobile_voice_release_dictation')} : ${scriptText('mobile_voice_send_or_dictate')};
@@ -4379,12 +4386,16 @@ const createClientHTML = () => `
         function voiceHold(phase) {
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_hold', phase }));
         }
+        function sendButtonPulse() {
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_send_haptic' }));
+        }
         sendButton.addEventListener('pointerdown', event => {
-            if (!event.isPrimary || event.button !== 0 || sendPress) return;
+            if (event.isPrimary === false || event.button !== 0 || sendPress) return;
+            sendButtonPulse();
             suppressSendClick = false;
             const press = { pointer: event.pointerId, held: false };
             sendPress = press;
-            sendButton.setPointerCapture(event.pointerId);
+            try { sendButton.setPointerCapture(event.pointerId); } catch (_) {}
             press.timer = setTimeout(() => {
                 press.held = true;
                 suppressSendClick = true;
@@ -4396,7 +4407,10 @@ const createClientHTML = () => `
             const press = sendPress;
             sendPress = null;
             clearTimeout(press.timer);
-            if (press.held) voiceHold(event.type === 'pointerup' ? 'release' : 'cancel');
+            if (press.held) {
+                if (event.type === 'pointerup') sendButtonPulse();
+                voiceHold(event.type === 'pointerup' ? 'release' : 'cancel');
+            }
             else if (event.type === 'pointerup') {
                 const over = document.elementFromPoint(event.clientX, event.clientY);
                 suppressSendClick = !sendButton.contains(over);
@@ -4407,7 +4421,11 @@ const createClientHTML = () => `
         }
         sendButton.addEventListener('contextmenu', event => event.preventDefault());
         sendButton.onclick = event => {
-            if (!suppressSendClick || (event.detail === 0 && !event.pointerType)) submitPrompt();
+            const keyboard = event.detail === 0 && !event.pointerType;
+            if (!suppressSendClick || keyboard) {
+                if (keyboard) sendButtonPulse();
+                submitPrompt();
+            }
             suppressSendClick = false;
         };
 
@@ -5612,6 +5630,10 @@ export default function App() {
         const colors = Object.fromEntries(Object.entries(parsed.colors || {}).filter(([key, color]) =>
           ['surface', 'card', 'border', 'fg', 'muted', 'primary', 'onPrimary', 'error'].includes(key) && /^#[a-f0-9]{6}$/i.test(color)));
         setAppearanceSurface({ background: parsed.background, light: parsed.light === true, colors: { ...defaultNativeColors, ...colors }, radius });
+        return;
+      }
+      if (parsed.type === '_send_haptic') {
+        TermuxNative?.voiceHaptic?.(false)?.catch(() => {});
         return;
       }
       if (parsed.type === '_ui_haptic') {

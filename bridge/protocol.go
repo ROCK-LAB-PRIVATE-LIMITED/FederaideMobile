@@ -156,22 +156,24 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 }
 
 type bridge struct {
-	ctx              context.Context
-	engine           *orchestrator.Orchestrator
-	hooks            *bridgeHooks
-	lock             *os.File
-	passwordHash     [sha256.Size]byte
-	oauthPending     atomic.Bool
-	gitPending       atomic.Bool
-	terminal         *mobileTerminal
-	terminalSequence uint64
-	ideRuns          map[string]*mobileTerminal
-	compressPending  atomic.Bool
-	compressCancel   context.CancelFunc
-	reindexPending   atomic.Bool
-	reindexCancel    context.CancelFunc
-	reindexDone      chan struct{}
-	voiceJobs        chan struct{}
+	ctx                      context.Context
+	engine                   *orchestrator.Orchestrator
+	hooks                    *bridgeHooks
+	lock                     *os.File
+	passwordHash             [sha256.Size]byte
+	oauthPending             atomic.Bool
+	gitPending               atomic.Bool
+	terminal                 *mobileTerminal
+	terminalSequence         uint64
+	ideRuns                  map[string]*mobileTerminal
+	compressPending          atomic.Bool
+	compressCancel           context.CancelFunc
+	reindexPending           atomic.Bool
+	reindexCancel            context.CancelFunc
+	reindexDone              chan struct{}
+	voiceJobs                chan struct{}
+	voiceTranscriptionID     string
+	voiceTranscriptionCancel context.CancelFunc
 }
 
 func (b *bridge) initializeMCP() {
@@ -221,7 +223,7 @@ func (b *bridge) handle(req request) event {
 	}
 	engine := b.engine
 	switch req.Action {
-	case "voice_get", "voice_save", "voice_speak", "voice_transcribe", "voice_whisper_download":
+	case "voice_get", "voice_save", "voice_speak", "voice_transcribe", "voice_transcribe_cancel", "voice_whisper_download":
 		return b.voice(req)
 	case "get_status", "get_turn_status", "ui_ready", "keyring_reset", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}

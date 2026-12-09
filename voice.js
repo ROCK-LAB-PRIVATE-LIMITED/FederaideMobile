@@ -22,15 +22,19 @@ export function useVoice(native, sendRequest, relay) {
   const openRequest = useRef('');
   const saveRequest = useRef('');
   const recording = useRef(null);
-  const dictating = useRef('');
-  const dictationPath = useRef('');
+  const dictating = useRef(null);
+  const dictationError = useRef('');
+  const openingMic = useRef(false);
   const playbackEpoch = useRef(0);
   const playbackRequests = useRef(new Map());
   const alive = useRef(true);
 
   const notice = useCallback((code) => relay({ type: 'voice_notice', text: uiText('mobile_' + code) }), [relay]);
   const publish = useCallback((recordingNow = !!recording.current && !recording.current.starting) => {
+    const error = dictationError.current;
     relay({ type: 'voice_state', recording: recordingNow, busy: !!dictating.current,
+      text: error ? uiText('mobile_' + error) : recordingNow ? uiText('mobile_voice_recording_now') :
+        dictating.current ? uiText('mobile_voice_transcribing') : '', error: !!error,
       speech: Object.entries(config.current?.speech || {}).filter(([, p]) => p.provider).map(([name]) => name) });
   }, [relay]);
   const close = useCallback(() => {
@@ -50,16 +54,24 @@ export function useVoice(native, sendRequest, relay) {
     for (const id of playbackRequests.current.keys()) finishPlayback(id);
     native?.stopVoiceAudio?.().catch(() => {});
   }, [finishPlayback, native]);
+  const endDictation = useCallback((request, cancel = false) => {
+    if (dictating.current !== request || !request) return;
+    dictating.current = null;
+    clearTimeout(request.timer);
+    if (cancel && request.path) {
+      sendRequest({ action: 'voice_transcribe_cancel', call_id: request.id }, undefined, nextID()).catch(() => {});
+    }
+    if (request.path) native?.deleteVoiceAudio?.(request.path).catch(() => {});
+  }, [native, sendRequest]);
   const cancelAudio = useCallback(() => {
     const wasRecording = recording.current;
     recording.current = null;
-    dictating.current = '';
-    if (wasRecording) native?.discardVoiceRecording?.().catch(() => {});
-    if (dictationPath.current) native?.deleteVoiceAudio?.(dictationPath.current).catch(() => {});
-    dictationPath.current = '';
+    endDictation(dictating.current, true);
+    dictationError.current = '';
+    if (wasRecording && !wasRecording.starting) native?.discardVoiceRecording?.().catch(() => {});
     stopSpeech();
     publish();
-  }, [native, publish, stopSpeech]);
+  }, [endDictation, native, publish, stopSpeech]);
   const reset = useCallback(() => {
     config.current = null;
     context.current = { team: '', session: '' };
@@ -105,30 +117,41 @@ export function useVoice(native, sendRequest, relay) {
     });
   }, [finishPlayback, relay, sendRequest, notice]);
 
+  const reportDictationError = useCallback(code => {
+    dictationError.current = code;
+    publish();
+  }, [publish]);
+
   const finishDictation = useCallback(async start => {
-    const scope = start.scope;
+    const { scope, provider } = start;
     recording.current = null;
-    const id = nextID();
-    dictating.current = id;
+    dictationError.current = '';
+    endDictation(dictating.current, true);
+    const request = { id: nextID() };
+    dictating.current = request;
+    request.timer = setTimeout(() => {
+      if (dictating.current !== request) return;
+      endDictation(request, true);
+      reportDictationError('voice_dictation_timeout');
+    }, provider === 'whisper' ? 120000 : 90000);
     publish();
     let path;
+    let reading = true;
     try {
       path = await native.stopVoiceRecording();
-      if (dictating.current !== id || scope !== context.current) {
+      if (dictating.current !== request || scope !== context.current) {
         await native.deleteVoiceAudio(path);
         return;
       }
-      dictationPath.current = path;
-      await sendRequest({ action: 'voice_transcribe', source_path: path, session_id: scope.session }, undefined, id);
+      request.path = path;
+      reading = false;
+      await sendRequest({ action: 'voice_transcribe', source_path: path, session_id: scope.session }, undefined, request.id);
     } catch (_) {
-      if (path) native.deleteVoiceAudio(path).catch(() => {});
-      if (dictating.current !== id) return;
-      dictating.current = '';
-      dictationPath.current = '';
-      publish();
-      notice('voice_recording');
+      if (dictating.current !== request) return;
+      endDictation(request);
+      reportDictationError(reading ? 'voice_recording' : 'voice_dictation_connection');
     }
-  }, [native, notice, publish, sendRequest]);
+  }, [endDictation, native, publish, reportDictationError, sendRequest]);
 
   const dictate = useCallback(async phase => {
     if (phase !== 'start') {
@@ -144,10 +167,11 @@ export function useVoice(native, sendRequest, relay) {
       }
       return;
     }
-    if (dictating.current || recording.current) return;
+    if (recording.current || openingMic.current) return;
+    dictationError.current = '';
     const dictation = config.current?.dictation;
     if (dictation?.provider === 'whisper' && !config.current.whisper_models?.some(model => model.id === dictation.model && model.installed)) {
-      notice('voice_whisper_missing');
+      reportDictationError('voice_whisper_missing');
       open('dictation');
       return;
     }
@@ -155,42 +179,48 @@ export function useVoice(native, sendRequest, relay) {
       open('dictation');
       return;
     }
-    const start = { scope: context.current, starting: true };
+    if (dictation.provider === 'elevenlabs' && !config.current.elevenlabs_shared_key) {
+      reportDictationError('voice_unconfigured');
+      open('dictation');
+      return;
+    }
+    const start = { scope: context.current, provider: dictation.provider, starting: true };
     recording.current = start;
+    openingMic.current = true;
+    publish();
     try {
       const permission = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
       if (recording.current !== start || !alive.current) return;
       if (permission !== PermissionsAndroid.RESULTS.GRANTED) {
         recording.current = null;
-        notice('voice_microphone');
+        reportDictationError('voice_microphone');
         return;
       }
       if (start.ended) {
         recording.current = null;
+        publish();
         return;
       }
       stopSpeech();
       await native.startVoiceRecording();
-      if (recording.current !== start || !alive.current) {
+      if (recording.current !== start || !alive.current || start.ended) {
+        if (recording.current === start) recording.current = null;
         await native.discardVoiceRecording();
+        publish();
         return;
       }
       start.starting = false;
-      if (start.ended) {
-        recording.current = null;
-        await native.discardVoiceRecording();
-        return;
-      }
-      native.uiHaptic?.(true)?.catch(() => {});
+      native.voiceHaptic?.(true)?.catch(() => {});
       publish(true);
     } catch (_) {
       if (recording.current === start) {
         recording.current = null;
-        publish();
-        notice('voice_recording');
+        reportDictationError('voice_recording');
       }
+    } finally {
+      openingMic.current = false;
     }
-  }, [finishDictation, native, open, publish, notice, stopSpeech]);
+  }, [finishDictation, native, open, publish, reportDictationError, stopSpeech]);
 
   const receive = useCallback((message) => {
     const status = message.status;
@@ -268,20 +298,20 @@ export function useVoice(native, sendRequest, relay) {
         break;
       }
       case 'voice_transcribe':
-        if (dictating.current !== message.id) break;
-        dictating.current = '';
-        if (dictationPath.current) native.deleteVoiceAudio(dictationPath.current).catch(() => {});
-        dictationPath.current = '';
-        publish();
-        if (!message.ok) notice(message.code || 'voice_failed');
-        else if (!message.transcript) notice('voice_empty');
-        else if (message.session_id === context.current.session && message.team === context.current.team) {
-          relay({ type: 'voice_transcript', text: message.transcript });
+        if (dictating.current?.id !== message.id) break;
+        endDictation(dictating.current);
+        if (!message.ok) reportDictationError(message.code || 'voice_failed');
+        else if (!message.transcript) reportDictationError('voice_empty');
+        else {
+          publish();
+          if (message.session_id === context.current.session && message.team === context.current.team) {
+            relay({ type: 'voice_transcript', text: message.transcript });
+          }
         }
         break;
     }
     return true;
-  }, [cancelAudio, close, finishPlayback, native, notice, publish, relay, sendRequest]);
+  }, [cancelAudio, close, endDictation, finishPlayback, native, notice, publish, relay, reportDictationError, sendRequest]);
 
   function select(kind, agent) {
     if (!busy && config.current) setForm(newForm(config.current, kind, agent));
@@ -291,7 +321,7 @@ export function useVoice(native, sendRequest, relay) {
     const id = nextID();
     saveRequest.current = id;
     setBusy(true);
-    const { has_key: _masked, has_own_key: _owned, ...profile } = form.profile;
+    const { has_key: _masked, ...profile } = form.profile;
     sendRequest({ action: 'voice_save', path: form.team, name: form.agent, operation: form.kind,
       settings: { ...profile, api_key: form.key }, purge: form.clearKey }, undefined, id).catch(() => {
       if (saveRequest.current !== id) return;
@@ -320,6 +350,7 @@ const providers = [['', 'mobile_voice_off'], ['elevenlabs', 'mobile_voice_eleven
 
 export function VoicePanel({ voice, colors, radius, haptic }) {
   const { form, setForm, busy, select, save, close, stopSpeech } = voice;
+  const [modelMenu, setModelMenu] = useState(false);
   if (!form) return null;
   const { profile, kind } = form;
   const speech = kind === 'speech';
@@ -332,13 +363,20 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
     [...providers, ['whisper', 'mobile_voice_whisper']];
   const whisperModel = voice.whisperModels.find(model => model.id === profile.model);
   const whisper = profile.provider === 'whisper';
-  const inheritedKey = speech && profile.provider === 'elevenlabs' && !profile.has_own_key && form.sharedKey;
-  const hasSavedKey = !!(speech && profile.provider === 'elevenlabs' ? profile.has_own_key : profile.has_key) &&
+  const modelLabel = id => uiText('mobile_voice_whisper_variant', {
+    model: uiText('mobile_voice_whisper_' + id.split('.')[0]),
+    language: uiText(id.endsWith('.en') ? 'mobile_voice_whisper_english' : 'mobile_voice_whisper_multilingual'),
+  });
+  const elevenLabs = profile.provider === 'elevenlabs';
+  const hasSavedKey = elevenLabs ? !!form.sharedKey : !!profile.has_key &&
     profile.endpoint.trim().replace(/\/+$/, '') === form.originalEndpoint;
   const patch = (name, value) => setForm(previous => ({ ...previous, error: '', saved: false,
     profile: { ...previous.profile, [name]: value } }));
-  const changeProvider = provider => setForm(previous => previous.profile.provider === provider ? previous :
-    { ...previous, key: '', clearKey: false, saved: false, error: '', profile: { ...baseProfile, provider, model: provider === 'whisper' ? 'small' : '', auto: previous.profile.auto } });
+  const changeProvider = provider => {
+    setModelMenu(false);
+    setForm(previous => previous.profile.provider === provider ? previous :
+      { ...previous, key: '', clearKey: false, saved: false, error: '', profile: { ...baseProfile, provider, model: provider === 'whisper' ? 'small.en' : '', auto: previous.profile.auto } });
+  };
   const button = (label, onPress, active = false, disabled = busy) => (
     <TouchableOpacity key={label} accessibilityRole="button" accessibilityState={{ selected: active }}
       disabled={disabled} onPressIn={haptic} onPress={onPress}
@@ -366,8 +404,8 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
     <KeyboardAvoidingView style={[styles.card, radius, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <Text accessibilityRole="header" style={[styles.title, { color: colors.fg }]}>{uiText('mobile_voice_title')}</Text>
       <View style={styles.row}>
-        {button(uiText('mobile_voice_speech'), () => select('speech', form.agent), speech)}
-        {button(uiText('mobile_voice_dictation'), () => select('dictation', form.agent), !speech)}
+        {button(uiText('mobile_voice_speech'), () => { setModelMenu(false); select('speech', form.agent); }, speech)}
+        {button(uiText('mobile_voice_dictation'), () => { setModelMenu(false); select('dictation', form.agent); }, !speech)}
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
         {speech && <View style={styles.field}>
@@ -381,12 +419,24 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
         </View>
         {whisper && <>
           <Text style={{ color: colors.muted }}>{uiText('mobile_voice_whisper_info')}</Text>
-          <View style={styles.row}>
-            {voice.whisperModels.map(model => button(uiText('mobile_voice_whisper_' + model.id), () => patch('model', model.id), profile.model === model.id))}
+          <View style={styles.field}>
+            <Text style={{ color: colors.fg }}>{uiText('mobile_voice_model')}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: modelMenu }}
+              onPressIn={haptic} onPress={() => setModelMenu(!modelMenu)} disabled={busy}
+              style={[styles.button, styles.modelChoice, radius, { backgroundColor: colors.card }]}>
+              <Text style={{ color: colors.fg }}>{modelLabel(profile.model)}</Text>
+              <Text accessibilityElementsHidden importantForAccessibility="no" style={{ color: colors.muted }}>▾</Text>
+            </TouchableOpacity>
+            {modelMenu && <View style={styles.field}>
+              {voice.whisperModels.map(model => button(modelLabel(model.id), () => {
+                patch('model', model.id);
+                setModelMenu(false);
+              }, profile.model === model.id))}
+            </View>}
           </View>
           {whisperModel && <Text style={{ color: colors.muted }}>{uiText(whisperModel.installed ? 'mobile_voice_whisper_ready' : 'mobile_voice_whisper_size', { size: whisperModel.mb })}</Text>}
           {voice.download && <Text accessibilityLiveRegion="polite" style={{ color: colors.fg }}>
-            {uiText('mobile_voice_whisper_progress', { model: uiText('mobile_voice_whisper_' + voice.download.model), percent: voice.download.percent })}
+            {uiText('mobile_voice_whisper_progress', { model: modelLabel(voice.download.model), percent: voice.download.percent })}
           </Text>}
           {whisperModel && !whisperModel.installed && button(uiText('mobile_voice_whisper_download'), () => voice.downloadWhisper(profile.model), false, busy || !!voice.download)}
         </>}
@@ -394,7 +444,7 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
           {(profile.provider === 'compatible' || llama || qwen || qwenGGML) && field('mobile_voice_endpoint', profile.endpoint, value => patch('endpoint', value),
             { keyboardType: 'url', placeholder: 'http://192.168.1.2:8080/v1' })}
           {field('mobile_voice_model', profile.model, value => patch('model', value), {
-            placeholder: profile.provider === 'elevenlabs' ? (speech ? 'eleven_flash_v2_5' : 'scribe_v2') :
+            placeholder: profile.provider === 'elevenlabs' ? (speech ? 'eleven_v4_turbo' : 'scribe_v2') :
               qwenGGML ? 'qwen3-tts-voicedesign' :
                 qwen ? (profile.voice ? 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice' : 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign') : (speech ? 'tts' : 'whisper-1'),
           })}
@@ -411,9 +461,9 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
             {field('mobile_voice_reference', profile.reference, value => patch('reference', value), { placeholder: 'voices/reader.wav' })}
             {!!profile.reference && field('mobile_voice_reference_text', profile.reference_text, value => patch('reference_text', value), { multiline: true, maxLength: 500 })}
           </>}
-          {field('mobile_voice_key', form.key, key => setForm(previous => ({ ...previous, key, clearKey: false, error: '', saved: false })),
-            { secureTextEntry: true, autoComplete: 'off', placeholder: hasSavedKey ? uiText('mobile_voice_key_saved') : (inheritedKey ? uiText('mobile_voice_shared_key') : '') })}
-          {hasSavedKey && !form.key && toggle('mobile_voice_clear_key', form.clearKey,
+          {field(elevenLabs ? 'mobile_voice_team_key' : 'mobile_voice_key', form.key, key => setForm(previous => ({ ...previous, key, clearKey: false, error: '', saved: false })),
+            { secureTextEntry: true, autoComplete: 'off', placeholder: hasSavedKey ? uiText('mobile_voice_key_saved') : '' })}
+          {hasSavedKey && !form.key && toggle(elevenLabs ? 'mobile_voice_clear_team_key' : 'mobile_voice_clear_key', form.clearKey,
             clearKey => setForm(previous => ({ ...previous, clearKey, saved: false })))}
           {speech && toggle('mobile_voice_auto', !!profile.auto, value => patch('auto', value))}
           {speech && !llama && toggle(qwen || qwenGGML ? 'mobile_voice_mood_delivery' : 'mobile_voice_affect',
@@ -433,7 +483,7 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
       <View style={styles.row}>
         {button(uiText('mobile_ide_save'), save, true, busy || (speech && !form.agent))}
         {button(uiText('mobile_voice_stop'), stopSpeech, false, false)}
-        {button(uiText('mobile_close'), close, false, busy)}
+        {button(uiText('mobile_close'), () => { setModelMenu(false); close(); }, false, busy)}
       </View>
     </KeyboardAvoidingView>
   );
@@ -446,6 +496,7 @@ const styles = StyleSheet.create({
   field: { gap: 5 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   button: { paddingHorizontal: 12, minHeight: 42, justifyContent: 'center' },
+  modelChoice: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   input: { paddingHorizontal: 10, minHeight: 44, borderWidth: 1 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });
