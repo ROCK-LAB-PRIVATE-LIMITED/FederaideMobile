@@ -324,25 +324,47 @@ test('the masthead only shows the active agent mood while idle', () => {
     evaluate(evaluate('innerLifeView()'));
     evaluate(`
         const mood = document.getElementById('header-mood');
+        const badge = document.getElementById('header-affect-badge');
         refreshHeaderMood();
         timers.get(headerMoodRequest)();
         assert.equal(requests.at(-1).name, 'Rita');
-        renderInnerLife({ agent_name: 'Rita', enabled: true, mood_label: 'curious' });
+        renderInnerLife({ agent_name: 'Rita', enabled: true, mood_label: 'curious', yearning: true });
         assert.equal(mood.hidden, false);
+        assert.equal(badge.hidden, true);
+        renderInnerLife({ agent_name: 'Rita', enabled: true, mood_label: 'curious', yearning: true, nsfw_enabled: true });
+        assert.equal(badge.hidden, false);
+        assert.equal(badge.textContent, catalog.en.release_ready);
+        const recent = { agent_name: 'Rita', enabled: true, nsfw_enabled: true, mood_label: 'curious', afterglow: true };
+        renderInnerLife(recent);
+        assert.equal(badge.textContent, catalog.en.release_afterglow);
+        const expirationCheck = headerAfterglowRefresh;
+        timers.get(expirationCheck)();
+        timers.get(headerMoodRequest)();
+        assert.equal(requests.at(-1).name, 'Rita');
+        renderInnerLife({ ...recent, afterglow: false });
+        assert.equal(badge.hidden, true);
+        assert.equal(timers.has(expirationCheck), false);
+        renderInnerLife(recent);
         workingAgentsMap.set('Ben', '#112233');
         updateHeaderMood();
         assert.equal(mood.hidden, true);
+        assert.equal(badge.hidden, true);
         workingAgentsMap.clear();
         updateHeaderMood();
         assert.equal(mood.hidden, false);
+        assert.equal(badge.hidden, false);
         activeAgentName = 'Ben';
         updateHeaderMood();
         assert.equal(mood.hidden, true);
+        assert.equal(badge.hidden, true);
         renderInnerLife({ agent_name: 'Ben', enabled: true, mood_label: 'calm' });
         assert.equal(mood.hidden, false);
+        assert.equal(badge.hidden, true);
+        activeAgentName = 'Rita';
         isNoMemorySession = true;
         updateHeaderMood();
         assert.equal(mood.hidden, true);
+        assert.equal(badge.hidden, true);
 
         isNoMemorySession = false;
         innerLife.style.display = 'flex';
@@ -357,6 +379,26 @@ test('the masthead only shows the active agent mood while idle', () => {
             assert.equal(innerLifeBody.children[0].children.at(-1).textContent, label);
         }
     `);
+});
+
+test('Fedlite v5 affect labels and caution anchors render in each supported language', () => {
+    for (const locale of ['en', 'bn', 'hi']) {
+        const evaluate = surface('innerLifeView');
+        evaluate(`setUILanguage('${locale}');`);
+        evaluate(evaluate('innerLifeView()'));
+        evaluate(`
+            const lang = catalog['${locale}'];
+            const parent = new Element();
+            renderAffectAxes(parent, [
+                { id: 'caution', label: 'Caution', value: 0.6, anchor: 'double-checking assumptions and tool calls' },
+                { id: 'guardedness', label: 'Guardedness', value: 0.3, anchor: 'careful and treading lightly' },
+            ]);
+            assert.equal(parent.children[0].children[0].children[0].textContent, lang.mobile_lite_affect_axis_caution);
+            assert.equal(parent.children[0].children[1].textContent, lang.mobile_lite_affect_anchor_double_checking_assumptions_and_tool_calls);
+            assert.equal(parent.children[1].children[0].children[0].textContent, lang.mobile_lite_affect_axis_guardedness);
+            assert.equal(localMoodLabel({ mood_label: 'cautious' }), lang.mood_cautious);
+        `);
+    }
 });
 
 test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {

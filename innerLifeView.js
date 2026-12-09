@@ -7,8 +7,12 @@ export const innerLifeView = () => `
         const innerLifeRefresh = document.getElementById('inner-life-refresh');
         let innerLifeTarget = '';
         const headerMood = document.getElementById('header-mood');
+        const headerMoodLabel = document.getElementById('header-mood-label');
+        const headerAffectBadge = document.getElementById('header-affect-badge');
+        const affectBadgeLabels = { yearning: ${scriptText('release_ready')}, afterglow: ${scriptText('release_afterglow')} };
         const headerMoodsByAgent = new Map();
         let headerMoodRequest = 0;
+        let headerAfterglowRefresh = 0;
         let headerMoodTeam = '';
         function updateHeaderMoodTeam(team) {
             if (!team || team === headerMoodTeam) return;
@@ -19,10 +23,19 @@ export const innerLifeView = () => `
         headerMood.onclick = () => openInnerLife(activeAgentName);
 
         function updateHeaderMood() {
-            const label = headerMoodsByAgent.get(activeAgentName) || '';
-            headerMood.hidden = isNoMemorySession || workingAgentsMap.size > 0 || !label;
-            headerMood.textContent = label;
-            headerMood.title = label;
+            const { mood = '', badge } = headerMoodsByAgent.get(activeAgentName) || {};
+            const badgeLabel = affectBadgeLabels[badge] || '';
+            headerMood.hidden = isNoMemorySession || workingAgentsMap.size > 0 || (!mood && !badgeLabel);
+            headerMoodLabel.textContent = mood;
+            headerAffectBadge.hidden = headerMood.hidden || !badgeLabel;
+            headerAffectBadge.textContent = badgeLabel;
+            headerMood.title = [mood, badgeLabel].filter(Boolean).join(' · ');
+
+            // Ask Fedlite to recheck afterglow while idle so it clears without a new turn.
+            clearTimeout(headerAfterglowRefresh);
+            if (!headerAffectBadge.hidden && badge === 'afterglow') {
+                headerAfterglowRefresh = setTimeout(refreshHeaderMood, 5000);
+            }
         }
 
         function refreshHeaderMood() {
@@ -119,7 +132,12 @@ export const innerLifeView = () => `
 
         function renderInnerLife(data) {
             const mood = data.enabled ? localMoodLabel(data) : '';
-            headerMoodsByAgent.set(data.agent_name, mood);
+            let badge;
+            if (data.enabled && data.nsfw_enabled && !data.is_nomem) {
+                if (data.yearning === true) badge = 'yearning';
+                else if (data.afterglow === true) badge = 'afterglow';
+            }
+            headerMoodsByAgent.set(data.agent_name, { mood, badge });
             updateHeaderMood();
             if (data.agent_name !== innerLifeAgent.value || innerLife.style.display !== 'flex') return;
             const previousScroll = innerLifeBody.scrollTop;

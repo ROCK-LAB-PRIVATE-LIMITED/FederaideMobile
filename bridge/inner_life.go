@@ -52,9 +52,11 @@ func (b *bridge) innerLife(req request) event {
 	agents := engine.Agents.AllAgents()
 
 	summary := affect.GetInspectorSummary(engine.Paths, agent, noMemory, sessionID, agents)
+	showReleaseStatus := summary.Enabled && summary.NSFWEnabled && !noMemory
 	data := event{"agent_name": agent.Name, "color": agent.Color, "enabled": summary.Enabled,
-		"nsfw_enabled": summary.NSFWEnabled,
-		"is_nomem":     noMemory, "mood_label": summary.MoodLabel, "salience": summary.Salience,
+		"nsfw_enabled": summary.NSFWEnabled, "yearning": showReleaseStatus && summary.ReleaseStatus.Available,
+		"afterglow": showReleaseStatus && summary.ReleaseStatus.RecentActivation,
+		"is_nomem":  noMemory, "mood_label": summary.MoodLabel, "salience": summary.Salience,
 		"expressiveness": summary.Expressiveness, "sensitivity": summary.Sensitivity, "resilience": summary.Resilience,
 		"desires": summary.State.Desires, "sentiments": summary.Sentiments, "carryover": summary.State.LastSessionEndingContext}
 	if !summary.Enabled {

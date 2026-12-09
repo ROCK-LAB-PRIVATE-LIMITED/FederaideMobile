@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
@@ -185,7 +187,7 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		}
 		query := request{Action: "get_inner_life", Name: agent.Name, Value: "inspector_refresh", Password: "test-password"}
 		data := b.handle(query)["data"].(event)
-		if data["enabled"] != true || data["nsfw_enabled"] == true {
+		if data["enabled"] != true || data["nsfw_enabled"] == true || data["yearning"] != false {
 			t.Fatalf("unexpected initial affect state: %v", data["enabled"])
 		}
 		agent.EnableNSFWAffect = true
@@ -210,9 +212,35 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		if !found {
 			t.Fatal("the enabled affect axis was missing from the inspector")
 		}
+		sessionID := b.engine.Sessions.CurrentSessionID()
+		state := affect.LoadInnerState(b.engine.Paths, agent.Name, false, sessionID)
+		state.Mood["excitement"] = 0.5
+		state.Relations["User"].Mood["romance"] = 0.6
+		state.Relations["User"].Mood["sexual_desire"] = 0.85
+		affect.SaveInnerState(b.engine.Paths, agent.Name, state, false, sessionID)
+		data = b.handle(query)["data"].(event)
+		if data["yearning"] != true || data["afterglow"] != false {
+			t.Fatal("Fedlite release availability did not surface as yearning")
+		}
+
+		state.Mood["excitement"] = 0
+		state.LastReleaseTS = float64(time.Now().Unix())
+		affect.SaveInnerState(b.engine.Paths, agent.Name, state, false, sessionID)
+		data = b.handle(query)["data"].(event)
+		if data["afterglow"] != true || data["yearning"] != false {
+			t.Fatal("Fedlite recent activation did not surface as afterglow")
+		}
+
+		state.LastReleaseTS = float64(time.Now().Add(-time.Hour).Unix())
+		affect.SaveInnerState(b.engine.Paths, agent.Name, state, false, sessionID)
+		data = b.handle(query)["data"].(event)
+		if data["afterglow"] != false {
+			t.Fatal("expired afterglow was still reported")
+		}
+
 		b.handle(request{Action: "clear_all", NoMemory: true, Password: "test-password"})
 		data = b.handle(query)["data"].(event)
-		if data["enabled"] != false || data["nsfw_enabled"] != false {
+		if data["enabled"] != false || data["nsfw_enabled"] != false || data["yearning"] != false || data["afterglow"] != false {
 			t.Fatal("no-memory chat exposed affect state")
 		}
 	})

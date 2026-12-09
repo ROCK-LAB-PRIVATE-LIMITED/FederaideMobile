@@ -468,6 +468,12 @@ const createClientHTML = () => `
             max-width: 100%;
         }
         #header-mood[hidden] { display: none; }
+        #header-affect-badge {
+            display: inline-block; color: var(--brand-primary); border: 1px solid var(--border-subtle);
+            border-radius: var(--ui-radius); padding: 1px 5px; margin-inline-start: .45em;
+        }
+        #header-mood-label:empty + #header-affect-badge { margin-inline-start: 0; }
+        #header-affect-badge[hidden] { display: none; }
         @media (prefers-reduced-motion: no-preference) {
             #header-mood:not([hidden]), #working-indicator { animation: header-activity-in 270ms cubic-bezier(.2,.75,.25,1); }
         }
@@ -1537,7 +1543,7 @@ const createClientHTML = () => `
                         <canvas id="reactor-canvas" width="36" height="36" aria-hidden="true"></canvas>
                         <span id="working-text"></span>
                     </div>
-                    <button id="header-mood" hidden></button>
+                    <button id="header-mood" type="button" hidden><span id="header-mood-label"></span><span id="header-affect-badge" hidden></span></button>
                 </div>
             <div class="input-capsule" id="input-capsule-dropzone">
                 <div id="voice-dictation-status" role="status" aria-live="polite" hidden></div>
