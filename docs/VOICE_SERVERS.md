@@ -1,19 +1,30 @@
 # Voice providers
 
-Open **Voice** to configure speech per agent and push-to-talk dictation. Choose
+Open **Voice** to set up per-agent speech and push-to-talk dictation. Choose
 FedVoice or ElevenLabs on each tab.
 
 ## FedVoice
 
-Enter the server's base URL, for example `http://192.168.29.236:8080`, and
-the account token issued by its operator. Save before listing the server's
-voices or transcription models. A blank voice ID uses `shared/<agent>`.
-Choose an installed transcription model from the server for dictation.
+Enter the server URL and the account token issued by its operator. The default
+is `http://fedvoice:8080`. The client can use the `fedvoice.local` mDNS alias
+when the short name has no DNS record. You can also enter a different LAN
+hostname or a private address. For a private HTTPS certificate, put the public
+PEM certificate in the IDE workspace and enter its path in the Voice modal.
 
-Prepare reference voices and install models on the FedVoice server. Its
-configured TTS backend determines whether it supports affect-guided delivery.
-VoxCPM2 supports directions, and Qwen Base uses the voice reference for direct
-speech.
+- List the server's voices or transcription models from the relevant tab.
+  Install models on the server, then select an available transcription model
+  for dictation. A blank speech voice ID uses `shared/<agent>`.
+- Preview an existing voice with your own sample text. When VoxCPM2 is active,
+  you can enter directions for the preview and enable **Voice guidance** for
+  replies based on the agent's current mood.
+- Under **Voice design and references**, give the private voice an ID, enter
+  sample text, and describe the new voice. Generate the preview, replay it,
+  and accept it when you are happy with it. The server needs its VoiceDesign
+  worker configured to generate a new voice.
+- To use a recorded reference, enter the path to a WAV file of up to 2 MiB in
+  the workspace and optionally enter the words spoken in it. Preview, then
+  accept the reference. An accepted voice is private to your FedVoice account.
+  Save the agent settings to use it.
 
 ## ElevenLabs
 

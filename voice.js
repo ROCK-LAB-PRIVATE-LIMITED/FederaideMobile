@@ -2,12 +2,20 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, KeyboardAvoidingView, Linking, PermissionsAndroid, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { uiText } from './uiText';
 
-const baseProfile = { provider: '', endpoint: '', model: '', voice: '', auto: false, affect: true };
+const baseProfile = { provider: '', endpoint: '', model: '', voice: '', ca_path: '', language: '', auto: false, affect: false };
+const voiceSample = () => uiText('mobile_voice_preview_sample');
+const voiceSettings = form => {
+  const { has_key: _masked, ...profile } = form.profile;
+  return { ...profile, api_key: form.key };
+};
 const newForm = (config, kind, agent) => ({
   kind, agent, team: config.team, agents: config.agents || [], sharedKey: config.elevenlabs_shared_key,
+  fedVoiceServer: config.fedvoice_default || '',
   profile: { ...baseProfile, ...(kind === 'speech' ? config.speech?.[agent] : config.dictation) },
   originalEndpoint: (kind === 'speech' ? config.speech?.[agent] : config.dictation)?.endpoint || '',
   key: '', clearKey: false,
+  design: { name: (agent || '').replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 80),
+    sample: voiceSample(), instructions: '', reference: '', referenceText: '', delivery: '' },
 });
 
 export function useVoice(native, sendRequest, relay) {
@@ -15,6 +23,9 @@ export function useVoice(native, sendRequest, relay) {
   const [busy, setBusy] = useState(false);
   const [catalog, setCatalog] = useState(null);
   const catalogRequest = useRef('');
+  const previewRequest = useRef('');
+  const pendingDrafts = useRef(new Map());
+  const voiceDraft = useRef(null);
   const requests = useRef(0);
   const config = useRef(null);
   const enabled = useRef(false);
@@ -37,14 +48,22 @@ export function useVoice(native, sendRequest, relay) {
         dictating.current ? uiText('mobile_voice_transcribing') : '', error: !!error,
       speech: enabled.current ? Object.entries(config.current?.speech || {}).filter(([, p]) => p.provider).map(([name]) => name) : [] });
   }, [relay]);
+  const discardDraft = useCallback(() => {
+    const draft = voiceDraft.current;
+    voiceDraft.current = null;
+    if (draft) sendRequest({ ...draft, action: 'voice_draft_discard' }, undefined, nextID()).catch(() => {});
+  }, [sendRequest]);
   const close = useCallback(() => {
     openRequest.current = '';
     saveRequest.current = '';
     catalogRequest.current = '';
+    previewRequest.current = '';
+    discardDraft();
+    native?.stopVoiceAudio?.().catch(() => {});
     setCatalog(null);
     setBusy(false);
     setForm(null);
-  }, []);
+  }, [discardDraft, native]);
   const finishPlayback = useCallback(id => {
     const pending = playbackRequests.current.get(id);
     if (pending) relay({ type: 'voice_playback', id, pending: false });
@@ -92,13 +111,18 @@ export function useVoice(native, sendRequest, relay) {
 
   useEffect(() => {
     alive.current = true;
-    const visibility = AppState.addEventListener('change', state => { if (state === 'background') cancelAudio(); });
+    const visibility = AppState.addEventListener('change', state => {
+      if (state === 'background') {
+        close();
+        cancelAudio();
+      }
+    });
     return () => {
       alive.current = false;
       visibility.remove();
       cancelAudio();
     };
-  }, [cancelAudio]);
+  }, [cancelAudio, close]);
 
   const nextID = () => 'voice-' + (++requests.current);
   const open = useCallback((kind = 'speech') => {
@@ -240,6 +264,7 @@ export function useVoice(native, sendRequest, relay) {
     if (status?.team && status.session_id) {
       const previous = context.current;
       if (status.team !== previous.team || status.session_id !== previous.session) {
+        if (previous.session && status.team === previous.team) close();
         context.current = { team: status.team, session: status.session_id };
         cancelAudio();
       }
@@ -251,13 +276,44 @@ export function useVoice(native, sendRequest, relay) {
       }
     }
     if (message.type !== 'response' || !message.action?.startsWith('voice_')) return false;
-    if (message.pending) return true;
+    const draftIdentity = pendingDrafts.current.get(message.id);
+    if (message.draft_id && draftIdentity) {
+      const draft = { ...draftIdentity, call_id: message.draft_id };
+      if (previewRequest.current?.id === message.id) voiceDraft.current = draft;
+      else sendRequest({ ...draft, action: 'voice_draft_discard' }, undefined, nextID()).catch(() => {});
+    }
+    if (message.pending) {
+      return true;
+    }
+    pendingDrafts.current.delete(message.id);
     switch (message.action) {
+      case 'voice_preview':
+      case 'voice_draft':
+      case 'voice_draft_replay':
+      case 'voice_draft_accept': {
+        const request = previewRequest.current;
+        const active = request?.id === message.id && AppState.currentState === 'active';
+        if (active) {
+          previewRequest.current = '';
+          setBusy(false);
+          if (message.ok && message.voice) voiceDraft.current = null;
+          setForm(previous => previous && { ...previous,
+            error: message.ok ? '' : message.code || 'voice_failed', activity: '',
+            draftReady: message.voice ? false : message.draft_id ? true : previous.draftReady,
+            ...(message.voice ? { saved: false, profile: { ...previous.profile, voice: message.voice } } : {}),
+          });
+        }
+        if (message.audio_path) {
+          const action = active && message.ok ? native.playVoiceAudio(message.audio_path) : native.deleteVoiceAudio(message.audio_path);
+          action.catch(() => notice('voice_failed'));
+        }
+        break;
+      }
       case 'voice_models':
         if (catalogRequest.current !== message.id) break;
         catalogRequest.current = '';
         setBusy(false);
-        if (message.ok) setCatalog({ voices: message.voices || [], models: message.models || [] });
+        if (message.ok) setCatalog({ voices: message.voices || [], models: message.models || [], speech: message.speech });
         else setForm(previous => previous && { ...previous, error: message.code || 'voice_failed' });
         break;
       case 'voice_get':
@@ -319,6 +375,7 @@ export function useVoice(native, sendRequest, relay) {
 
   function select(kind, agent) {
     if (!busy && config.current) {
+      discardDraft();
       setCatalog(null);
       setForm(newForm(config.current, kind, agent));
     }
@@ -328,9 +385,8 @@ export function useVoice(native, sendRequest, relay) {
     const id = nextID();
     saveRequest.current = id;
     setBusy(true);
-    const { has_key: _masked, ...profile } = form.profile;
     sendRequest({ action: 'voice_save', path: form.team, name: form.agent, operation: form.kind,
-      settings: { ...profile, api_key: form.key }, purge: form.clearKey }, undefined, id).catch(() => {
+      settings: voiceSettings(form), purge: form.clearKey }, undefined, id).catch(() => {
       if (saveRequest.current !== id) return;
       saveRequest.current = '';
       setBusy(false);
@@ -343,15 +399,48 @@ export function useVoice(native, sendRequest, relay) {
     catalogRequest.current = id;
     setBusy(true);
     setCatalog(null);
-    sendRequest({ action: 'voice_models', name: form.agent, operation: form.kind }, undefined, id).catch(() => {
+    sendRequest({ action: 'voice_models', name: form.agent, operation: form.kind,
+      settings: voiceSettings(form), purge: form.clearKey }, undefined, id).catch(() => {
       if (catalogRequest.current !== id) return;
       catalogRequest.current = '';
       setBusy(false);
       notice('voice_failed');
     });
   }
+  function runPreview(action, operation) {
+    if (!form || busy) return;
+    if (action === 'voice_draft') discardDraft();
+    const id = nextID();
+    const identity = { name: form.agent, path: form.team, session_id: context.current.session };
+    if (action === 'voice_draft') pendingDrafts.current.set(id, identity);
+    previewRequest.current = { id, ...identity };
+    setBusy(true);
+    setForm(previous => previous && { ...previous, error: '',
+      activity: action === 'voice_draft' && operation === 'design' ? 'mobile_voice_generating' : 'mobile_voice_preview_working',
+      ...(action === 'voice_draft' ? { draftReady: false } : {}) });
+    stopSpeech();
+    sendRequest({ action, operation, ...identity, ...(voiceDraft.current ? { call_id: voiceDraft.current.call_id } : {}),
+      settings: voiceSettings(form), purge: form.clearKey,
+      text: operation === 'reference' ? form.design.referenceText : form.design.sample, filename: form.design.name,
+      config: action === 'voice_preview' ? form.design.delivery : form.design.instructions,
+      source_path: form.design.reference }, undefined, id).catch(() => {
+      if (previewRequest.current?.id !== id) return;
+      previewRequest.current = '';
+      pendingDrafts.current.delete(id);
+      setBusy(false);
+      setForm(previous => previous && { ...previous, error: 'voice_failed', activity: '' });
+    });
+  }
+  function clearVoiceDraft() {
+    if (form?.activity === 'mobile_voice_generating') {
+      previewRequest.current = '';
+      setBusy(false);
+    }
+    discardDraft();
+    setForm(previous => previous && { ...previous, draftReady: false, activity: '' });
+  }
   return { form, setForm, busy, select, save, close, stopSpeech, speak, dictate, receive, open, reset, publish,
-    catalog, listServerModels, setEnabled };
+    catalog, setCatalog, listServerModels, runPreview, clearVoiceDraft, setEnabled };
 }
 
 const providers = [['', 'mobile_voice_off'], ['fedvoice', 'mobile_voice_fedvoice'], ['elevenlabs', 'mobile_voice_elevenlabs']];
@@ -365,11 +454,31 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
   const fedVoice = profile.provider === 'fedvoice';
   const hasSavedKey = elevenLabs ? !!form.sharedKey : !!profile.has_key &&
     profile.endpoint.trim().replace(/\/+$/, '') === form.originalEndpoint;
-  const patch = (name, value) => setForm(previous => ({ ...previous, error: '', saved: false,
-    profile: { ...previous.profile, [name]: value } }));
+  const canUseServer = !form.clearKey && (hasSavedKey || !!form.key.trim());
+  const speechCapability = voice.catalog?.speech;
+  const patch = (name, value) => {
+    if (name === 'endpoint' || name === 'ca_path') {
+      voice.setCatalog(null);
+      voice.clearVoiceDraft();
+    }
+    setForm(previous => ({ ...previous, error: '', saved: false,
+      profile: { ...previous.profile, [name]: value,
+        ...(name === 'endpoint' && /^http:\/\//i.test(value.trim()) ? { ca_path: '' } : {}) } }));
+  };
+  const patchDesign = (name, value) => {
+    voice.clearVoiceDraft();
+    setForm(previous => ({ ...previous, error: '', design: { ...previous.design, [name]: value } }));
+  };
   const changeProvider = provider => {
+    if (profile.provider !== provider) {
+      voice.setCatalog(null);
+      voice.clearVoiceDraft();
+    }
     setForm(previous => previous.profile.provider === provider ? previous :
-      { ...previous, key: '', clearKey: false, saved: false, error: '', profile: { ...baseProfile, provider, auto: previous.profile.auto } });
+      { ...previous, key: '', clearKey: false, saved: false, error: '', profile: {
+        ...baseProfile, provider, endpoint: provider === 'fedvoice' ? previous.fedVoiceServer : '',
+        auto: previous.profile.auto, affect: provider === 'elevenlabs',
+      } });
   };
   const button = (label, onPress, active = false, disabled = busy) => (
     <TouchableOpacity key={label} accessibilityRole="button" accessibilityState={{ selected: active }}
@@ -386,10 +495,10 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
         style={[styles.input, radius, { color: colors.fg, backgroundColor: colors.card, borderColor: colors.border }]} {...options} />
     </View>
   );
-  const toggle = (label, value, onValueChange) => (
+  const toggle = (label, value, onValueChange, disabled = busy) => (
     <View style={styles.switchRow}>
       <Text style={{ color: colors.fg, flex: 1 }}>{uiText(label)}</Text>
-      <Switch accessibilityLabel={uiText(label)} value={value} disabled={busy}
+      <Switch accessibilityLabel={uiText(label)} value={value} disabled={disabled}
         trackColor={{ false: colors.border, true: colors.primary }} thumbColor={value ? colors.onPrimary : colors.fg}
         onValueChange={value => { haptic(); onValueChange(value); }} />
     </View>
@@ -401,6 +510,7 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
         {button(uiText('mobile_voice_speech'), () => select('speech', form.agent), speech)}
         {button(uiText('mobile_voice_dictation'), () => select('dictation', form.agent), !speech)}
       </View>
+      {!!form.activity && <Text accessibilityLiveRegion="polite" style={{ color: colors.fg }}>{uiText(form.activity)}</Text>}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
         {speech && <View style={styles.field}>
           <Text style={{ color: colors.fg }}>{uiText('mobile_voice_agent')}</Text>
@@ -413,38 +523,82 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
         </View>
         {!!profile.provider && <>
           {fedVoice && field('mobile_voice_endpoint', profile.endpoint, value => patch('endpoint', value),
-            { keyboardType: 'url', placeholder: 'http://192.168.29.236:8080' })}
+            { keyboardType: 'url', placeholder: form.fedVoiceServer })}
+          {fedVoice && !!profile.endpoint.trim() && !/^http:\/\//i.test(profile.endpoint.trim()) &&
+            field('mobile_voice_cert_path', profile.ca_path, value => patch('ca_path', value))}
           {(!speech || elevenLabs) && field('mobile_voice_model', profile.model, value => patch('model', value), {
             placeholder: elevenLabs ? (speech ? 'eleven_v4_turbo' : 'scribe_v2') : 'small',
           })}
+          {fedVoice && field(speech ? 'mobile_voice_speech_language' : 'mobile_voice_dictation_language',
+            profile.language, value => patch('language', value), { placeholder: 'auto', maxLength: 4 })}
           {speech && field(elevenLabs ? 'mobile_voice_eleven_id' : 'mobile_voice_id', profile.voice, value => patch('voice', value), {
             placeholder: uiText(elevenLabs ? 'mobile_voice_automatic' : 'mobile_voice_server_default'),
           })}
-          {fedVoice && hasSavedKey && button(uiText(speech ? 'mobile_voice_list_fedvoice_voices' : 'mobile_voice_list_fedvoice_models'), voice.listServerModels)}
-          {fedVoice && hasSavedKey && voice.catalog && <View style={styles.row}>
+          {fedVoice && button(uiText(speech ? 'mobile_voice_list_fedvoice_voices' : 'mobile_voice_list_fedvoice_models'),
+            voice.listServerModels, false, busy || !canUseServer)}
+          {fedVoice && voice.catalog && <View style={styles.row}>
             {speech ? voice.catalog.voices.map(id => button(id, () => patch('voice', id), id === profile.voice))
               : voice.catalog.models.map(model => button(model.name || model.id, () => patch('model', model.id), model.id === profile.model))}
           </View>}
-          {field(elevenLabs ? 'mobile_voice_team_key' : 'mobile_voice_key', form.key, key => setForm(previous => ({ ...previous, key, clearKey: false, error: '', saved: false })),
+          {field(elevenLabs ? 'mobile_voice_team_key' : 'mobile_voice_key', form.key, key => {
+            voice.setCatalog(null);
+            voice.clearVoiceDraft();
+            setForm(previous => ({ ...previous, key, clearKey: false, error: '', saved: false }));
+          },
             { secureTextEntry: true, autoComplete: 'off', placeholder: hasSavedKey ? uiText('mobile_voice_key_saved') : '' })}
           {hasSavedKey && !form.key && toggle(elevenLabs ? 'mobile_voice_clear_team_key' : 'mobile_voice_clear_key', form.clearKey,
             clearKey => setForm(previous => ({ ...previous, clearKey, saved: false })))}
           {speech && toggle('mobile_voice_auto', !!profile.auto, value => patch('auto', value))}
-          {speech && toggle(fedVoice ? 'mobile_voice_mood_delivery' : 'mobile_voice_affect',
-            !!profile.affect, value => patch('affect', value))}
+          {speech && toggle(fedVoice ? 'mobile_voice_guidance' : 'mobile_voice_affect',
+            !!profile.affect, value => patch('affect', value), busy || fedVoice && speechCapability?.directions === false)}
           {elevenLabs && <>
             <Text style={{ color: colors.muted }}>{uiText('mobile_voice_eleven_info')}</Text>
             {speech && button(uiText('mobile_voice_design'), () => Linking.openURL('https://elevenlabs.io/app/voice-lab').catch(() => {}))}
           </>}
           {fedVoice && <Text style={{ color: colors.muted }}>{uiText('mobile_voice_fedvoice_info')}</Text>}
+          {fedVoice && speech && <>
+            {!!speechCapability?.model && <Text style={{ color: colors.muted }}>
+              {uiText('mobile_voice_server_speech_model', { model: speechCapability.model })}
+            </Text>}
+            <Text style={{ color: colors.muted }}>{uiText(speechCapability?.directions === false ?
+              'mobile_voice_guidance_unavailable' : 'mobile_voice_guidance_help')}</Text>
+            <Text accessibilityRole="header" style={{ color: colors.fg }}>{uiText('mobile_voice_fedvoice_design')}</Text>
+            {field('mobile_voice_design_sample', form.design.sample, value => patchDesign('sample', value),
+              { multiline: true, maxLength: 1000 })}
+            {speechCapability?.directions && field('mobile_voice_preview_delivery', form.design.delivery,
+              value => patchDesign('delivery', value), { multiline: true, maxLength: 300 })}
+            {button(uiText('mobile_voice_preview_selected'), () => voice.runPreview('voice_preview'), false,
+              busy || !canUseServer || !form.design.sample.trim())}
+            {field('mobile_voice_design_name', form.design.name, value => patchDesign('name', value), { maxLength: 80 })}
+            {field('mobile_voice_design_instructions', form.design.instructions, value => patchDesign('instructions', value),
+              { multiline: true, maxLength: 1000 })}
+            {speechCapability?.design === false && <Text style={{ color: colors.muted }}>{uiText('mobile_voice_design_unavailable')}</Text>}
+            {button(uiText('mobile_voice_generate_preview'), () => voice.runPreview('voice_draft', 'design'), false,
+              busy || !canUseServer || speechCapability?.design === false || !form.design.name.trim() ||
+              !form.design.sample.trim() || !form.design.instructions.trim())}
+            {field('mobile_voice_wav_reference', form.design.reference, value => patchDesign('reference', value))}
+            {field('mobile_voice_reference_sample', form.design.referenceText, value => patchDesign('referenceText', value),
+              { multiline: true, maxLength: 1000 })}
+            {button(uiText('mobile_voice_preview_reference'), () => voice.runPreview('voice_draft', 'reference'), false,
+              busy || !canUseServer || !form.design.name.trim() || !form.design.reference.trim())}
+            {!!form.draftReady && <>
+              <Text style={{ color: colors.muted }}>{uiText('mobile_voice_accept_help')}</Text>
+              <View style={styles.row}>
+                {button(uiText('mobile_voice_replay_preview'), () => voice.runPreview('voice_draft_replay'))}
+                {button(uiText('mobile_voice_accept_preview'), () => voice.runPreview('voice_draft_accept'), true)}
+                {button(uiText('mobile_voice_discard_preview'), voice.clearVoiceDraft)}
+              </View>
+            </>}
+          </>}
         </>}
         {!!form.error && <Text accessibilityRole="alert" style={{ color: colors.error }}>{uiText('mobile_' + form.error)}</Text>}
         {!!form.saved && <Text style={{ color: colors.fg }}>{uiText('mobile_voice_saved')}</Text>}
       </ScrollView>
       <View style={styles.row}>
+        {form.activity === 'mobile_voice_generating' && button(uiText('mobile_cancel'), voice.clearVoiceDraft, false, false)}
         {button(uiText('mobile_ide_save'), save, true, busy || (speech && !form.agent))}
         {button(uiText('mobile_voice_stop'), stopSpeech, false, false)}
-        {button(uiText('mobile_close'), close, false, busy)}
+        {button(uiText('mobile_close'), close, false, false)}
       </View>
     </KeyboardAvoidingView>
   );

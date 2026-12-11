@@ -31,13 +31,13 @@ func TestFedVoiceCatalogSpeechAndDictation(t *testing.T) {
 		case "/v1/audio/speech":
 			var speech fedvoice.Speech
 			if err := json.NewDecoder(r.Body).Decode(&speech); err != nil || speech.Voice != "shared/Rita" ||
-				speech.Input != "Check-in — now." || speech.Stream || speech.Instructions != "" {
+				speech.Input != "Check-in — now." || speech.Lang != "en" || speech.Stream || speech.Instructions != "" {
 				t.Errorf("unexpected Qwen request: %+v (%v)", speech, err)
 			}
 			w.Header().Set("Content-Type", "audio/wav")
 			_, _ = w.Write(audio)
 		case "/v1/audio/transcriptions":
-			if err := r.ParseMultipartForm(4096); err != nil || r.FormValue("model") != "small" {
+			if err := r.ParseMultipartForm(4096); err != nil || r.FormValue("model") != "small" || r.FormValue("language") != "en" {
 				t.Errorf("unexpected transcription form: %v", err)
 			}
 			_, _ = w.Write([]byte(`{"text":"hello"}`))
@@ -47,7 +47,7 @@ func TestFedVoiceCatalogSpeechAndDictation(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	profile := voiceProfile{Provider: "fedvoice", Endpoint: server.URL, APIKey: "test-token", Affect: true, Model: "small"}
+	profile := voiceProfile{Provider: "fedvoice", Endpoint: server.URL, APIKey: "test-token", Affect: true, Model: "small", Language: "en"}
 	catalog := fedVoiceCatalog(t.Context(), profile)
 	if catalog["ok"] != true || len(catalog["models"].([]fedvoice.TranscriptionModel)) != 1 {
 		t.Fatalf("catalog did not restrict choices to enabled models: %v", catalog)
@@ -67,6 +67,111 @@ func TestFedVoiceCatalogSpeechAndDictation(t *testing.T) {
 	result = transcribeVoice(t.Context(), profile, recording)
 	if result["ok"] != true || result["transcript"] != "hello" {
 		t.Fatalf("transcription failed: %v", result)
+	}
+}
+
+func TestFedVoiceDesignReplayAndAccept(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CACHE_DIR", t.TempDir())
+	config.SetDisableOSKeychain(true)
+	t.Cleanup(func() { config.SetDisableOSKeychain(false) })
+	audio := append([]byte("RIFF0000WAVE"), make([]byte, 38)...)
+	saved := make(chan []byte, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer draft-test" {
+			t.Error("missing voice design credentials")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/audio/design":
+			var request map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil ||
+				request["input"] != "Test sample" || request["instructions"] != "Calm and clear" {
+				t.Errorf("unexpected design: %v (%v)", request, err)
+			}
+			_, _ = w.Write(audio)
+		case "/v1/voices/private-test/design":
+			var request struct {
+				Audio  []byte
+				Sample string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Sample != "Test sample" {
+				t.Errorf("invalid saved reference: %v", err)
+			}
+			saved <- request.Audio
+			_, _ = w.Write([]byte(`{"voice":"private-test"}`))
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	events := make(chan event, 64)
+	b := bridge{ctx: t.Context(), hooks: &bridgeHooks{ctx: t.Context(), emit: func(msg event) { events <- msg }}}
+	if result := b.handle(request{Action: "keyring_initialize", Password: "voice-test-password"}); result["ok"] != true {
+		t.Fatal(result)
+	}
+	t.Cleanup(func() { _ = b.engine.Close(); _ = b.lock.Close() })
+	const agent = "Rita"
+	if err := b.engine.Agents.SaveAgent(config.DefaultAgentConfig(agent)); err != nil {
+		t.Fatal(err)
+	}
+	team, session := b.engine.Paths.TeamDir(), b.engine.Sessions.CurrentSessionID()
+	req := request{ID: "generate", Action: "voice_draft", Operation: "design", Path: team, SessionID: session,
+		Name: agent, Filename: "private-test", Text: "Test sample", Config: "Calm and clear"}
+	req.Settings, _ = json.Marshal(voiceProfile{Provider: "fedvoice", Endpoint: server.URL, APIKey: "draft-test"})
+	receive := func(id string) event {
+		t.Helper()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case msg := <-events:
+				if msg["id"] == id {
+					return msg
+				}
+			case <-timer.C:
+				t.Fatalf("timed out waiting for %s", id)
+			}
+		}
+	}
+	result := b.voice(req)
+	if result["pending"] != true {
+		t.Fatal(result)
+	}
+	req.CallID = result["draft_id"].(string)
+	checkAudio := func(result event) {
+		t.Helper()
+		if result["ok"] != true {
+			t.Fatal(result)
+		}
+		got, err := os.ReadFile(result["audio_path"].(string))
+		if err != nil || !bytes.Equal(got, audio) {
+			t.Fatalf("preview did not match generated audio: %v", err)
+		}
+	}
+	checkAudio(receive(req.ID))
+	req.Action = "voice_draft_replay"
+	checkAudio(b.voice(req))
+	foreign := req
+	foreign.SessionID = "another-conversation"
+	if result := b.voice(foreign); result["code"] != "voice_context_changed" {
+		t.Fatalf("preview was exposed outside its conversation: %v", result)
+	}
+	if len(saved) != 0 {
+		t.Fatal("the server received a reference before acceptance")
+	}
+	req.ID, req.Action = "accept", "voice_draft_accept"
+	if result := b.voice(req); result["pending"] != true {
+		t.Fatal(result)
+	}
+	if result := receive(req.ID); result["voice"] != "private-test" || !bytes.Equal(<-saved, audio) {
+		t.Fatalf("wrong saved voice: %v", result)
+	}
+	req.Action = "voice_draft_replay"
+	if result := b.voice(req); result["code"] != "voice_no_draft" {
+		t.Fatalf("accepted draft is still live: %v", result)
 	}
 }
 

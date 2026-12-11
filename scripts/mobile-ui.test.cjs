@@ -402,6 +402,54 @@ test('Fedlite v5 affect labels and caution anchors render in each supported lang
     }
 });
 
+test('FedVoice drafts play once ready and a closed modal discards late previews', async () => {
+    const sent = [], played = [], removed = [];
+    let stateCount = 0;
+    const form = {
+        agent: 'Rita', team: '/team', key: 'fixture-token', profile: { provider: 'fedvoice', endpoint: 'http://fedvoice:8080' },
+        design: { name: 'rita-private', sample: 'Test sample', instructions: 'Calm and clear', reference: '' },
+    };
+    const runtime = vm.createContext({
+        assert, sent, played, removed,
+        uiText: key => key,
+        useCallback: fn => fn,
+        useEffect: fn => fn(),
+        useState: value => [stateCount++ === 0 ? form : value, () => {}],
+        useRef: current => ({ current }),
+        AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+        native: {
+            playVoiceAudio: async path => { played.push(path); },
+            deleteVoiceAudio: async path => { removed.push(path); },
+            stopVoiceAudio: async () => {},
+        },
+    });
+    const controller = read('voice.js').split('const providers =')[0]
+        .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+    vm.runInContext(controller, runtime);
+    await vm.runInContext(`(async () => {
+        const voice = useVoice(native, async (data, _, id) => sent.push({ ...data, id }), () => {});
+        voice.receive({ status: { team: '/team', session_id: 'chat' } });
+        voice.runPreview('voice_draft', 'design');
+        const draft = sent.at(-1);
+        assert.equal(draft.settings.endpoint, 'http://fedvoice:8080');
+        assert.equal(draft.config, 'Calm and clear');
+        assert.equal(draft.filename, 'rita-private');
+        voice.receive({ type: 'response', action: draft.action, id: draft.id, pending: true, draft_id: 'draft-a' });
+        voice.receive({ type: 'response', action: draft.action, id: draft.id, ok: true, draft_id: 'draft-a', audio_path: '/cache/preview.wav' });
+        assert.equal(played[0], '/cache/preview.wav');
+        voice.runPreview('voice_draft_accept');
+        assert.equal(sent.at(-1).call_id, 'draft-a');
+        voice.close();
+        voice.runPreview('voice_draft', 'design');
+        const late = sent.at(-1);
+        voice.close();
+        voice.receive({ type: 'response', action: late.action, id: late.id, ok: true, draft_id: 'draft-b', audio_path: '/cache/late.wav' });
+        assert.equal(removed[0], '/cache/late.wav');
+        assert.equal(sent.at(-1).action, 'voice_draft_discard');
+        assert.equal(sent.at(-1).call_id, 'draft-b');
+    })()`, runtime);
+});
+
 test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {
     const published = [], sent = [], played = [], removed = [], vibrations = [];
     const jobs = new Set();

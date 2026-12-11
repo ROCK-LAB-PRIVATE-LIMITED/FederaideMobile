@@ -181,6 +181,7 @@ type bridge struct {
 	reindexCancel            context.CancelFunc
 	reindexDone              chan struct{}
 	voiceJobs                chan struct{}
+	voiceDrafts              voiceDraftStore
 	voiceTranscriptionID     string
 	voiceTranscriptionCancel context.CancelFunc
 }
@@ -232,7 +233,8 @@ func (b *bridge) handle(req request) event {
 	}
 	engine := b.engine
 	switch req.Action {
-	case "voice_get", "voice_save", "voice_speak", "voice_models", "voice_transcribe", "voice_transcribe_cancel":
+	case "voice_get", "voice_save", "voice_speak", "voice_models", "voice_transcribe", "voice_transcribe_cancel",
+		"voice_preview", "voice_draft", "voice_draft_replay", "voice_draft_accept", "voice_draft_discard":
 		return b.voice(req)
 	case "get_status", "get_turn_status", "ui_ready", "keyring_reset", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
