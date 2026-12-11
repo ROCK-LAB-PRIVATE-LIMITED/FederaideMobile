@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -17,8 +16,6 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/fedvoice"
 )
-
-var privateVoiceID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$`)
 
 type voiceDraft struct {
 	id, team, session, agent, name, sample string
@@ -39,7 +36,7 @@ func (s voiceSettings) fedVoiceForm(req request, dictation bool) (voiceProfile, 
 	}
 	p, valid := normalizeVoiceProfile(p, dictation)
 	if valid && p.APIKey == "" {
-		p = s.withTeamKey(p)
+		p.APIKey = s.FedVoiceKeys[p.Endpoint]
 	}
 	return p, valid
 }
@@ -85,6 +82,9 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 				return voiceFailure(err)
 			}
 			defer client.Close()
+			if _, err := checkedFedVoiceCapabilities(ctx, client, draft.profile.Account); err != nil {
+				return voiceFailure(err)
+			}
 			if err := client.SaveVoice(ctx, draft.name, audio, draft.sample); err != nil {
 				return voiceFailure(err)
 			}
@@ -121,9 +121,8 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 		})
 	}
 
-	name, directions := strings.TrimSpace(req.Filename), strings.TrimSpace(req.Config)
-	if !privateVoiceID.MatchString(name) ||
-		req.Operation == "design" && (sample == "" || directions == "" || utf8.RuneCountInString(directions) > 1000) ||
+	name, directions := fedvoice.AgentVoiceID(agent.Name), strings.TrimSpace(req.Config)
+	if req.Operation == "design" && (sample == "" || directions == "" || utf8.RuneCountInString(directions) > 1000) ||
 		req.Operation != "design" && req.Operation != "reference" {
 		return failure("voice_invalid", nil)
 	}
@@ -155,6 +154,9 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 				return voiceFailure(connectErr)
 			}
 			defer client.Close()
+			if _, err := checkedFedVoiceCapabilities(ctx, client, profile.Account); err != nil {
+				return voiceFailure(err)
+			}
 			audio, err = client.Design(ctx, sample, directions)
 			if err != nil {
 				return voiceFailure(err)
@@ -207,14 +209,14 @@ func previewSavedVoice(ctx context.Context, profile voiceProfile, agent, sample,
 	defer client.Close()
 	id := profile.Voice
 	if id == "" {
-		id = "shared/" + agent
+		id = "shared/" + fedvoice.AgentVoiceID(agent)
 	}
-	if directions != "" {
-		caps, err := client.Capabilities(ctx)
+	if directions != "" || profile.Account != "" {
+		caps, err := checkedFedVoiceCapabilities(ctx, client, profile.Account)
 		if err != nil {
 			return voiceFailure(err)
 		}
-		if !caps.Speech.Directions || caps.Speech.Model != "voxcpm2" {
+		if directions != "" && (!caps.Speech.Directions || caps.Speech.Model != "voxcpm2") {
 			return failure("voice_guidance_unavailable", nil)
 		}
 	}
@@ -229,6 +231,14 @@ func previewSavedVoice(ctx context.Context, profile voiceProfile, agent, sample,
 }
 
 func readWorkspaceVoice(workspace, path string) ([]byte, error) {
+	if filepath.IsAbs(path) {
+		cache, name := os.Getenv("CACHE_DIR"), filepath.Base(path)
+		if cache == "" || !strings.HasPrefix(name, "fedlite-voice-import-") ||
+			filepath.Ext(name) != ".wav" || filepath.Join(cache, name) != path {
+			return nil, os.ErrInvalid
+		}
+		workspace, path = cache, name
+	}
 	file, err := openWorkspaceVoiceFile(workspace, path)
 	if err != nil {
 		return nil, err

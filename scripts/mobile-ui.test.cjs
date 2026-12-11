@@ -421,9 +421,10 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
             playVoiceAudio: async path => { played.push(path); },
             deleteVoiceAudio: async path => { removed.push(path); },
             stopVoiceAudio: async () => {},
+            pickVoiceWav: async () => '/cache/fedlite-voice-import-fixture.wav',
         },
     });
-    const controller = read('voice.js').split('const providers =')[0]
+    const controller = read('voice.js').split('export function VoicePanel')[0]
         .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
     vm.runInContext(controller, runtime);
     await vm.runInContext(`(async () => {
@@ -433,7 +434,8 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
         const draft = sent.at(-1);
         assert.equal(draft.settings.endpoint, 'http://fedvoice:8080');
         assert.equal(draft.config, 'Calm and clear');
-        assert.equal(draft.filename, 'rita-private');
+        assert.equal(draft.name, 'Rita');
+        assert.equal(draft.filename, undefined);
         voice.receive({ type: 'response', action: draft.action, id: draft.id, pending: true, draft_id: 'draft-a' });
         voice.receive({ type: 'response', action: draft.action, id: draft.id, ok: true, draft_id: 'draft-a', audio_path: '/cache/preview.wav' });
         assert.equal(played[0], '/cache/preview.wav');
@@ -447,6 +449,17 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
         assert.equal(removed[0], '/cache/late.wav');
         assert.equal(sent.at(-1).action, 'voice_draft_discard');
         assert.equal(sent.at(-1).call_id, 'draft-b');
+        await voice.chooseWav();
+        const imported = sent.at(-1);
+        assert.equal(imported.action, 'voice_draft');
+        assert.equal(imported.operation, 'reference');
+        assert.equal(imported.source_path, '/cache/fedlite-voice-import-fixture.wav');
+        voice.receive({ type: 'response', action: imported.action, id: imported.id, ok: true,
+            draft_id: 'draft-wav', audio_path: '/cache/import-preview.wav' });
+        assert.equal(removed.at(-1), imported.source_path);
+        assert.equal(played.at(-1), '/cache/import-preview.wav');
+        voice.runPreview('voice_draft_accept');
+        assert.equal(sent.at(-1).call_id, 'draft-wav');
     })()`, runtime);
 });
 
@@ -477,7 +490,7 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         },
         published, sent, played, removed, vibrations, jobs,
     });
-    const controller = read('voice.js').split('const providers =')[0]
+    const controller = read('voice.js').split('export function VoicePanel')[0]
         .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
     vm.runInContext(controller, runtime);
     await vm.runInContext(`(async () => {
@@ -622,16 +635,18 @@ test('The drawer Voice switch persists independently and keeps Voice settings ac
         toggleDrawer: () => {},
     };
     vm.runInNewContext(snippet, { ...runtime });
-    assert.deepEqual(messages.at(-1), { type: '_voice_enabled', enabled: true });
-    switchButton.onclick();
     assert.equal(switchButton['aria-checked'], 'false');
     assert.deepEqual(messages.at(-1), { type: '_voice_enabled', enabled: false });
     settingsButton.onclick();
     assert.deepEqual(messages.at(-1), { type: '_voice_open' });
-    vm.runInNewContext(snippet, { ...runtime });
-    assert.equal(switchButton['aria-checked'], 'false');
     switchButton.onclick();
     assert.equal(switchButton['aria-checked'], 'true');
+    assert.deepEqual(messages.at(-1), { type: '_voice_enabled', enabled: true });
+    vm.runInNewContext(snippet, { ...runtime });
+    assert.equal(switchButton['aria-checked'], 'true');
+    switchButton.onclick();
+    vm.runInNewContext(snippet, { ...runtime });
+    assert.equal(switchButton['aria-checked'], 'false');
 });
 
 test('Send vibration uses the WebView actuator and falls back when it rejects the pulse', () => {

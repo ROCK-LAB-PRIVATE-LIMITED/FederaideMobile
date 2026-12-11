@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +16,115 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/fedvoice"
 )
+
+func TestFedVoiceFailuresIdentifyTheProblem(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code string
+	}{
+		{fedvoice.HTTPError{Status: 401, Detail: "private server message"}, "voice_credentials"},
+		{fedvoice.HTTPError{Status: 403}, "voice_lan_rejected"},
+		{fedvoice.HTTPError{Status: 404}, "voice_model_or_reference_missing"},
+		{fedvoice.HTTPError{Status: 503}, "voice_server_unavailable"},
+		{&net.DNSError{Name: "fedvoice"}, "voice_hostname_unresolved"},
+		{&net.OpError{Op: "dial", Net: "tcp"}, "voice_server_unreachable"},
+	} {
+		got := voiceFailure(tc.err)
+		if got["code"] != tc.code || got["detail"] != nil {
+			t.Fatalf("failure for %T: %v", tc.err, got)
+		}
+	}
+}
+
+func TestFedVoiceAccountValidationAndSharedConnection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/capabilities" || r.Header.Get("Authorization") != "Bearer owner-key" {
+			t.Error("unexpected account verification request")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"account":"owner","speech":{"model":"voxcpm2"}}`))
+	}))
+	defer server.Close()
+	connection := voiceProfile{Provider: "fedvoice", Endpoint: server.URL, Account: "owner", APIKey: "owner-key"}
+	client, err := fedVoiceClient(connection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, err := checkedFedVoiceCapabilities(t.Context(), client, "Bob"); !errors.Is(err, errFedVoiceAccountMismatch) {
+		t.Fatalf("owner token accepted for Bob: %v", err)
+	}
+	if caps, err := checkedFedVoiceCapabilities(t.Context(), client, "owner"); err != nil || caps.Account != "owner" {
+		t.Fatalf("owner token could not be verified: %+v %v", caps, err)
+	}
+	settings := voiceSettings{
+		Speech: map[string]voiceProfile{"Rita": {Provider: "fedvoice", Voice: "Rita", Auto: true}},
+	}
+	connection.Model = "small"
+	settings.saveProfile("", true, connection, false)
+	speech, dictation := settings.speechProfile("Rita"), settings.withTeamKey(settings.Dictation)
+	if speech.APIKey != "owner-key" || speech.Endpoint != dictation.Endpoint || speech.Account != dictation.Account ||
+		speech.Voice != "Rita" || !speech.Auto || dictation.Model != "small" {
+		t.Fatalf("account connection or speech/dictation settings did not propagate")
+	}
+}
+
+func TestFedVoiceCombinedSettingsPreserveOtherProfiles(t *testing.T) {
+	settings := voiceSettings{
+		Speech: map[string]voiceProfile{
+			"Rita": {Provider: "fedvoice", Voice: "existing-rita", Language: "en"},
+			"Mira": {Provider: "elevenlabs", Voice: "existing-mira"},
+		},
+		Dictation: voiceProfile{Provider: "elevenlabs", Model: "scribe_v2"},
+	}
+	var form fedVoiceFormSettings
+	if err := json.Unmarshal([]byte(`{"provider":"fedvoice","endpoint":"http://fedvoice:8080","account":"owner",
+		"api_key":"test-key","auto":true,"affect":true,"speech_enabled":true,"dictation_enabled":false}`), &form); err != nil {
+		t.Fatal(err)
+	}
+	settings.saveFedVoiceForm("Rita", form, false)
+	speech := settings.speechProfile("Rita")
+	if speech.Voice != "existing-rita" || speech.Language != "en" || !speech.Auto || !speech.Affect || speech.APIKey != "test-key" ||
+		settings.Dictation.Provider != "elevenlabs" || settings.Speech["Mira"].Voice != "existing-mira" {
+		t.Fatalf("combined save changed unrelated settings")
+	}
+	form.SpeechEnabled, form.DictationEnabled = false, true
+	settings.saveFedVoiceForm("Rita", form, false)
+	if settings.speechProfile("Rita").Provider != "" || settings.withTeamKey(settings.Dictation).Account != "owner" {
+		t.Fatalf("switches did not independently control speech and dictation")
+	}
+}
+
+func TestFedVoiceImportedWAVFromAppCache(t *testing.T) {
+	cache := t.TempDir()
+	workspace := t.TempDir()
+	t.Setenv("CACHE_DIR", cache)
+	wav := append([]byte("RIFF0000WAVE"), make([]byte, 40)...)
+	imported := filepath.Join(cache, "fedlite-voice-import-fixture.wav")
+	if err := os.WriteFile(imported, wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readWorkspaceVoice(workspace, imported)
+	if err != nil || !bytes.Equal(got, wav) {
+		t.Fatalf("could not preview imported WAV: %v", err)
+	}
+	outside := filepath.Join(workspace, filepath.Base(imported))
+	if err := os.WriteFile(outside, wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readWorkspaceVoice(workspace, outside); err == nil {
+		t.Fatal("accepted an absolute path outside the app's import cache")
+	}
+}
+
+func TestFedVoiceSelectsAvailableTranscriptionModel(t *testing.T) {
+	models := []fedvoice.TranscriptionModel{{ID: "medium", Available: true}, {ID: "small", Available: true}, {ID: "large"}}
+	if installedTranscriptionModel(models, "medium") != "medium" || installedTranscriptionModel(models, "large") != "small" ||
+		installedTranscriptionModel(models[:1], "") != "medium" || installedTranscriptionModel(models[2:], "") != "" {
+		t.Fatal("unexpected transcription model fallback")
+	}
+}
 
 func TestFedVoiceCatalogSpeechAndDictation(t *testing.T) {
 	cache := t.TempDir()
@@ -52,7 +163,7 @@ func TestFedVoiceCatalogSpeechAndDictation(t *testing.T) {
 	if catalog["ok"] != true || len(catalog["models"].([]fedvoice.TranscriptionModel)) != 1 {
 		t.Fatalf("catalog did not restrict choices to enabled models: %v", catalog)
 	}
-	result := speakFedVoice(t.Context(), profile, config.AgentConfig{Name: "Rita"}, fedvoice.SpokenText("Check-in—now."), nil, nil, nil, "team", "chat")
+	result := speakFedVoice(t.Context(), profile, config.AgentConfig{Name: "Rita"}, fedvoice.SpokenText("Check-in—now."), nil, nil, nil)
 	if result["ok"] != true {
 		t.Fatalf("speech failed: %v", result)
 	}
@@ -84,6 +195,8 @@ func TestFedVoiceDesignReplayAndAccept(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"account":"owner","speech":{"model":"voxcpm2"}}`))
 		case "/v1/audio/design":
 			var request map[string]string
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil ||
@@ -91,7 +204,7 @@ func TestFedVoiceDesignReplayAndAccept(t *testing.T) {
 				t.Errorf("unexpected design: %v (%v)", request, err)
 			}
 			_, _ = w.Write(audio)
-		case "/v1/voices/private-test/design":
+		case "/v1/voices/Rita/design":
 			var request struct {
 				Audio  []byte
 				Sample string
@@ -100,7 +213,7 @@ func TestFedVoiceDesignReplayAndAccept(t *testing.T) {
 				t.Errorf("invalid saved reference: %v", err)
 			}
 			saved <- request.Audio
-			_, _ = w.Write([]byte(`{"voice":"private-test"}`))
+			_, _ = w.Write([]byte(`{"voice":"Rita"}`))
 		default:
 			t.Errorf("unexpected path: %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -166,7 +279,7 @@ func TestFedVoiceDesignReplayAndAccept(t *testing.T) {
 	if result := b.voice(req); result["pending"] != true {
 		t.Fatal(result)
 	}
-	if result := receive(req.ID); result["voice"] != "private-test" || !bytes.Equal(<-saved, audio) {
+	if result := receive(req.ID); result["voice"] != "Rita" || !bytes.Equal(<-saved, audio) {
 		t.Fatalf("wrong saved voice: %v", result)
 	}
 	req.Action = "voice_draft_replay"

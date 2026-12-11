@@ -1393,7 +1393,7 @@ const createClientHTML = () => `
                     <span>${htmlText('mobile_voice_title')}</span>
                 </button>
                 <button type="button" class="drawer-voice-switch" id="btn-tray-voice-switch" role="switch"
-                    aria-checked="true" aria-label="${htmlText('mobile_voice_enabled')}">
+                    aria-checked="false" aria-label="${htmlText('mobile_voice_enabled')}">
                     <span class="drawer-voice-track" aria-hidden="true"></span>
                 </button>
             </div>
@@ -4133,8 +4133,8 @@ const createClientHTML = () => `
         }
         const voiceSwitch = document.getElementById('btn-tray-voice-switch');
         const voicePreference = 'federaide-voice-enabled';
-        let voiceEnabled = true;
-        try { voiceEnabled = localStorage.getItem(voicePreference) !== 'off'; } catch (_) {}
+        let voiceEnabled = false;
+        try { voiceEnabled = localStorage.getItem(voicePreference) === 'on'; } catch (_) {}
         function syncVoiceEnabled() {
             voiceSwitch.setAttribute('aria-checked', String(voiceEnabled));
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_enabled', enabled: voiceEnabled }));

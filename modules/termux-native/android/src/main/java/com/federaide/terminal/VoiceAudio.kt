@@ -1,12 +1,15 @@
 package com.federaide.terminal
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -98,6 +101,32 @@ internal class VoiceAudio {
 
     fun discardRecording() {
         runCatching { finishRecording() }.getOrNull()?.let { File(it).delete() }
+    }
+
+    fun importWav(context: Context, uri: Uri): String {
+        val limit = 2 * 1024 * 1024
+        val audio = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(output.size() + count <= limit)
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }
+        require(audio.size >= 44)
+        require(String(audio, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(audio, 8, 4, Charsets.US_ASCII) == "WAVE")
+        val file = File.createTempFile("fedlite-voice-import-", ".wav", context.cacheDir)
+        try {
+            file.writeBytes(audio)
+            return file.absolutePath
+        } catch (error: Exception) {
+            file.delete()
+            throw error
+        }
     }
 
     private fun cacheFile(cache: File, path: String, prefix: String): File? {

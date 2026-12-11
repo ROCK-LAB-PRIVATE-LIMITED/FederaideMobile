@@ -18,6 +18,7 @@
 
 package com.federaide.terminal
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -54,6 +55,8 @@ class TermuxNativeModule : Module() {
     private var bridgeProcess: Process? = null
     private var bridgeInput: BufferedWriter? = null
     private val voiceAudio = VoiceAudio()
+    private var wavPicker: Promise? = null
+    private val wavPickerRequest = 41802
 
     private val context: Context
         get() = appContext.reactContext ?: throw IllegalStateException("React context is null")
@@ -69,6 +72,46 @@ class TermuxNativeModule : Module() {
         AsyncFunction("deleteVoiceAudio") { path: String -> voiceAudio.delete(context.cacheDir, path) }
         AsyncFunction("playVoiceAudio") { path: String -> voiceAudio.play(context.cacheDir, path) }.runOnQueue(Queues.MAIN)
         AsyncFunction("stopVoiceAudio") { voiceAudio.stopPlayback() }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("pickVoiceWav") { promise: Promise ->
+            if (wavPicker != null) {
+                promise.reject("VOICE_PICKER_BUSY", null, null)
+            } else {
+                try {
+                    val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/wav", "audio/x-wav", "audio/vnd.wave", "application/octet-stream"))
+                    }
+                    wavPicker = promise
+                    requireNotNull(appContext.currentActivity).startActivityForResult(picker, wavPickerRequest)
+                } catch (error: Exception) {
+                    wavPicker = null
+                    promise.reject("VOICE_PICKER_FAILED", null, error)
+                }
+            }
+        }.runOnQueue(Queues.MAIN)
+
+        OnActivityResult { activity, (requestCode, resultCode, data) ->
+            if (requestCode == wavPickerRequest) {
+                val promise = wavPicker
+                wavPicker = null
+                val uri = data?.data
+                if (promise != null) {
+                    if (resultCode != Activity.RESULT_OK || uri == null) {
+                        promise.resolve(null)
+                    } else {
+                        thread(name = "FederaideVoiceImport") {
+                            try {
+                                promise.resolve(voiceAudio.importWav(activity.applicationContext, uri))
+                            } catch (error: Exception) {
+                                promise.reject("VOICE_WAV_INVALID", null, error)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         AsyncFunction("shareIDEExport") { path: String, mimeType: String, title: String ->
             val directory = File(context.cacheDir, "fedlite-shares").canonicalFile
@@ -398,6 +441,8 @@ class TermuxNativeModule : Module() {
         }
 
         OnDestroy {
+            wavPicker?.resolve(null)
+            wavPicker = null
             voiceAudio.close()
             appContext.reactContext?.let { it.stopService(Intent(it, AgentSessionService::class.java)) }
             pdfExecutor.shutdownNow()
