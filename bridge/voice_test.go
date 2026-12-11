@@ -36,6 +36,21 @@ func TestFedVoiceFailuresIdentifyTheProblem(t *testing.T) {
 	}
 }
 
+func TestMobileFedVoiceAddressUsesGatewayPortForHTTP(t *testing.T) {
+	for entered, expected := range map[string]string{
+		"http://192.168.1.42": "http://192.168.1.42:8080",
+		"192.168.1.42":        "http://192.168.1.42:8080",
+		"http://fedvoice":     "http://fedvoice:8080",
+		"http://fedvoice:80":  "http://fedvoice:80",
+		"https://fedvoice":    "https://fedvoice",
+	} {
+		got, err := mobileFedVoiceAddress(entered)
+		if err != nil || got != expected {
+			t.Errorf("%s: got %q, %v; want %s", entered, got, err, expected)
+		}
+	}
+}
+
 func TestFedVoiceAccountValidationAndSharedConnection(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/capabilities" || r.Header.Get("Authorization") != "Bearer owner-key" {

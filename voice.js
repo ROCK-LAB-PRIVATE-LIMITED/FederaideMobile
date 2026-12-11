@@ -72,6 +72,14 @@ export function useVoice(native, sendRequest, relay) {
     voiceDraft.current = null;
     if (draft) sendRequest({ ...draft, action: 'voice_draft_discard' }, undefined, nextID()).catch(() => {});
   }, [sendRequest]);
+  const discardPreview = useCallback(() => {
+    if (previewRequest.current) {
+      previewRequest.current = '';
+      setBusy(false);
+    }
+    discardDraft();
+    setForm(previous => previous && { ...previous, draftReady: false, activity: '' });
+  }, [discardDraft]);
   const close = useCallback(() => {
     openRequest.current = '';
     saveRequest.current = '';
@@ -129,17 +137,14 @@ export function useVoice(native, sendRequest, relay) {
   useEffect(() => {
     alive.current = true;
     const visibility = AppState.addEventListener('change', state => {
-      if (state === 'background' && !openingMic.current && !openingWav.current) {
-        close();
-        cancelAudio();
-      }
+      if (state === 'background' && !openingMic.current) cancelAudio();
     });
     return () => {
       alive.current = false;
       visibility.remove();
       cancelAudio();
     };
-  }, [cancelAudio, close]);
+  }, [cancelAudio]);
 
   const nextID = () => 'voice-' + (++requests.current);
   const open = useCallback((kind = 'fedvoice') => {
@@ -281,7 +286,7 @@ export function useVoice(native, sendRequest, relay) {
     if (status?.team && status.session_id) {
       const previous = context.current;
       if (status.team !== previous.team || status.session_id !== previous.session) {
-        if (previous.session && status.team === previous.team) close();
+        if (previous.session && status.team === previous.team) discardPreview();
         context.current = { team: status.team, session: status.session_id };
         cancelAudio();
       }
@@ -314,8 +319,8 @@ export function useVoice(native, sendRequest, relay) {
       case 'voice_draft_replay':
       case 'voice_draft_accept': {
         const request = previewRequest.current;
-        const active = request?.id === message.id && AppState.currentState === 'active';
-        if (active) {
+        const current = request?.id === message.id;
+        if (current) {
           previewRequest.current = '';
           setBusy(false);
           if (message.ok && message.voice) voiceDraft.current = null;
@@ -327,7 +332,8 @@ export function useVoice(native, sendRequest, relay) {
           });
         }
         if (message.audio_path) {
-          const action = active && message.ok ? native.playVoiceAudio(message.audio_path) : native.deleteVoiceAudio(message.audio_path);
+          const action = current && message.ok && AppState.currentState === 'active' ?
+            native.playVoiceAudio(message.audio_path) : native.deleteVoiceAudio(message.audio_path);
           action.catch(() => notice('voice_failed'));
         }
         break;
@@ -394,13 +400,19 @@ export function useVoice(native, sendRequest, relay) {
         break;
     }
     return true;
-  }, [cancelAudio, close, endDictation, finishPlayback, native, notice, publish, relay, reportDictationError, sendRequest]);
+  }, [cancelAudio, close, discardPreview, endDictation, finishPlayback, native, notice, publish, relay, reportDictationError, sendRequest]);
 
   function select(kind, agent) {
-    if (!busy && config.current) {
-      discardDraft();
-      setForm(newForm(config.current, kind, agent));
+    if (busy || !config.current || (form.kind === kind && form.agent === agent)) return;
+    discardDraft();
+    const next = newForm(config.current, kind, agent);
+    if (kind === 'fedvoice' && form.kind === 'fedvoice') {
+      const { endpoint, account, ca_path, has_key, dictation_enabled } = form.profile;
+      next.profile = { ...next.profile, endpoint, account, ca_path, has_key, dictation_enabled };
+      next.originalEndpoint = form.originalEndpoint;
+      next.key = form.key;
     }
+    setForm(next);
   }
   function save() {
     if (!form || busy) return;
@@ -478,6 +490,14 @@ export function useVoice(native, sendRequest, relay) {
 
 export function VoicePanel({ voice, colors, radius, haptic }) {
   const { form, setForm, busy, select, save, close } = voice;
+  const scroll = useRef(null);
+  const error = form?.error;
+  useEffect(() => {
+    if (['voice_credentials', 'voice_account_mismatch', 'voice_cert_invalid', 'voice_hostname_unresolved',
+      'voice_server_unreachable', 'voice_lan_rejected'].includes(error)) {
+      scroll.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [error]);
   if (!form) return null;
   const { profile, kind } = form;
   const fedVoice = kind === 'fedvoice';
@@ -530,7 +550,7 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
         {button(uiText('mobile_voice_fedvoice'), () => select('fedvoice', form.agent), fedVoice)}
         {button(uiText('mobile_voice_elevenlabs'), () => select('speech', form.agent), !fedVoice)}
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
         {fedVoice ? <>
           {field('mobile_voice_endpoint', profile.endpoint, value => patch('endpoint', value), { keyboardType: 'url' })}
           {field('mobile_voice_fedvoice_account', profile.account, value => patch('account', value))}

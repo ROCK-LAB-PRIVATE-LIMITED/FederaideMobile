@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -220,7 +221,7 @@ func normalizeVoiceProfile(p voiceProfile, dictation bool) (voiceProfile, bool) 
 			p.Endpoint = fedvoice.DefaultServer
 		}
 		var err error
-		p.Endpoint, err = fedvoice.UserServerAddress(p.Endpoint)
+		p.Endpoint, err = mobileFedVoiceAddress(p.Endpoint)
 		if err != nil {
 			return p, false
 		}
@@ -240,6 +241,21 @@ func normalizeVoiceProfile(p voiceProfile, dictation bool) (voiceProfile, bool) 
 		return p, false
 	}
 	return p, true
+}
+
+func mobileFedVoiceAddress(value string) (string, error) {
+	address, err := fedvoice.UserServerAddress(value)
+	if err != nil {
+		return "", err
+	}
+	endpoint, err := url.Parse(address)
+	if err != nil {
+		return "", err
+	}
+	if endpoint.Scheme == "http" && endpoint.Port() == "" {
+		endpoint.Host = net.JoinHostPort(endpoint.Hostname(), "8080")
+	}
+	return endpoint.String(), nil
 }
 
 func validFedVoiceLanguage(language string, dictation bool) bool {

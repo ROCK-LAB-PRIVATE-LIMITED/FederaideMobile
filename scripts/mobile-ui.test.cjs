@@ -463,6 +463,49 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
     })()`, runtime);
 });
 
+test('Voice settings keep typed fields through backgrounding and changes within the same team', async () => {
+    const states = [], sent = [];
+    const appState = { currentState: 'active', addEventListener: (_, listener) => {
+        appState.change = listener;
+        return { remove() {} };
+    } };
+    const runtime = vm.createContext({
+        assert, states, sent, AppState: appState,
+        uiText: key => key,
+        useCallback: fn => fn,
+        useEffect: fn => fn(),
+        useState: initial => {
+            const index = states.push(initial) - 1;
+            return [initial, update => { states[index] = typeof update === 'function' ? update(states[index]) : update; }];
+        },
+        useRef: current => ({ current }),
+        native: { stopVoiceAudio: async () => {} },
+    });
+    const controller = read('voice.js').split('export function VoicePanel')[0]
+        .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+    vm.runInContext(controller, runtime);
+    await vm.runInContext(`(async () => {
+        const voice = useVoice(native, async (data, _, id) => sent.push({ ...data, id }), () => {});
+        voice.receive({ status: { team: '/team', session_id: 'one' } });
+        voice.open();
+        voice.receive({ type: 'response', action: 'voice_get', id: sent.at(-1).id, ok: true, team: '/team',
+            active_agent: 'Rita', agents: ['Rita', 'Danny'], fedvoice_default: 'http://fedvoice:8080' });
+        voice.setForm(previous => ({ ...previous, key: 'typed-fixture',
+            profile: { ...previous.profile, account: 'Bob' },
+            design: { ...previous.design, instructions: 'Quiet delivery' } }));
+        AppState.currentState = 'background';
+        AppState.change('background');
+        AppState.currentState = 'active';
+        AppState.change('active');
+        voice.receive({ status: { team: '/team', session_id: 'two' } });
+        assert.equal(states[0].key, 'typed-fixture');
+        assert.equal(states[0].profile.account, 'Bob');
+        assert.equal(states[0].design.instructions, 'Quiet delivery');
+        voice.receive({ status: { team: '/another-team', session_id: 'three' } });
+        assert.equal(states[0], null);
+    })()`, runtime);
+});
+
 test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {
     const published = [], sent = [], played = [], removed = [], vibrations = [];
     const jobs = new Set();
