@@ -45,12 +45,12 @@ the composer. If an older install has embeddings turned off, run
 
 ## Speak and listen
 
-Open **Voice** just above **Global Settings**. The switch beside it pauses speech and dictation and keeps your settings and downloads.
+Open **Voice** just above **Global Settings**. The switch beside it pauses speech and dictation and keeps your settings.
 
-- **Speak a draft.** In **Dictation**, choose **On-device Whisper**, download a model, and save. Small English is the default. Multilingual models are also available. Hold **Send** until the second pulse, speak, and release. Review the text in the composer and tap **Send**. Whisper transcribes on the phone after the model is downloaded.
+- **Speak a draft.** In **Dictation**, choose **FedVoice** or **ElevenLabs**, configure the provider, and save. Hold **Send** until the second pulse, speak, and release. Review the text in the composer and tap **Send**.
 - **Listen to an agent.** In **Agent speech**, select an agent and a speech provider, then save. Tap the play button beside the agent’s name to hear a reply. You can also enable automatic playback per agent. Generated audio can be replayed from the device’s cache for up to 24 hours.
 - **Use ElevenLabs.** Enter the team API key from either Voice tab. Speech and dictation share the key. Leave **Voice ID** blank for automatic selection, or enter the ID of a voice you saved in ElevenLabs. Check the provider’s pricing and usage terms for your account. [ElevenLabs plans](https://elevenlabs.io/pricing)
-- **Use a voice server on your network.** Choose a compatible speech or transcription endpoint. Qwen3-TTS VoiceDesign supports per-agent voice descriptions and delivery instructions. [Voice server setup](docs/VOICE_SERVERS.md)
+- **Use a voice server on your network.** Choose FedVoice, enter its server URL and account token, and select an existing server voice or transcription model. VoxCPM2 can use the agent’s current affect to guide delivery. [Voice server setup](docs/VOICE_SERVERS.md)
 
 ## Personalize the app
 

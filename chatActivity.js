@@ -3,7 +3,8 @@ import { scriptText, scriptTextMap } from './uiText';
 export const chatActivity = () => `
         const pendingToolRows = new Map();
         const agentShellRows = new Map();
-        const isTerminalTool = name => name === 'run_terminal_command' || name === 'resume_terminal_command';
+        const interactiveTerminalTools = ['run_terminal_command', 'resume_terminal_command', 'resume_background_terminal'];
+        const isTerminalTool = name => interactiveTerminalTools.includes(name);
 
         const toolOutputRequests = new Map();
         const pendingMediaRows = new Set();
@@ -95,7 +96,7 @@ export const chatActivity = () => `
         }
 
         function setToolCountdown(msg) {
-            const names = msg.kind === 'terminal' ? ['run_terminal_command', 'resume_terminal_command'] : [msg.tool_name];
+            const names = msg.kind === 'terminal' ? interactiveTerminalTools : [msg.tool_name];
             const entry = names.map(name => pendingToolRows.get(JSON.stringify([msg.agent, name]))?.[0]).find(Boolean);
             if (!entry) return;
             if (msg.started_at) entry.startedAt = msg.started_at;
@@ -303,6 +304,8 @@ export const chatActivity = () => `
             search_episodic_memory: ${scriptText('search_memory')}, retrieve_episodic_memory: ${scriptText('recall_session')},
             get_toolresult: ${scriptText('read_tool_result')}, set_toolresult: ${scriptText('toggle_visibility')},
             get_user_clarification: ${scriptText('clarify')}, resume_terminal_command: ${scriptText('mobile_lite_tool_label_resume_terminal_command')},
+            background_terminal_job: ${scriptText('mobile_lite_tool_label_background_terminal_job')},
+            resume_background_terminal: ${scriptText('mobile_lite_tool_label_resume_background_terminal')},
             reindex_memory: ${scriptText('mobile_timer_reindex')},
         };
 
@@ -681,7 +684,8 @@ export const chatActivity = () => `
                 entry.reindexBar.className = 'reindex-progress';
                 entry.reindexBar.setAttribute('aria-label', ${scriptText('mobile_timer_reindex')});
             }
-            if (isTerminalTool(name) && args.session_id) agentShellRows.set(args.session_id, entry.row);
+            const terminalID = args.session_id || args.job_id;
+            if (isTerminalTool(name) && terminalID) agentShellRows.set(terminalID, entry.row);
             if (name === 'dispatch_subagent') {
                 const tasks = Array.isArray(args.tasks) ? args.tasks : [args];
                 const workers = activityText(entry.row, '');
@@ -789,8 +793,7 @@ export const chatActivity = () => `
         }
 
         function routeTerminalLog(msg) {
-            const entry = pendingToolRows.get(JSON.stringify([msg.agent, 'run_terminal_command']))?.[0] ||
-                pendingToolRows.get(JSON.stringify([msg.agent, 'resume_terminal_command']))?.[0];
+            const entry = interactiveTerminalTools.map(name => pendingToolRows.get(JSON.stringify([msg.agent, name]))?.[0]).find(Boolean);
             if (!entry) return false;
             const text = msg.content || '';
             if (/^(?:Running command: |Resuming term_\\d+ |Waiting on term_\\d+ |Sending EOF \\(Ctrl\\+D\\) to term_\\d+)/.test(text)) {
@@ -1031,9 +1034,9 @@ export const chatActivity = () => `
 
         const terminalPrompts = new Map();
         function showTerminalPrompt(msg) {
-            const entry = pendingToolRows.get(JSON.stringify([msg.agent, 'resume_terminal_command']))?.[0];
             const fallback = agentShellRows.get(msg.session_id);
-            const active = entry || (fallback && toolRowEntries.get(fallback)) || makeToolRow({
+            const entry = interactiveTerminalTools.slice(1).map(name => pendingToolRows.get(JSON.stringify([msg.agent, name]))?.[0]).find(Boolean);
+            const active = (fallback && toolRowEntries.get(fallback)) || entry || makeToolRow({
                 ...msg, tool_name: 'resume_terminal_command', arguments: { session_id: msg.session_id, command: msg.command },
             });
             setToolStatus(active, 'waiting', ${scriptText('mobile_lite_terminal_waiting')});

@@ -19,6 +19,7 @@ import (
 
 type ideGitInput struct {
 	Page        int      `json:"page"`
+	Tracked     bool     `json:"tracked"`
 	Index       bool     `json:"index"`
 	Commit      string   `json:"commit"`
 	Remote      string   `json:"remote"`
@@ -218,6 +219,13 @@ func (b *bridge) ideGit(req request) event {
 		return ideGitFailure("ide_git_status_failed", err)
 	}
 	result["snapshot"] = snapshot
+	if req.Operation == "snapshot" && input.Tracked {
+		paths, limited, err := repo.TrackedFiles(ctx)
+		if err != nil {
+			return ideGitFailure("ide_git_status_failed", err)
+		}
+		result["tracked"], result["tracked_truncated"] = paths, limited
+	}
 	if slices.Contains([]string{"snapshot", "init", "remote_save"}, req.Operation) {
 		return result
 	}

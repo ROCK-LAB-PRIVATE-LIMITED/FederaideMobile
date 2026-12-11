@@ -35,6 +35,7 @@ import android.system.OsConstants
 import android.view.WindowInsets
 import android.util.Base64
 import android.util.Log
+import androidx.core.content.FileProvider
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Queues
@@ -68,6 +69,20 @@ class TermuxNativeModule : Module() {
         AsyncFunction("deleteVoiceAudio") { path: String -> voiceAudio.delete(context.cacheDir, path) }
         AsyncFunction("playVoiceAudio") { path: String -> voiceAudio.play(context.cacheDir, path) }.runOnQueue(Queues.MAIN)
         AsyncFunction("stopVoiceAudio") { voiceAudio.stopPlayback() }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("shareIDEExport") { path: String, mimeType: String, title: String ->
+            val directory = File(context.cacheDir, "fedlite-shares").canonicalFile
+            val export = File(path).canonicalFile
+            require(export.parentFile?.parentFile == directory && export.isFile)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.ide-share", export)
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(export.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            requireNotNull(appContext.currentActivity).startActivity(Intent.createChooser(share, title))
+        }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("showSessionBanner") { channel: String, body: String ->
             val intent = Intent(context, AgentSessionService::class.java)
@@ -333,11 +348,6 @@ class TermuxNativeModule : Module() {
                         } catch (error: ErrnoException) {
                             Log.w("TermuxNative", "Could not prepare the Fedlite Git launcher", error)
                         }
-                    }
-                    val whisper = File(nativeLibs, "libfedlite_whisper.so")
-                    if (whisper.isFile) {
-                        env["FEDLITE_WHISPER"] = whisper.absolutePath
-                        env["FEDLITE_WHISPER_MODELS"] = File(context.filesDir, "whisper-models").absolutePath
                     }
                     val process = ProcessBuilder(binary.absolutePath)
                         .directory(homeDir)

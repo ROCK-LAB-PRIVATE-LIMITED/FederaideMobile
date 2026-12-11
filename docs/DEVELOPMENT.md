@@ -16,7 +16,7 @@ The default release ABI is ARM64. Expo, Gradle, and npm write generated files to
 
 Android prebuild archives the exact Fedlite release in [bridge/federaide-lite.version](../bridge/federaide-lite.version) and stages the Mobile bridge in its Go module. CI fetches that tag from upstream. A local tagged clone can be selected with `FEDLITE_SOURCE_REPO`. Update the release pin when adopting a verified upstream change.
 
-Gradle packages the compiled bridge, Git launcher, and whisper.cpp executable as native libraries. Android extracts the executables to its installed library directory. The APK also includes the Termux bootstrap. The ARM64 bootstrap comes from the repository. For an x86-64 emulator build, the scripts download a checksum-pinned x86-64 bootstrap.
+Gradle packages the compiled bridge and Git launcher as native libraries. Android extracts the executables to its installed library directory. The APK also includes the Termux bootstrap. The ARM64 bootstrap comes from the repository. For an x86-64 emulator build, the scripts download a checksum-pinned x86-64 bootstrap.
 
 `fpkg` downloads verified, prebuilt toolchain releases. Those packages are built by the separate FedPackages workflow. [FedPackages releases](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FedPackages/releases)
 

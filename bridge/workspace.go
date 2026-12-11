@@ -9,6 +9,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,7 +23,8 @@ func (b *bridge) workspace(req request) event {
 		}
 		files, _ := filepath.Glob(filepath.Join(cache, "fedlite-share-*.zip"))
 		exports, _ := filepath.Glob(filepath.Join(cache, "fedlite-export-*"))
-		files = append(files, exports...)
+		current, _ := filepath.Glob(filepath.Join(cache, "fedlite-shares", "export-*"))
+		files = append(append(files, exports...), current...)
 		count := 0
 		for _, file := range files {
 			if err := os.RemoveAll(file); err == nil {
@@ -153,7 +155,7 @@ func stageWorkspaceFile(root *os.Root, path, cache string) event {
 	if info, err := input.Stat(); err != nil || !info.Mode().IsRegular() {
 		return failure("share_file_failed", err)
 	}
-	dir, err := os.MkdirTemp(cache, "fedlite-export-")
+	dir, err := newShareDirectory(cache)
 	if err != nil {
 		return failure("share_file_failed", err)
 	}
@@ -174,23 +176,51 @@ func stageWorkspaceFile(root *os.Root, path, cache string) event {
 }
 
 func zipWorkspaceFolder(root *os.Root, path string) event {
+	if filepath.Clean(path) == "." {
+		return zipWorkspaceSelection(root, []string{"."}, ".", "workspace.zip")
+	}
 	return zipWorkspaceSelection(root, []string{path}, filepath.Dir(path), filepath.Base(path)+".zip")
 }
 
-func zipWorkspaceSelection(root *os.Root, paths []string, base, filename string) event {
-	cache := os.Getenv("CACHE_DIR")
+func newShareDirectory(cache string) (string, error) {
 	if cache == "" {
-		return failure("share_file_failed", nil)
+		return "", os.ErrInvalid
 	}
-	archive, err := os.CreateTemp(cache, "fedlite-share-*.zip")
+	directory := filepath.Join(cache, "fedlite-shares")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(directory, "export-")
+}
+
+func zipWorkspaceSelection(root *os.Root, paths []string, base, filename string) event {
+	directory, err := newShareDirectory(os.Getenv("CACHE_DIR"))
 	if err != nil {
 		return failure("share_file_failed", err)
 	}
-	defer archive.Close()
+	path := filepath.Join(directory, filename)
+	output, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err == nil {
+		err = errors.Join(writeWorkspaceZip(root, paths, base, output), output.Close())
+	}
+	if err != nil {
+		_ = os.RemoveAll(directory)
+		return failure("share_file_failed", err)
+	}
+	return event{"ok": true, "path": path, "filename": filename, "mime_type": "application/zip"}
+}
+
+func writeWorkspaceZip(root *os.Root, paths []string, base string, archive io.Writer) error {
 	writer := zip.NewWriter(archive)
 	add := func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.Type()&os.ModeSymlink != 0 {
+		if err != nil {
 			return err
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			if slices.Contains(paths, name) {
+				return os.ErrInvalid
+			}
+			return nil
 		}
 		relative, err := filepath.Rel(base, name)
 		if err != nil {
@@ -198,6 +228,9 @@ func zipWorkspaceSelection(root *os.Root, paths []string, base, filename string)
 		}
 		zipName := filepath.ToSlash(relative)
 		if entry.IsDir() {
+			if zipName == "." {
+				return nil
+			}
 			_, err = writer.Create(zipName + "/")
 			return err
 		}
@@ -216,19 +249,10 @@ func zipWorkspaceSelection(root *os.Root, paths []string, base, filename string)
 		_, err = io.Copy(destination, source)
 		return err
 	}
-	var walkErr error
 	for _, path := range paths {
-		if walkErr = fs.WalkDir(root.FS(), filepath.ToSlash(path), add); walkErr != nil {
-			break
+		if err := fs.WalkDir(root.FS(), filepath.ToSlash(path), add); err != nil {
+			return errors.Join(err, writer.Close())
 		}
 	}
-	zipErr := writer.Close()
-	closeErr := archive.Close()
-	for _, err := range []error{walkErr, zipErr, closeErr} {
-		if err != nil {
-			_ = os.Remove(archive.Name())
-			return failure("share_file_failed", err)
-		}
-	}
-	return event{"ok": true, "path": archive.Name(), "filename": filename, "mime_type": "application/zip"}
+	return writer.Close()
 }

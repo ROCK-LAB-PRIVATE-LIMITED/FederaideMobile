@@ -9,7 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/fedvoice"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
@@ -29,6 +31,12 @@ type bridgeHooks struct {
 	active          map[string]chan interactionReply
 	paths           atomic.Pointer[config.Paths]
 	terminalWatches map[[2]string]func()
+	voiceReplies    map[string]voiceReply
+}
+
+type voiceReply struct {
+	text     string
+	snapshot *affect.AffectSnapshot
 }
 
 var _ react.Hooks = (*bridgeHooks)(nil)
@@ -36,7 +44,31 @@ var _ react.Hooks = (*bridgeHooks)(nil)
 var searchThrottle = regexp.MustCompile("Throttling search to prevent abuse \\(sleeping ([0-9]+)s\\)")
 
 func (h *bridgeHooks) OnTurnStart(agent string) {
+	h.mu.Lock()
+	delete(h.voiceReplies, agent)
+	h.mu.Unlock()
 	h.emit(event{"type": "turn_start", "at": time.Now().UnixMilli(), "agent": agent})
+}
+
+func (h *bridgeHooks) OnVoiceReply(agent config.AgentConfig, text string, snapshot *affect.AffectSnapshot) {
+	h.mu.Lock()
+	if h.voiceReplies == nil {
+		h.voiceReplies = make(map[string]voiceReply)
+	}
+	h.voiceReplies[agent.Name] = voiceReply{fedvoice.SpokenText(text), snapshot}
+	h.mu.Unlock()
+	h.emit(event{"type": "voice_reply", "agent": agent.Name, "content": text})
+}
+
+func (h *bridgeHooks) takeVoiceSnapshot(agent string, text string) *affect.AffectSnapshot {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	reply := h.voiceReplies[agent]
+	delete(h.voiceReplies, agent)
+	if reply.text == text {
+		return reply.snapshot
+	}
+	return nil
 }
 
 func (h *bridgeHooks) OnSubagentProgress(progress react.SubagentProgress) {
@@ -62,6 +94,7 @@ func (h *bridgeHooks) OnSubagentProgress(progress react.SubagentProgress) {
 func (h *bridgeHooks) OnTurnEnd(agent string) {
 	h.finishTerminalWatch(agent, "run_terminal_command")
 	h.finishTerminalWatch(agent, "resume_terminal_command")
+	h.finishTerminalWatch(agent, "resume_background_terminal")
 	h.emit(event{"type": "turn_end", "at": time.Now().UnixMilli(), "agent": agent})
 }
 
@@ -130,7 +163,7 @@ func (h *bridgeHooks) OnToolCall(agent, color, name string, args map[string]any)
 		message["before"] = editableDiffText(paths.WorkspaceDir(), path)
 	}
 	h.emit(message)
-	if name == "run_terminal_command" || name == "resume_terminal_command" {
+	if name == "run_terminal_command" || name == "resume_terminal_command" || name == "resume_background_terminal" {
 		h.startTerminalWatch(agent, name)
 	}
 }
@@ -199,8 +232,8 @@ func (h *bridgeHooks) ConfirmToolExecution(ctx context.Context, agent, name stri
 	return reply.approved, reply.text
 }
 
-func (h *bridgeHooks) RequestClarification(ctx context.Context, agent string, options []string) string {
-	reply := h.ask(ctx, event{"type": "clarification", "agent": agent, "options": options})
+func (h *bridgeHooks) RequestClarification(ctx context.Context, agent, question string, options []string) string {
+	reply := h.ask(ctx, event{"type": "clarification", "agent": agent, "question": question, "options": options})
 	if !reply.approved {
 		return ""
 	}
@@ -216,7 +249,9 @@ func (h *bridgeHooks) RequestTerminalInput(ctx context.Context, agent, command, 
 		return "abort", ""
 	}
 	switch reply.action {
-	case "input", "delegate", "abort":
+	case "input", "send":
+		return "send", reply.text
+	case "delegate", "abort":
 		return reply.action, reply.text
 	default:
 		return "abort", ""

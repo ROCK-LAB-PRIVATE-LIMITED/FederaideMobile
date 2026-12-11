@@ -232,7 +232,7 @@ func (b *bridge) handle(req request) event {
 	}
 	engine := b.engine
 	switch req.Action {
-	case "voice_get", "voice_save", "voice_speak", "voice_transcribe", "voice_transcribe_cancel", "voice_whisper_download":
+	case "voice_get", "voice_save", "voice_speak", "voice_models", "voice_transcribe", "voice_transcribe_cancel":
 		return b.voice(req)
 	case "get_status", "get_turn_status", "ui_ready", "keyring_reset", "keyring_unlock", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
@@ -260,7 +260,7 @@ func (b *bridge) handle(req request) event {
 		result := b.ideGit(req)
 		result["value"] = req.Value
 		return result
-	case "ide_open", "ide_save", "ide_copy", "ide_share", "ide_paste", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
+	case "ide_open", "ide_save", "ide_copy", "ide_share", "ide_zip", "ide_paste", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
 		result := b.ide(req)
 		result["value"] = req.Value
 		return result
@@ -318,7 +318,7 @@ func (b *bridge) handle(req request) event {
 		if !ok {
 			return failure("unknown_agent", nil)
 		}
-		names := []string{"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command"}
+		names := []string{"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal"}
 		for _, tool := range engine.MCP.AllTools() {
 			names = append(names, tool.Name)
 		}

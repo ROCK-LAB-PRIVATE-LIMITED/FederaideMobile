@@ -225,7 +225,7 @@ func TestIDEWorkspaceFileActions(t *testing.T) {
 	}
 	share := b.ide(request{Action: "ide_share", Workspace: workspace, Path: name})
 	path, _ := share["path"].(string)
-	if share["ok"] != true || !strings.HasPrefix(path, cache+string(os.PathSeparator)) ||
+	if share["ok"] != true || filepath.Dir(filepath.Dir(path)) != filepath.Join(cache, "fedlite-shares") ||
 		filepath.Base(path) != name || share["mime_type"] != "application/pdf" {
 		t.Fatalf("share regular file: %v", share)
 	}
@@ -246,5 +246,44 @@ func TestIDEWorkspaceFileActions(t *testing.T) {
 	}
 	if result := b.ide(request{Action: "ide_delete", Workspace: workspace, Path: "."}); result["ok"] == true {
 		t.Fatal("deleted workspace root")
+	}
+}
+
+func TestIDESharesFolderAndCreatesWorkspaceZIP(t *testing.T) {
+	workspace, cache := t.TempDir(), t.TempDir()
+	t.Setenv("CACHE_DIR", cache)
+	b := bridge{ctx: t.Context(), engine: &orchestrator.Orchestrator{Paths: config.NewPaths(workspace)}}
+	const folder = "folder with spaces"
+	if err := os.Mkdir(filepath.Join(workspace, folder), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, folder, "a.txt"), []byte("sample"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const filename = folder + ".zip"
+	for _, action := range []string{"ide_share", "ide_zip"} {
+		result := b.ide(request{Action: action, Workspace: workspace, Path: folder})
+		if result["ok"] != true || result["filename"] != filename {
+			t.Fatalf("%s: %v", action, result)
+		}
+		path := result["path"].(string)
+		if action == "ide_zip" {
+			path = filepath.Join(workspace, path)
+		} else if filepath.Dir(filepath.Dir(path)) != filepath.Join(cache, "fedlite-shares") {
+			t.Fatalf("folder export outside share provider: %s", path)
+		}
+		archive, err := zip.OpenReader(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(archive.File) != 2 || archive.File[1].Name != folder+"/a.txt" {
+			t.Errorf("%s contents: %v", action, archive.File)
+		}
+		if err := archive.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if result := b.ide(request{Action: "ide_zip", Workspace: workspace, Path: folder}); result["code"] != "ide_zip_exists" {
+		t.Fatalf("ZIP should preserve the existing file: %v", result)
 	}
 }

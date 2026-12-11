@@ -54,6 +54,58 @@ func shareIDESelection(workspace string, args []string) event {
 	return zipWorkspaceSelection(root, paths, ".", "selection.zip")
 }
 
+func compressIDESelection(workspace, path string, args []string) event {
+	directory, base, name := path, ".", "selection.zip"
+	if len(args) == 0 {
+		args = []string{path}
+		directory = filepath.Dir(path)
+		base, name = directory, filepath.Base(path)+".zip"
+	}
+	paths, err := ideSelectionPaths(workspace, args)
+	if err != nil {
+		return failure("ide_zip_failed", err)
+	}
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return failure("ide_zip_failed", err)
+	}
+	defer root.Close()
+	target, err := root.Open(directory)
+	if err != nil {
+		return failure("ide_zip_failed", err)
+	}
+	defer target.Close()
+	destination := filepath.Join(directory, name)
+	if _, err := root.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			return failure("ide_zip_exists", nil)
+		}
+		return failure("ide_zip_failed", err)
+	}
+	// Stage above selected entries so the archive never includes itself.
+	temporary := ".fedlite-archive-" + rand.Text()
+	output, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return failure("ide_zip_failed", err)
+	}
+	defer root.Remove(temporary)
+	if err := errors.Join(writeWorkspaceZip(root, paths, base, output), output.Close()); err != nil {
+		return failure("ide_zip_failed", err)
+	}
+	source, err := root.Open(".")
+	if err == nil {
+		defer source.Close()
+		err = renameIDEEntry(source, temporary, target, name)
+	}
+	if errors.Is(err, os.ErrExist) {
+		return failure("ide_zip_exists", nil)
+	}
+	if err != nil {
+		return failure("ide_zip_failed", err)
+	}
+	return event{"ok": true, "path": destination, "filename": name}
+}
+
 func pasteIDESelection(ctx context.Context, workspace, directory string, args []string, operation string) event {
 	paths, err := ideSelectionPaths(workspace, args)
 	if err != nil || (operation != "copy" && operation != "cut") {

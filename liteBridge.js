@@ -99,6 +99,8 @@ export function bridgeError(code) {
       return uiText('mobile_lite_workspace_failed');
     case 'share_file_failed':
       return uiText('mobile_ide_share_failed');
+    case 'ide_zip_failed': return uiText('mobile_ide_zip_failed');
+    case 'ide_zip_exists': return uiText('mobile_ide_zip_exists');
     case 'attachment_failed':
       return uiText('mobile_lite_attachment_failed');
     case 'agent_rename_unsupported':
@@ -324,7 +326,7 @@ export function webEvents(message) {
       return [{ type: 'chatgpt_oauth_status', status: message.ok ? 'success' : 'failed',
         message: uiText(message.ok ? 'mobile_authenticated_with_chatgpt' : 'mobile_lite_oauth_failed') }];
     case 'clarification':
-      return [{ ...message, type: 'confirm_tool', tool_name: 'get_user_clarification', agent_name: message.agent, arguments: { options: message.options } }];
+      return [{ ...message, type: 'confirm_tool', tool_name: 'get_user_clarification', agent_name: message.agent, arguments: { question: message.question, options: message.options } }];
     case 'confirm_tool':
       return [{ ...message, type: 'confirm_tool', agent_name: message.agent }];
     case 'confirm_team_dispatch':

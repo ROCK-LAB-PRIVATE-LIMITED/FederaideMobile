@@ -13,6 +13,10 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 )
 
+type testHTTPTransport func(*http.Request) (*http.Response, error)
+
+func (f testHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
 func TestEmbeddingCommandsAndSearch(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	config.SetDisableOSKeychain(true)
@@ -74,7 +78,7 @@ func TestEmbeddingCommandsAndSearch(t *testing.T) {
 
 	originalTransport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = originalTransport })
-	http.DefaultTransport = voiceTestTransport(func(req *http.Request) (*http.Response, error) {
+	http.DefaultTransport = testHTTPTransport(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Host {
 		case "huggingface.co":
 			if !strings.Contains(req.URL.Path, status.Model+"/resolve/main/") {

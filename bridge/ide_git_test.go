@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,55 @@ import (
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 )
+
+func TestIDEGitSeparatesCommittedModifiedAndUntrackedFiles(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	workspace := t.TempDir()
+	b := bridge{ctx: t.Context(), engine: &orchestrator.Orchestrator{Paths: config.NewPaths(workspace)}}
+	run := func(operation string, input ideGitInput) event {
+		t.Helper()
+		result := b.ideGit(request{Operation: operation, Workspace: workspace, Git: input, Approved: true, Text: "Initial commit"})
+		if result["ok"] != true {
+			t.Fatalf("%s: %v", operation, result)
+		}
+		return result
+	}
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(workspace, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", ideGitInput{})
+	run("set_author", ideGitInput{AuthorName: "Test Author", AuthorEmail: "test@example.invalid"})
+	write(".gitignore", "*.ignore\n")
+	write("src/clean.go", "clean\n")
+	write("src/modified.go", "old\n")
+	run("stage", ideGitInput{Paths: []string{".gitignore", "src/clean.go", "src/modified.go"}})
+	run("commit", ideGitInput{})
+	write("src/modified.go", "new\n")
+	write("src/nested/untracked.go", "untracked\n")
+	write("src/nested/private.ignore", "ignored\n")
+	result := run("snapshot", ideGitInput{Tracked: true})
+	wantTracked := []string{".gitignore", "src/clean.go", "src/modified.go"}
+	if tracked := result["tracked"].([]string); !slices.Equal(tracked, wantTracked) {
+		t.Fatalf("index = %v, want %v", tracked, wantTracked)
+	}
+	files := result["snapshot"].(gitrepo.Snapshot).Files
+	status := map[string]byte{}
+	for _, file := range files {
+		status[file.Path] = file.Status
+	}
+	if len(files) != 2 || status["src/modified.go"] != 'M' || status["src/nested/untracked.go"] != '?' {
+		t.Fatalf("incorrect status: %+v", files)
+	}
+}
 
 func TestIDEGitDelegatesRepositoryAndKeepsRemoteCredentialsPrivate(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {

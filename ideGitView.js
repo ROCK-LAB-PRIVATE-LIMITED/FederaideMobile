@@ -33,6 +33,12 @@ export const ideGitStyles = `
     #ide-git-content .ide-git-branch > span { flex: 1 0 100%; padding-block: .4rem; overflow-wrap: anywhere; }
     #ide-git-content .ide-git-branch > button:first-of-type { flex: 0 0 auto; }
     #ide-git-content .ide-git-row input { margin-inline: .3rem; accent-color: var(--brand-primary); }
+    #ide-git-content .ide-git-folder > button { color: var(--brand-teal); min-width: 0; }
+    #ide-git-content .ide-git-children { padding-inline-start: .75rem; border-inline-start: 1px solid var(--border-subtle); }
+    #ide-git-content .ide-git-row[data-status="modified"] > button:first-of-type { color: var(--brand-primary); }
+    #ide-git-content .ide-git-row[data-status="untracked"] > button:first-of-type { color: var(--brand-teal); }
+    #ide-git-content .ide-git-row[data-status="staged"] > button:first-of-type { color: var(--brand-green); }
+    #ide-git-content .ide-git-row[data-status="conflict"] > button:first-of-type { color: var(--brand-red); }
     #ide-git-content pre { margin: 0; min-width: max-content; font: inherit; background: var(--code-block-bg); }
     #ide-git-content pre span { display: block; min-height: 1.25em; }
     #ide-git-content .git-added { color: var(--brand-green); background: var(--theme-insert-bg); }
@@ -53,7 +59,7 @@ export const ideGitView = () => String.raw`
 
         function openIDEGit() {
             gitView = { folder: ideDirectory.get(ideWorkspace)?.path || '.', workspace: ideWorkspace,
-                tab: 'changes', filter: 'changed_files', marks: new Set(), page: 0, filePage: 0 };
+                tab: 'changes', filter: 'changed_files', marks: new Set(), expanded: new Set(), page: 0, filePage: 0 };
             gitPanel.hidden = false;
             gitRequest('snapshot');
         }
@@ -87,7 +93,7 @@ export const ideGitView = () => String.raw`
             gitNoticeText(gitLabel('working'));
             renderIDEGit();
             const fields = { operation, workspace: state.workspace, path: state.root ?? state.folder,
-                git: { page: state.page, ...git }, text: options.text, approved: options.approved };
+                git: { page: state.page, tracked: state.filter === 'tracked_files', ...git }, text: options.text, approved: options.approved };
             ideRequest('ide_git', fields, reply => {
                 if (gitView !== state) return;
                 state.busy = false;
@@ -102,6 +108,10 @@ export const ideGitView = () => String.raw`
                     state.snapshot = reply.snapshot;
                     state.root = reply.root;
                     state.marks.clear();
+                }
+                if (reply.tracked) {
+                    state.tracked = reply.tracked;
+                    state.trackedTruncated = reply.tracked_truncated;
                 }
                 if (reply.repository === false) state.snapshot = null;
                 gitNoticeText(options.retainError || '', Boolean(options.retainError));
@@ -230,20 +240,41 @@ export const ideGitView = () => String.raw`
             if (snapshot.FilesTruncated) activityText(gitBody, gitLabel('truncated'), 'p');
             if (snapshot.MergeInProgress) activityText(gitBody, gitLabel('merge_pending'), 'p');
             const filters = activityText(gitBody, '');
-            for (const filter of ['changed_files', 'unstaged', 'staged']) {
-                const button = gitAction(filters, filter, () => { state.filter = filter; state.filePage = 0; state.marks.clear(); renderIDEGit(); });
+            for (const filter of ['changed_files', 'unstaged', 'staged', 'tracked_files']) {
+                const button = gitAction(filters, filter, () => {
+                    state.filter = filter;
+                    state.filePage = 0;
+                    state.marks.clear();
+                    if (filter === 'tracked_files') gitRequest('snapshot');
+                    else renderIDEGit();
+                });
                 button.setAttribute('aria-pressed', String(state.filter === filter));
             }
             const index = state.filter === 'staged';
-            const files = index ? staged : [...conflicts, ...unstaged];
+            const tracked = state.filter === 'tracked_files';
+            const changesByPath = new Map();
+            for (const file of [...staged, ...unstaged, ...conflicts]) {
+                if (file.Status !== 63) changesByPath.set(file.Path, file);
+            }
+            const files = tracked ? (state.tracked || []).map(path => changesByPath.get(path) || { Path: path, Status: 0 })
+                : index ? staged : [...conflicts, ...unstaged];
             if (state.filter === 'changed_files') files.push(...staged);
-            if (!files.length) activityText(gitBody, gitLabel('no_changes'), 'p');
+            if (tracked && state.trackedTruncated) activityText(gitBody, gitLabel('truncated'), 'p');
+            if (!files.length && (!tracked || state.tracked)) activityText(gitBody, gitLabel(tracked ? 'no_tracked_files' : 'no_changes'), 'p');
             const pageSize = 80;
             state.filePage = Math.min(state.filePage, Math.max(0, Math.ceil(files.length / pageSize) - 1));
             const start = state.filePage * pageSize;
-            for (const file of files.slice(start, start + pageSize)) {
-                const row = activityText(gitBody, '');
+            function fileRow(parent, file, basename) {
+                const row = activityText(parent, '');
                 row.className = 'ide-git-row';
+                const status = file.Status === 0 ? 'clean' : conflicted(file) ? 'conflict' :
+                    file.Status === 63 ? 'untracked' : file.Staged ? 'staged' : 'modified';
+                row.dataset.status = status;
+                if (!file.Status) {
+                    const label = activityText(row, basename, 'span');
+                    label.title = file.Path;
+                    return;
+                }
                 const fileIndex = file.Staged;
                 const markKey = JSON.stringify([fileIndex, file.Path]);
                 if (!conflicted(file)) {
@@ -259,7 +290,8 @@ export const ideGitView = () => String.raw`
                     row.appendChild(mark);
                 }
                 const path = file.OldPath ? file.OldPath + ' → ' + file.Path : file.Path;
-                const button = ideButton(row, String.fromCharCode(file.Status) + '  ' + path, () => gitOpenDiff(null, fileIndex, file.Path));
+                const name = file.OldPath ? file.OldPath + ' → ' + basename : basename;
+                const button = ideButton(row, String.fromCharCode(file.Status) + '  ' + name, () => gitOpenDiff(null, fileIndex, file.Path));
                 button.title = path;
                 button.disabled = state.busy;
                 if (conflicted(file)) {
@@ -269,6 +301,7 @@ export const ideGitView = () => String.raw`
                     gitAction(row, fileIndex ? 'unstage' : 'stage', () => gitRequest(fileIndex ? 'unstage' : 'stage', { index: fileIndex, paths: [file.Path] }));
                 }
             }
+            renderGitTree(gitBody, buildGitTree(files.slice(start, start + pageSize)), state, fileRow);
             if (files.length > pageSize) {
                 const pages = activityText(gitBody, '');
                 const size = Math.min(start + pageSize, files.length);
@@ -292,6 +325,44 @@ export const ideGitView = () => String.raw`
             gitAction(gitActions, 'unstage_all', () => gitRequest('unstage_all'), !staged.length || Boolean(conflicts.length));
             gitAction(gitActions, 'amend', () => gitForm('amend', 'commit_message', snapshot.LastSubject), !snapshot.Head || Boolean(conflicts.length));
             gitAction(gitActions, 'ignore', () => { closeIDEGit(); loadIDEPath((state.root === '.' ? '' : state.root + '/') + '.gitignore'); });
+        }
+
+        function buildGitTree(files) {
+            const root = { folders: new Map(), files: [] };
+            for (const file of files) {
+                const parts = file.Path.split('/');
+                const name = parts.pop();
+                let parent = root;
+                let path = '';
+                for (const part of parts) {
+                    path = path ? path + '/' + part : part;
+                    if (!parent.folders.has(part)) parent.folders.set(part, { path, folders: new Map(), files: [] });
+                    parent = parent.folders.get(part);
+                }
+                parent.files.push({ file, name });
+            }
+            return root;
+        }
+
+        function renderGitTree(parent, tree, state, fileRow) {
+            for (const [name, folder] of tree.folders) {
+                const row = activityText(parent, '');
+                row.className = 'ide-git-row ide-git-folder';
+                const open = state.expanded.has(folder.path);
+                const button = ideButton(row, (open ? '▾ ' : '▸ ') + name, () => {
+                    if (open) state.expanded.delete(folder.path);
+                    else state.expanded.add(folder.path);
+                    renderIDEGit();
+                });
+                button.title = folder.path;
+                button.setAttribute('aria-expanded', String(open));
+                if (open) {
+                    const children = activityText(parent, '');
+                    children.className = 'ide-git-children';
+                    renderGitTree(children, folder, state, fileRow);
+                }
+            }
+            for (const { file, name } of tree.files) fileRow(parent, file, name);
         }
 
         function renderGitHistory(state) {

@@ -210,7 +210,7 @@ func appendHumanReplay(messages []event, item event) []event {
 	}
 	if item["type"] == "tool_result" {
 		switch item["tool_name"] {
-		case "run_terminal_command", "resume_terminal_command", "dispatch_subagent":
+		case "run_terminal_command", "resume_terminal_command", "resume_background_terminal", "background_terminal_job", "dispatch_subagent":
 		default:
 			return messages
 		}

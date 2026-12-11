@@ -614,6 +614,16 @@ export const ideView = () => String.raw`
             });
         }
 
+        function compressIDEPaths(path, args) {
+            const workspace = ideWorkspace;
+            ideRequest('ide_zip', { path, args, workspace }, msg => {
+                if (workspace !== ideWorkspace || ideRoot.hidden) return;
+                const showResult = () => ideNotice(msg.ok ? formatMobileText(ideLabels.zip_created, { filename: msg.filename }) : msg.error, !msg.ok);
+                if (msg.ok && !ideBrowser.hidden) refreshIDEFolder(showResult);
+                else showResult();
+            });
+        }
+
         function stageIDESelection(operation, state) {
             const paths = [...state.marked].filter(path => {
                 for (let parent = ideParentPath(path); parent !== '.'; parent = ideParentPath(parent)) {
@@ -744,6 +754,7 @@ export const ideView = () => String.raw`
 
         function openIDEFileActions(path, directory, inEditor = false) {
             const actions = [[directory ? ideLabels.share_folder : ideLabels.share, () => shareIDEPath(path)]];
+            actions.push([ideLabels.compress_zip, () => compressIDEPaths(path)]);
             if (!inEditor) actions.unshift([ideLabels.open, () => loadIDEPath(path)]);
             if (directory && !inEditor) {
                 const state = ideDirectory.get(ideWorkspace);
@@ -946,7 +957,10 @@ export const ideView = () => String.raw`
             const marked = state?.marked?.size || 0;
             showIDEActions(ideLabels.workspace_actions, [
                 [gitLabel('title'), openIDEGit],
-                ...(marked > 1 ? [[ideLabels.share_selected, () => shareIDEPath('.', [...state.marked])]] : []),
+                ...(marked ? [
+                    [ideLabels.share_selected, () => marked === 1 ? shareIDEPath([...state.marked][0]) : shareIDEPath('.', [...state.marked])],
+                    [ideLabels.compress_zip, () => compressIDEPaths(state.path, [...state.marked])],
+                ] : []),
                 [ideLabels.cut_files, marked && !ideTransferPending ? () => stageIDESelection('cut', state) : null],
                 [ideLabels.copy_files, marked && !ideTransferPending ? () => stageIDESelection('copy', state) : null],
                 [ideLabels.paste, !ideTransferPending && state && ideClipboard?.workspace === ideWorkspace ? () => pasteIDEClipboard(state.path) : null],

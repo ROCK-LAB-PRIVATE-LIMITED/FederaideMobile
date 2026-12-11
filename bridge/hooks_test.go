@@ -23,7 +23,7 @@ func TestInteractionsRouteRepliesAndCancelIndependently(t *testing.T) {
 		action, _ := hooks.RequestTerminalInput(terminalCtx, "one", "command", "session", "prompt", true)
 		terminal <- action
 	}()
-	go func() { clarification <- hooks.RequestClarification(ctx, "two", []string{"answer"}) }()
+	go func() { clarification <- hooks.RequestClarification(ctx, "two", "Which option?", []string{"answer"}) }()
 
 	readEvent := func() event {
 		t.Helper()

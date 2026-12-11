@@ -74,9 +74,13 @@ fi
 native_key=$(
     {
         printf '%s\n' "$FEDERAIDE_ANDROID_ABI" "$ANDROID_HOME" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_CC:-}"
+        if [[ -n "${FEDLITE_SOURCE_REPO:-}" ]]; then
+            lite_version=$(<bridge/federaide-lite.version)
+            git -C "$FEDLITE_SOURCE_REPO" rev-parse --verify "refs/tags/$lite_version^{commit}"
+        fi
         git hash-object app.json app.config.js package.json package-lock.json plugins/*.js assets/*.png bridge/* \
             scripts/parseCatalog.js assets/ui_text_mobile.csv \
-            scripts/build-lite-bridge.sh scripts/build-whisper.sh scripts/bundle-chat-renderer.sh scripts/fetch-emulator-bootstrap.sh \
+            scripts/build-lite-bridge.sh scripts/bundle-chat-renderer.sh scripts/fetch-emulator-bootstrap.sh \
             scripts/termux-x86_64.sha256 assets/bootstrap-aarch64.zip \
             modules/termux-native/package.json modules/termux-native/expo-module.config.json \
             modules/termux-native/android/build.gradle
@@ -90,10 +94,8 @@ stamp=android/.federaide-prebuild
 if [[ "$incremental" == true && -f "$stamp" && "$(cat "$stamp")" == "$native_key" &&
       -x android/gradlew && -f rendererBundle.generated.js &&
       -f "android/app/src/main/assets/$bootstrap" &&
-      -f android/app/src/main/assets/licenses/whisper.cpp.txt &&
       -f "android/app/src/main/jniLibs/$FEDERAIDE_ANDROID_ABI/libfedlite_mobile.so" &&
-      -f "android/app/src/main/jniLibs/$FEDERAIDE_ANDROID_ABI/libfedlite_git.so" &&
-      -f "android/app/src/main/jniLibs/$FEDERAIDE_ANDROID_ABI/libfedlite_whisper.so" ]]; then
+      -f "android/app/src/main/jniLibs/$FEDERAIDE_ANDROID_ABI/libfedlite_git.so" ]]; then
     echo "Reusing the Android project for $FEDERAIDE_ANDROID_ABI"
 else
     echo "Generating the Android project with Expo for $FEDERAIDE_ANDROID_ABI"

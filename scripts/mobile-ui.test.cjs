@@ -440,9 +440,8 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         voice.setEnabled(true);
         voice.receive({ status: { team: '/team', session_id: 'one' } });
         voice.receive({ type: 'response', action: 'voice_get', team: '/team', ok: true,
-            speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'compatible' } },
-            dictation: { provider: 'whisper', model: 'small.en' },
-            whisper_models: [{ id: 'small.en', installed: true }] });
+            speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'fedvoice' } },
+            dictation: { provider: 'fedvoice', model: 'small', has_key: true } });
         voice.speak('Mira', 'Automatic playback is off.', true);
         assert.equal(sent.at(-1).action, 'voice_get');
         voice.speak('Rita', 'A reply', true);
@@ -476,9 +475,9 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
             team: '/team', session_id: 'two', transcript: 'Discarded draft' });
         assert.equal(published.at(-1).text, 'mobile_voice_transcribing');
         voice.receive({ type: 'response', action: 'voice_transcribe', id: replacement.id, ok: false,
-            team: '/team', session_id: 'two', code: 'voice_whisper_model_failed' });
+            team: '/team', session_id: 'two', code: 'voice_provider_error' });
         assert.equal(published.at(-1).error, true);
-        assert.equal(published.at(-1).text, 'mobile_voice_whisper_model_failed');
+        assert.equal(published.at(-1).text, 'mobile_voice_provider_error');
         await voice.dictate('start');
         await voice.dictate('release');
         const stalled = sent.at(-1);
@@ -726,6 +725,35 @@ test('IDE Git keeps its own panel and hands remote credentials to native UI', ()
         assert.equal(failed.detail, undefined);
         document.getElementById('ide-git-back').onclick();
         assert.equal(gitPanel.hidden, true);
+    `);
+});
+
+test('IDE Git expands nested status rows and shows committed paths as tracked', () => {
+    const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView');
+    evaluate(evaluate('ideView()'));
+    evaluate(`
+        ideWorkspace = '/work';
+        openIDEGit();
+        const snapshot = { Branch: 'main', Files: [
+            { Path: 'src/edited.txt', Status: 77, Staged: false },
+            { Path: 'src/nested/new.txt', Status: 63, Staged: false },
+        ] };
+        const receive = data => receiveIDE({ ok: true, value: requests.at(-1).value, repository: true, root: '.', snapshot, ...data });
+        receive();
+        const find = (test, node = gitBody) => test(node) ? node : node.children.map(child => find(test, child)).find(Boolean);
+        const button = title => find(node => node.title === title);
+        const row = status => find(node => node.dataset.status === status);
+        assert.equal(button('src').attributes['aria-expanded'], 'false');
+        assert.equal(row('modified'), undefined);
+        button('src').onclick();
+        assert.equal(row('modified').children.find(node => node.title).title, 'src/edited.txt');
+        button('src/nested').onclick();
+        assert.equal(row('untracked').children.find(node => node.title).title, 'src/nested/new.txt');
+        find(node => node.textContent === gitLabel('tracked_files')).onclick();
+        assert.equal(requests.at(-1).git.tracked, true);
+        receive({ tracked: ['src/edited.txt', 'src/clean.txt'] });
+        assert.equal(button('src/clean.txt').textContent, 'clean.txt');
+        assert.equal(row('untracked'), undefined);
     `);
 });
 
@@ -1168,4 +1196,45 @@ test('embedding and memory commands expose settings, report progress, and keep t
         assert.equal(card.hidden, true);
         assert.match(notifications.at(-1), /ready for semantic search/);
     `);
+});
+
+test('agent slash commands offer localized yes and no and save booleans', () => {
+    for (const language of ['en', 'bn', 'hi']) {
+        const evaluate = surface('liteCommands');
+        evaluate(`
+            setUILanguage(${JSON.stringify(language)});
+            const setAppearanceTheme = () => {};
+            const cachedAgents = [{ name: 'Rita', model: 'model' }];
+            const activeAgentName = 'Mira';
+        `);
+        evaluate(evaluate('liteCommands()'));
+        evaluate(`
+            const language = ${JSON.stringify(language)};
+            for (const [key, description] of [
+                ['enable_emotions', 'emotions'], ['enable_streaming', 'streaming'],
+                ['use_backup', 'backup'], ['disable_all_tools', 'disable_tools'], ['is_capable_vision', 'vision'],
+            ]) {
+                const command = 'Rita ' + key + ' ';
+                const matches = slashSuggestions('/edit_agent ' + command).matches;
+                const values = key === 'enable_streaming' ? ['default ', 'yes ', 'no '] : ['yes ', 'no '];
+                assert.deepEqual(matches.map(item => item.match), values);
+                for (const [token, value] of [['yes', true], ['no', false]]) {
+                    const descriptionText = catalog[language]['command_' + description + '_' + token];
+                    assert.ok(descriptionText);
+                    assert.equal(matches.find(item => item.match === token + ' ').desc, descriptionText);
+                    editAgentFromCommand(command + token);
+                    assert.deepEqual(requests.at(-1), {
+                        action: 'patch_agent_settings', fields: { name: 'Rita', [key]: value },
+                    });
+                }
+            }
+            editAgentFromCommand('enable_streaming default');
+            assert.equal(requests.at(-1).fields.enable_streaming, null);
+            editAgentFromCommand('is_capable_vision false');
+            assert.equal(requests.at(-1).fields.is_capable_vision, false);
+            const count = requests.length;
+            assert.equal(editAgentFromCommand('is_capable_vision maybe'), false);
+            assert.equal(requests.length, count);
+        `);
+    }
 });

@@ -202,7 +202,12 @@ func saveIDEFile(root *os.Root, path, text, revision string) error {
 		return errors.Join(err, closeErr)
 	}
 	if revision == "" {
-		if err := root.Link(temp, path); errors.Is(err, os.ErrExist) {
+		parent, err := root.Open(filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		defer parent.Close()
+		if err := renameIDEEntry(parent, filepath.Base(temp), parent, filepath.Base(path)); errors.Is(err, os.ErrExist) {
 			return errIDEConflict
 		} else {
 			return err
@@ -247,6 +252,8 @@ func (b *bridge) ide(req request) event {
 		}
 		req.Action, req.Path = "prepare_share", path
 		return b.workspace(req)
+	case "ide_zip":
+		return compressIDESelection(workspace, path, req.Args)
 	case "ide_paste":
 		if b.engine.IsBusy() {
 			return failure("engine_busy", nil)

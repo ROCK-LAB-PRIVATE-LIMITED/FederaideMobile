@@ -25,7 +25,7 @@ export const liteCommands = () => `
                 if (!arg) return false;
                 sendToBridge({ action: 'select_agent', name: arg });
             }],
-            [['/edit_agent', '/tools'], ${scriptText('mobile_lite_agent_settings')}, editAgentFromCommand],
+            [['/edit', '/edit_agent', '/edit_agents', '/tools'], ${scriptText('mobile_lite_agent_settings')}, editAgentFromCommand],
             [['/inner_life', '/mood'], ${scriptText('mobile_lite_inner_life')}, arg => {
                 const agent = arg ? cachedAgents.find(item => item.name.toLowerCase() === arg.toLowerCase()) : null;
                 if (arg && !agent) return false;
@@ -223,12 +223,34 @@ export const liteCommands = () => `
             return label?.textContent.trim() || '';
         }
 
+        const booleanSettingChoices = {
+            'cfg-agent-emotions': [
+                ['yes', ${scriptText('command_emotions_yes')}],
+                ['no', ${scriptText('command_emotions_no')}],
+            ],
+            'cfg-agent-streaming': [
+                ['default', ${scriptText('mobile_lite_streaming_default')}],
+                ['yes', ${scriptText('command_streaming_yes')}],
+                ['no', ${scriptText('command_streaming_no')}],
+            ],
+            'cfg-agent-use-backup': [
+                ['yes', ${scriptText('command_backup_yes')}],
+                ['no', ${scriptText('command_backup_no')}],
+            ],
+            'cfg-agent-disable-all': [
+                ['yes', ${scriptText('command_disable_tools_yes')}],
+                ['no', ${scriptText('command_disable_tools_no')}],
+            ],
+            'cfg-agent-vision': [
+                ['yes', ${scriptText('command_vision_yes')}],
+                ['no', ${scriptText('command_vision_no')}],
+            ],
+        };
+
         function fieldChoices(id) {
             const field = document.getElementById(id);
             if (!field) return [];
-            if (field.type === 'checkbox') {
-                return [['true', ${scriptText('mobile_lite_streaming_on')}], ['false', ${scriptText('mobile_lite_streaming_off')}]];
-            }
+            if (Object.hasOwn(booleanSettingChoices, id)) return booleanSettingChoices[id];
             if (field.tagName === 'SELECT') {
                 return Array.from(field.options).map(option => [option.value || 'default', option.text]);
             }
@@ -334,6 +356,8 @@ export const liteCommands = () => `
                         ['language', ${scriptText('mobile_lite_language')}],
                         ['languages', ${scriptText('mobile_lite_language')}],
                     ]);
+                case '/edit':
+                case '/edit_agents':
                 case '/edit_agent':
                 case '/tools': {
                     const named = findNamedAgent(arg);
@@ -457,19 +481,27 @@ export const liteCommands = () => `
             const normalizedKey = rawKey?.toLowerCase();
             const key = normalizedKey === 'subagent_context' ? 'subagent_max_tokens' : normalizedKey;
             if (!Object.hasOwn(agentSettingFields, key)) return false;
-            const result = key === 'enable_streaming' && raw === 'default' ?
-                '' : parseSettingValue(agentSettingFields[key], raw);
+            const result = key === 'enable_streaming' && raw.trim().toLowerCase() === 'default' ?
+                null : parseSettingValue(agentSettingFields[key], raw);
             if (result === undefined) return false;
             sendToBridge({ action: 'patch_agent_settings', fields: { name: named?.name || activeAgentName,
-                [key]: key === 'enable_streaming' ? (result ? result === 'true' : null) : result } });
+                [key]: result } });
         }
 
         function parseSettingValue(id, raw) {
-            const field = document.getElementById(id).cloneNode(true);
-            if (field.type === 'checkbox') {
-                if (raw === 'true' || raw === 'false') return raw === 'true';
-                return;
+            if (Object.hasOwn(booleanSettingChoices, id)) {
+                switch (raw.trim().toLowerCase()) {
+                    case 'yes':
+                    case 'true':
+                        return true;
+                    case 'no':
+                    case 'false':
+                        return false;
+                    default:
+                        return undefined;
+                }
             }
+            const field = document.getElementById(id).cloneNode(true);
             field.value = raw;
             if (!field.checkValidity() || (field.tagName === 'SELECT' && !field.value)) return;
             if (field.type === 'number') return Number.isFinite(field.valueAsNumber) ? field.valueAsNumber : undefined;

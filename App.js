@@ -5036,7 +5036,7 @@ const createClientHTML = () => `
 
             if (clarification) {
                 title.innerText = formatMobileText(${scriptText("mobile_clarification_required_agent")}, { agent: msg.agent_name });
-                description.innerText = formatMobileText(${scriptText("mobile_select_an_option_or_provide_a_custom_response")}, { agent: msg.agent_name });
+                description.innerText = msg.arguments?.question || formatMobileText(${scriptText("mobile_select_an_option_or_provide_a_custom_response")}, { agent: msg.agent_name });
                 approve.innerText = ${scriptText("mobile_submit_response")};
                 (msg.arguments?.options || []).forEach(option => {
                     const button = document.createElement('button');
@@ -5318,7 +5318,6 @@ export default function App() {
   }, []);
   const voice = useVoice(TermuxNative, sendRequest, relayToWeb);
   const { receive: receiveVoice, speak: speakVoice, open: openVoice, dictate: dictateVoice, setEnabled: setVoiceEnabled, reset: resetVoice } = voice;
-  const voiceReplies = useRef(new Map());
 
   const unlock = useCallback(async (password, initialize = false, save = false, reset = false) => {
     if (!password || pendingUnlock.current) return;
@@ -5401,6 +5400,10 @@ export default function App() {
         if (message.type === 'ready') return;
         if (message.type === 'response' && message.action?.startsWith('voice_')) {
           receiveVoice(message);
+          return;
+        }
+        if (message.type === 'voice_reply') {
+          speakVoice(message.agent, message.content, true);
           return;
         }
         if (message.type === 'error' && message.code === 'ide_git_credential_alert') {
@@ -5560,12 +5563,10 @@ export default function App() {
             return;
           }
           if (message.action === 'ide_share' && message.ok) {
-            const uri = 'file://' + message.path.split('/').map(encodeURIComponent).join('/');
             const response = { type: 'ide_response', value: message.value };
-            Sharing.shareAsync(uri, {
-              dialogTitle: uiText('mobile_share_filename', { filename: message.filename }),
-              mimeType: message.mime_type || 'application/octet-stream',
-            }).then(() => relayToWeb({ ...response, ok: true }))
+            TermuxNative.shareIDEExport(message.path, message.mime_type || 'application/octet-stream',
+              uiText('mobile_share_filename', { filename: message.filename }))
+              .then(() => relayToWeb({ ...response, ok: true }))
               .catch(() => relayToWeb({ ...response, ok: false, error: uiText('mobile_ide_share_failed') }));
             return;
           }
@@ -5582,18 +5583,11 @@ export default function App() {
           }
         }
         receiveVoice(message);
-        if (message.cleared || message.action === 'load_session' || message.action === 'switch_team') voiceReplies.current.clear();
         if (message.type === 'ai_end') {
           if (AppState.currentState !== 'active') {
             triggerBackgroundNotification(message.agent, responsePreviews.get(message.agent)?.slice(0, 1024) || uiText('mobile_new_response_ready'));
           }
-          if (responsePreviews.has(message.agent)) voiceReplies.current.set(message.agent, responsePreviews.get(message.agent));
           responsePreviews.delete(message.agent);
-        } else if (message.type === 'turn_end') {
-          speakVoice(message.agent, voiceReplies.current.get(message.agent), true);
-          voiceReplies.current.delete(message.agent);
-        } else if (message.type === 'tool_call' || message.type === 'turn_start') {
-          voiceReplies.current.delete(message.agent);
         } else if (AppState.currentState !== 'active' && ['tool_result', 'tool_error'].includes(message.type)) {
           const label = message.type === 'tool_error' ? 'mobile_notify_tool_failed' : 'mobile_notify_tool_done';
           triggerBackgroundNotification(uiText(label, { agent: message.agent, tool: message.tool_name }),
@@ -5606,7 +5600,6 @@ export default function App() {
     });
     const exitSub = termuxEmitter?.addListener('onLiteExit', ({ code }) => {
       resetVoice();
-      voiceReplies.current.clear();
       clearStartupProbe();
       stopSessionBanner();
       passwordRef.current = '';
@@ -5799,7 +5792,6 @@ export default function App() {
         return;
       }
       if (typeof parsed.action === 'string' && parsed.action.startsWith('voice_')) return;
-      if (parsed.action === 'abort') voiceReplies.current.clear();
 
       if (parsed.type === '_embedding_key_form') {
         await sendRequest({ action: 'get_embedding_key_status' });

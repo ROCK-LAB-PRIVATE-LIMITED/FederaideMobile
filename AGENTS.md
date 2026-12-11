@@ -101,3 +101,7 @@ run the UI tests and check the affected surface in all three languages.
   native or protocol changes, check release packaging as well as tests.
   State which device or build checks were blocked. Keep commits scoped and
   keep generated files and local artifacts out of Git.
+- Shut down any Android emulator started for the task as soon as its tests
+  are done, including when testing is blocked or cancelled. Use
+  `adb -s <emulator-serial> emu kill` and verify that the emulator process
+  has exited before continuing with other work or reporting completion.

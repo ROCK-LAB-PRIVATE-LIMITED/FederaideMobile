@@ -16,11 +16,6 @@ module.exports = function withLiteBridge(config) {
       path.join(libs, 'libfedlite_mobile.so'),
     ], { cwd: projectRoot, stdio: 'inherit' });
     execFileSync('bash', [
-      path.join(projectRoot, 'scripts', 'build-whisper.sh'),
-      path.join(libs, 'libfedlite_whisper.so'),
-      path.join(platformProjectRoot, 'app', 'src', 'main', 'assets', 'licenses', 'whisper.cpp.txt'),
-    ], { cwd: projectRoot, stdio: 'inherit' });
-    execFileSync('bash', [
       path.join(projectRoot, 'scripts', 'bundle-chat-renderer.sh'),
       path.join(projectRoot, 'rendererBundle.generated.js'),
     ], { cwd: projectRoot, stdio: 'inherit' });
