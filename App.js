@@ -2851,6 +2851,7 @@ const createClientHTML = () => `
         }
 
         function closeModals() {
+            closeChatViewer();
             resetTeamSecrets();
             closeAppearance();
             queueMicrotask(advanceInteraction);
@@ -4095,7 +4096,9 @@ const createClientHTML = () => `
         let lastOptimisticText = "";
         let lastOptimisticTime = 0;
         let speakingAgents = new Set();
+        let dictationEnabled = false;
         function receiveVoiceState(msg) {
+            dictationEnabled = msg.dictation === true;
             speakingAgents = new Set(msg.speech || []);
             for (const button of chatContainer.querySelectorAll('.message-voice')) {
                 button.hidden = !speakingAgents.has(button.dataset.agent);
@@ -4107,7 +4110,7 @@ const createClientHTML = () => `
             const send = document.getElementById('btn-send');
             send.classList.toggle('recording', !!msg.recording);
             send.title = msg.recording ? ${scriptText('mobile_voice_release_dictation')} :
-                voiceEnabled ? ${scriptText('mobile_voice_send_or_dictate')} : ${scriptText('mobile_send_enter')};
+                voiceEnabled && dictationEnabled ? ${scriptText('mobile_voice_send_or_dictate')} : ${scriptText('mobile_send_enter')};
             send.setAttribute('aria-label', send.title);
         }
         let voiceBubbleSequence = 0;
@@ -4226,7 +4229,8 @@ const createClientHTML = () => `
 
         function renderBubbleContent(body, text, isMarkdown) {
             const { text: clean, images } = extractChatImages(text);
-            const content = stripRichTags(clean);
+            const media = extractChatAttachments(stripRichTags(clean), true);
+            const content = media.text;
             body.voiceText = text || '';
             if (isMarkdown) {
                 body.innerHTML = renderMarkdownText(content);
@@ -4236,6 +4240,7 @@ const createClientHTML = () => `
             }
             resolveMarkdownImages(body);
             appendChatImages(body, images);
+            for (const path of media.paths) attachChatPDF(body, path);
             applyLatexPass(body);
         }
 
@@ -4463,7 +4468,7 @@ const createClientHTML = () => `
             // 2. Append &filename internally into the prompt payload
             let fullText = text;
             if (pendingAttachments.length > 0) {
-                const attachmentTags = pendingAttachments.map(a => '&' + a.name).join(' ');
+                const attachmentTags = pendingAttachments.map(a => '&' + a.name.split(' ').join('\\\\ ')).join(' ');
                 fullText = (fullText ? fullText + ' ' : '') + attachmentTags;
             }
 
@@ -4506,10 +4511,10 @@ const createClientHTML = () => `
             const press = { pointer: event.pointerId, held: false };
             sendPress = press;
             try { sendButton.setPointerCapture(event.pointerId); } catch (_) {}
-            press.timer = setTimeout(() => {
+            if (voiceEnabled && dictationEnabled) press.timer = setTimeout(() => {
                 press.held = true;
                 suppressSendClick = true;
-                press.dictating = voiceEnabled;
+                press.dictating = voiceEnabled && dictationEnabled;
                 if (press.dictating) voiceHold('start');
             }, 400);
         });
@@ -5269,6 +5274,7 @@ export default function App() {
   const fullAutoAuthorized = useRef(false);
   const ideVisible = useRef(false);
   const appearanceVisible = useRef(false);
+  const chatMediaViewerVisible = useRef(false);
   const terminalVisible = useRef(false);
 
   // Catch unhandled JS errors and show them on-screen
@@ -5687,6 +5693,10 @@ export default function App() {
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (chatMediaViewerVisible.current) {
+        webViewRef.current?.injectJavaScript('closeChatViewer(); true;');
+        return true;
+      }
       if (voice.form) {
         if (!voice.busy) voice.close();
         return true;
@@ -5761,6 +5771,10 @@ export default function App() {
     try {
       const rawData = event.nativeEvent.data;
       const parsed = JSON.parse(rawData);
+      if (parsed.type === '_chat_media_viewer') {
+        chatMediaViewerVisible.current = parsed.open === true;
+        return;
+      }
       if (parsed.type === '_appearance_surface' && /^#[a-f0-9]{6}$/i.test(parsed.background)) {
         const radius = Number.isInteger(parsed.radius) && parsed.radius >= 0 && parsed.radius <= 40 ? parsed.radius : 6;
         const colors = Object.fromEntries(Object.entries(parsed.colors || {}).filter(([key, color]) =>
@@ -5966,7 +5980,7 @@ export default function App() {
           source={{ html: clientHTML, baseUrl: 'https://federaide-mobile.invalid/' }}
           originWhitelist={['*']}
           onMessage={handleWebViewMessage}
-          onLoadStart={() => { webViewReady.current = false; }}
+          onLoadStart={() => { webViewReady.current = false; chatMediaViewerVisible.current = false; }}
           onLoadEnd={() => {
             webViewReady.current = true;
             const queued = webQueue.current.splice(0);

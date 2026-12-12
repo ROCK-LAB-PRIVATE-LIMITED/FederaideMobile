@@ -36,7 +36,11 @@ func (s voiceSettings) fedVoiceForm(req request, dictation bool) (voiceProfile, 
 	}
 	p, valid := normalizeVoiceProfile(p, dictation)
 	if valid && p.APIKey == "" {
-		p.APIKey = s.FedVoiceKeys[p.Endpoint]
+		if dictation {
+			p.APIKey = s.FedVoiceKeys[p.Endpoint]
+		} else {
+			p.APIKey = s.speechKey(req.Name, p)
+		}
 	}
 	return p, valid
 }

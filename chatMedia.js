@@ -1,7 +1,9 @@
 import { scriptTextMap } from './uiText';
+import { chatMediaViewer } from './chatMediaViewer';
 
 export const chatMediaView = () => String.raw`
         const chatMediaText = ${scriptTextMap('mobile_media_')};
+        ${chatMediaViewer()}
         const chatMediaRequests = new Map();
         const chatImageRequests = new Map();
         let chatMediaSequence = 0;
@@ -75,6 +77,8 @@ export const chatMediaView = () => String.raw`
 
         function attachChatImage(image, source) {
             if (!source) return;
+            bindChatMediaViewer(image, () => openChatViewer(1, 0, () => image.currentSrc || image.src ||
+                (image.chatAssetPath ? loadChatImage(image.chatAssetPath) : '')));
             if (imageDataURL.test(source) || /^https:\/\//i.test(source)) {
                 image.src = source;
             } else if (!/^[a-z][a-z0-9+.-]*:/i.test(source) && !source.startsWith('//')) {
@@ -129,11 +133,11 @@ export const chatMediaView = () => String.raw`
             }
         }
 
-        function extractChatAttachments(text) {
+        function extractChatAttachments(text, pdfOnly = false) {
             const paths = new Set();
             const canPreview = path => {
-                if (/^https:\/\//i.test(path)) return imagePath.test(path);
-                return !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path) && (imagePath.test(path) || /\.pdf$/i.test(path));
+                if (/^https:\/\//i.test(path)) return !pdfOnly && imagePath.test(path);
+                return !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path) && (/\.pdf$/i.test(path) || !pdfOnly && imagePath.test(path));
             };
             const content = text.replace(/(^|\s)&((?:\\ |\S)+)/g, (reference, space, rawPath) => {
                 if (rawPath.startsWith('&')) return reference;
@@ -147,15 +151,16 @@ export const chatMediaView = () => String.raw`
             return { text: content.trim() ? content : '', paths };
         }
 
-        function attachChatPDF(parent, path, expanded = false, workspace = chatWorkspace, operation = "pdf", share = false) {
+        function attachChatPDF(parent, path, workspace = chatWorkspace, operation = "pdf", share = false) {
             if (!path) return;
             const exists = Array.from(parent.querySelectorAll('[data-chat-pdf]')).some(node => node.dataset.chatPdf === path);
             if (exists) return;
-            const wrapper = document.createElement(expanded ? 'div' : 'details');
+            const wrapper = document.createElement('div');
             wrapper.className = 'chat-pdf';
             wrapper.dataset.chatPdf = path;
-            if (!expanded) activityText(wrapper, formatMobileText(chatMediaText.open_pdf, { file: path.split('/').pop() }), 'summary');
+            wrapper.setAttribute('aria-label', formatMobileText(chatMediaText.open_pdf, { file: path.split('/').pop() }));
             const pages = activityText(wrapper, '');
+            pages.className = 'chat-pdf-pages';
             parent.appendChild(wrapper);
             let started = false;
 
@@ -201,6 +206,13 @@ export const chatMediaView = () => String.raw`
                     }
                 }, { rootMargin: '300px' }) : null;
 
+                const sharePage = share ? index => shareInlineMedia(path, operation === 'display_pdf' ? 'share_display' : 'share_pdf', workspace, index) : null;
+                const renderable = index => {
+                    const visible = pages.children[index]?.querySelector('img');
+                    if (visible?.src) return visible.src;
+                    return requestPDFPage(index).then(result => imageDataURL.test(result.data || '') ? result.data : '');
+                };
+                let warning;
                 async function fillPage(page, index, existing = null) {
                     page.textContent = chatMediaText.loading_pdf;
                     const image = existing || await requestPDFPage(index);
@@ -219,13 +231,18 @@ export const chatMediaView = () => String.raw`
                     picture.onerror = () => showPDFError(page, index, { ok: true }, () => fillPage(page, index));
                     picture.src = image.data;
                     if (share) makeInlineMediaShareable(picture, path, operation === 'display_pdf' ? 'share_display' : 'share_pdf', workspace, index);
+                    bindChatMediaViewer(picture, () => openChatViewer(first.total, index, renderable, sharePage, true));
                     page.appendChild(picture);
-                    if (image.missingFonts || image.rendererDetail) {
+                    if (!warning && (image.missingFonts || image.rendererDetail)) {
                         const message = image.missingFonts ? chatMediaText.pdf_missing_fonts : chatMediaText.pdf_basic_renderer;
-                        const note = activityText(page, message);
-                        note.className = 'chat-pdf-error';
-                        if (image.rendererDetail) activityText(note, image.rendererDetail, 'p');
-                        addPDFRetry(note, () => fillPage(page, index));
+                        warning = activityText(wrapper, message);
+                        warning.className = 'chat-pdf-error';
+                        if (image.rendererDetail) activityText(warning, image.rendererDetail, 'p');
+                        addPDFRetry(warning, () => {
+                            warning.remove();
+                            warning = null;
+                            fillPage(page, index);
+                        });
                     }
                 }
 
@@ -239,16 +256,21 @@ export const chatMediaView = () => String.raw`
                     else await fillPage(page, index);
                 }
             }
-            if (expanded && share && typeof IntersectionObserver === 'function') {
+            if (typeof IntersectionObserver === 'function') {
                 pages.textContent = chatMediaText.loading_pdf;
                 const observer = new IntersectionObserver(([entry]) => {
+                    if (!wrapper.isConnected) { observer.disconnect(); return; }
                     if (!entry?.isIntersecting) return;
                     observer.disconnect();
                     start();
                 }, { rootMargin: '120px' });
                 observer.observe(wrapper);
-            } else if (expanded) start();
-            else wrapper.ontoggle = () => { if (wrapper.open) start(); };
+            } else start();
+        }
+
+        async function shareInlineMedia(path, operation, workspace, index = 0) {
+            const result = await requestChatMedia(path, operation, index, workspace);
+            if (!result.ok) showNotice(chatMediaText.share_failed, true);
         }
 
         function makeInlineMediaShareable(image, path, operation, workspace, page = null) {
@@ -264,12 +286,11 @@ export const chatMediaView = () => String.raw`
                 if (sharing) return;
                 sharing = true;
                 try {
-                    const result = await requestChatMedia(path, operation, page ?? 0, workspace);
-                    if (!result.ok) showNotice(chatMediaText.share_failed, true);
+                    await shareInlineMedia(path, operation, workspace, page ?? 0);
                 } finally { sharing = false; }
             };
             image.onkeydown = event => {
-                if (event.key === 'Enter' || event.key === ' ') {
+                if (event.key === ' ' && !event.defaultPrevented) {
                     event.preventDefault();
                     image.click();
                 }
@@ -278,7 +299,7 @@ export const chatMediaView = () => String.raw`
 
         function appendMobileDisplay(parent, id, workspace) {
             if (id.endsWith('.pdf')) {
-                attachChatPDF(parent, id, true, workspace, 'display_pdf', true);
+                attachChatPDF(parent, id, workspace, 'display_pdf', true);
                 return;
             }
             if (Array.from(parent.querySelectorAll('[data-mobile-display]')).some(node => node.dataset.mobileDisplay === id)) return;
@@ -301,6 +322,8 @@ export const chatMediaView = () => String.raw`
                 };
                 image.src = result.data;
                 makeInlineMediaShareable(image, id, 'share_display', workspace);
+                bindChatMediaViewer(image, () => openChatViewer(1, 0, () => result.data,
+                    () => shareInlineMedia(id, 'share_display', workspace)));
                 container.appendChild(image);
             });
         }
@@ -308,6 +331,9 @@ export const chatMediaView = () => String.raw`
         function toolPDFPath(name, output) {
             if (name === 'renderpdf') {
                 return output.match(/^Successfully rendered PDF to (.+\.pdf) \(\d+ page\(s\),/mi)?.[1] || '';
+            }
+            if (name === 'read') {
+                return output.match(/^PDF '(.+?\.pdf)' \(pages \d+-\d+ of \d+ rendered as PNG\):/mi)?.[1] || '';
             }
             return '';
         }

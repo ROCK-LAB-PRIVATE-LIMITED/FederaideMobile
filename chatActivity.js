@@ -396,7 +396,6 @@ export const chatActivity = () => `
             updateToolParamScroll(entry);
             if (level === 'full') {
                 requestFullToolOutput(entry);
-                if (entry.pdfPath) attachChatPDF(entry.pdf, entry.pdfPath, true);
             }
         }
 
@@ -647,13 +646,11 @@ export const chatActivity = () => `
             output.className = 'tool-detail';
             const media = activityText(body, '');
             media.className = 'tool-media';
-            const pdf = activityText(body, '');
-            pdf.className = 'tool-full-only';
             const changes = activityText(body, '');
             const changeLog = activityText(body, '');
             const key = msg.agent && JSON.stringify([responseTurns.get(msg.agent)?.run, msg.silent === true, msg.agent, msg.tool_name]);
             const entry = { row, heading, accent, author, label, name: msg.tool_name, key, icon, tail, status,
-                activity, output, diff, changes, changeLog, timer, media, pdf, args,
+                activity, output, diff, changes, changeLog, timer, media, args,
                 startedAt: msg.silent ? 0 : msg.started_at || Date.now(),
                 params: paramsViewport, track: paramsTrack, scrollDistance: 0 };
             toolRowEntries.set(row, entry);
@@ -937,18 +934,16 @@ export const chatActivity = () => `
             entry.result.truncated = false;
             entry.result.needsMedia = false;
             renderToolResult(entry, msg.content);
-            appendChatImages(entry.media, msg.media || []);
+            if (!entry.pdfPath) appendChatImages(entry.media, msg.media || []);
         }
 
         function renderToolResult(entry, output) {
             const { name, paused, truncated, failed } = entry.result;
             const file = entry.args.filepath || entry.args.path || '';
-            const path = toolPDFPath(name, output) || (name === 'read' && !failed && /\\.pdf$/i.test(file) ? file : '');
-            if (path && name === 'renderpdf') {
-                attachChatPDF(entry.media, path, true, chatWorkspace, 'pdf', true);
-            } else if (path) {
+            const path = !failed && (toolPDFPath(name, output) || (name === 'read' && /\\.pdf$/i.test(file) ? file : ''));
+            if (path) {
                 entry.pdfPath = path;
-                if (entry.row.dataset.level === 'full') attachChatPDF(entry.pdf, path, true);
+                attachChatPDF(entry.media, path, chatWorkspace, 'pdf', true);
             }
             if (isMobileDisplayTool(name) && !failed) {
                 output = output.replace(/\\[Mobile Display: ([a-f0-9]{32}\\.(?:png|jpg|gif|webp|bmp|ico|avif|svg|pdf))\\]/g,
@@ -958,7 +953,7 @@ export const chatActivity = () => `
                     });
             }
             const extracted = extractChatImages(output, true);
-            appendChatImages(entry.media, extracted.images);
+            if (!entry.pdfPath) appendChatImages(entry.media, extracted.images);
             if (name === 'read' && !failed && !extracted.images.length && imagePath.test(entry.args.filepath || entry.args.path || '')) {
                 appendChatImages(entry.media, [entry.args.filepath || entry.args.path]);
             }

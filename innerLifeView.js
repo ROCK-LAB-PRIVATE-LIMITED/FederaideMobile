@@ -186,6 +186,9 @@ export const innerLifeView = () => `
                 }
                 if (Array.from(select.options).some(option => option.value === innerLifeTarget)) {
                     select.value = innerLifeTarget;
+                } else {
+                    const user = data.relationships.find(relation => relation.is_user && relation.axes.length);
+                    if (user) select.value = user.name;
                 }
                 const axesPanel = document.createElement('div');
                 select.onchange = () => {

@@ -779,7 +779,7 @@ export const ideView = () => String.raw`
             ideButton(toolbar, ideLabels.delete, () => deleteIDEPath(tab.path));
             const viewer = activityText(node, '');
             viewer.className = 'ide-media';
-            if (msg.media_kind === 'pdf') attachChatPDF(viewer, tab.path, true, tab.workspace);
+            if (msg.media_kind === 'pdf') attachChatPDF(viewer, tab.path, tab.workspace);
             else {
                 const image = document.createElement('img');
                 image.alt = tab.path.split('/').pop();

@@ -200,8 +200,25 @@ export const mobileSurfaces = `
         .chat-pdf-error p { color: var(--text-muted); white-space: pre-wrap; margin-block: .3rem; }
         .chat-pdf-error button { font: inherit; color: var(--text-main); padding: .25rem .55rem; }
         .chat-pdf summary { cursor: pointer; color: var(--brand-teal); overflow-wrap: anywhere; }
-        .chat-pdf-page { margin-top: .5em; display: grid; align-items: start; }
-        .chat-pdf-page .chat-media-image { width: 100%; margin: 0; border-radius: 0; }
+        .chat-pdf-pages { display: block; line-height: 0; overflow: hidden; }
+        .chat-pdf-page { display: block; margin: 0; padding: 0; min-width: 0; background: var(--bg-surface); }
+        .chat-pdf-page .chat-media-image { width: 100%; margin: 0; border-radius: 0 !important; }
+        .chat-pdf-page .chat-pdf-error { line-height: 1.4; }
+        .chat-media-image { touch-action: pan-y; -webkit-touch-callout: none; }
+        .chat-media-viewer { position: fixed; inset: 0; z-index: 30000; display: flex; flex-direction: column;
+            background: #080808; color: white; touch-action: none; user-select: none; overscroll-behavior: contain; }
+        .chat-media-viewer header, .chat-media-viewer footer {
+            display: flex; flex: 0 0 auto; padding: 8px 12px; align-items: center; justify-content: space-between; gap: 8px; }
+        .chat-media-viewer header { padding-top: max(8px, env(safe-area-inset-top)); }
+        .chat-media-viewer footer { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+        .chat-media-viewer button { color: white; background: #242424; padding: .55em .8em; border: 1px solid #444; border-radius: 6px; font: inherit; }
+        .chat-media-viewer button:disabled { opacity: .4; }
+        .chat-media-viewport { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+            place-items: center; flex: 1; min-height: 0; min-width: 0; overflow: hidden; touch-action: none; }
+        .chat-media-viewport img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto;
+            margin: 0; object-fit: contain; pointer-events: none; -webkit-user-drag: none; will-change: transform; }
+        .chat-media-viewport img[hidden], .chat-media-viewer-status[hidden] { display: none; }
+        .chat-media-viewer-status { position: absolute; text-align: center; padding: 12px; pointer-events: none; }
         #turn-queue { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
         #turn-queue-label { flex: 1; min-width: 0; color: var(--text-muted); font-size: .76rem; overflow-wrap: anywhere; }
 `;

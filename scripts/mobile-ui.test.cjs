@@ -13,7 +13,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function surface(...modules) {
     const context = vm.createContext({ catalog, fedliteThemes, assert });
-    for (const name of ['uiText', ...modules]) {
+    for (const name of ['uiText', 'chatMediaViewer', ...modules]) {
         const source = read(name + '.js').replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
         vm.runInContext(source, context);
     }
@@ -25,6 +25,7 @@ function surface(...modules) {
                 this.value = '';
                 this.style = { setProperty(key, value) { this[key] = value; } };
                 this.attributes = {};
+                this.events = {};
                 const classes = new Set();
                 this.classList = {
                     toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); },
@@ -37,17 +38,23 @@ function surface(...modules) {
             appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
             get childElementCount() { return this.children.length; }
             replaceChildren(...children) { this.children = children; }
-            querySelector(selector) { return this.children.find(node => node.attributes?.['aria-pressed'] === 'true'); }
+            querySelector(selector) {
+                if (selector === 'img') return this.children.find(node => node.tag === 'img');
+                return this.children.find(node => node.attributes?.['aria-pressed'] === 'true');
+            }
             querySelectorAll() { return []; }
             closest() { return scrollBody; }
             add(child) { this.appendChild(child); }
-            addEventListener() {}
+            addEventListener(type, handler) { (this.events[type] ||= []).push(handler); }
+            dispatch(type, properties) { for (const fn of this.events[type] || []) fn({ type, ...properties }); }
+            focus() {}
+            remove() { this.parentElement.children = this.parentElement.children.filter(node => node !== this); }
             blur() {}
             getBoundingClientRect() { return { top: 10, bottom: 100, left: 120, width: 55, height: 90 }; }
         }
         const nodes = new Map(), scrollBody = new Element(), requests = [], notifications = [], animations = [];
         const document = {
-            documentElement: new Element(), head: new Element(), createElement: () => new Element(),
+            documentElement: new Element(), head: new Element(), body: new Element(), createElement: tag => Object.assign(new Element(), { tag }),
             getElementById(id) { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); },
             startViewTransition(change) { animations.push('circle'); change(); },
             fonts: { load() { return Promise.resolve(); }, add(face) { notifications.push(face.family); } },
@@ -147,7 +154,7 @@ test('an Android PDF renderer failure retries the same page through Fedlite', as
     evaluate(evaluate('chatMediaView()'));
     evaluate(`
         const parent = new Element();
-        attachChatPDF(parent, 'Report #1.pdf', true, '/workspace');
+        attachChatPDF(parent, 'Report #1.pdf', '/workspace');
         assert.equal(requests.at(-1).operation, 'pdf');
         receiveChatMedia({ value: requests.at(-1).value, ok: false, nativeFailed: true, detail: 'Native renderer unavailable' });
     `);
@@ -162,6 +169,64 @@ test('an Android PDF renderer failure retries the same page through Fedlite', as
     `);
     await tick();
     evaluate(`assert.equal(parent.children[0].children[0].children[0].children[0].src, 'data:image/png;base64,YQ==');`);
+});
+
+test('one inline PDF contains every page and its full-screen viewer handles swipe, pinch, and long press', async () => {
+    const evaluate = surface('chatMedia');
+    evaluate(evaluate('chatMediaView()'));
+    evaluate(`
+        const parent = new Element();
+        const pageImage = 'data:image/png;base64,YQ==';
+        attachChatPDF(parent, 'sample.pdf');
+        const respond = page => {
+            assert.equal(requests.at(-1).page, page);
+            receiveChatMedia({ value: requests.at(-1).value, ok: true, total: 2, width: 100, height: 200, data: pageImage });
+        };
+        respond(0);
+    `);
+    await tick();
+    evaluate('respond(1)');
+    await tick();
+    evaluate(`
+        assert.equal(parent.children.length, 1);
+        const pages = parent.children[0].children[0];
+        assert.equal(pages.children.length, 2);
+        assert.equal(pages.children[1].children[0].src, pageImage);
+        const pointer = (id, x, y) => ({ pointerId: id, button: 0, clientX: x, clientY: y });
+        const hold = () => {
+            const [id, callback] = [...timers].at(-1);
+            timers.delete(id);
+            callback();
+        };
+        pages.children[1].children[0].dispatch('pointerdown', pointer(1, 200, 90));
+        hold();
+        assert.equal(chatViewer.index, 1);
+        const viewport = chatViewer.root.children[1];
+        const picture = viewport.children[0];
+        picture.offsetWidth = picture.offsetHeight = 100;
+        viewport.clientWidth = viewport.clientHeight = 100;
+        viewport.dispatch('pointerdown', pointer(1, 100, 90));
+        viewport.dispatch('pointerup', pointer(1, 220, 90));
+        assert.equal(chatViewer.index, 0);
+        viewport.dispatch('pointerdown', pointer(1, 80, 100));
+        viewport.dispatch('pointerdown', pointer(2, 120, 100));
+        viewport.dispatch('pointermove', pointer(2, 160, 100));
+        assert.match(picture.style.transform, /scale\\(2\\)/);
+        viewport.dispatch('pointerup', pointer(2, 160, 100));
+        const beforePan = picture.style.transform;
+        viewport.dispatch('pointermove', pointer(1, 60, 100));
+        assert.notEqual(picture.style.transform, beforePan);
+        assert.equal(chatViewer.index, 0);
+        viewport.dispatch('pointerdown', pointer(2, 140, 100));
+        viewport.dispatch('pointermove', pointer(2, 100, 100));
+        assert.equal(picture.style.transform, 'translate(0px,0px) scale(1)');
+        viewport.dispatch('pointerup', pointer(2, 100, 100));
+        viewport.dispatch('pointerup', pointer(1, 60, 100));
+        viewport.dispatch('pointerdown', pointer(3, 130, 130));
+        hold();
+        assert.equal(chatViewer, null);
+        assert.deepEqual(notifications.slice(-2).map(message => message.open), [true, false]);
+    `);
 });
 
 test('terminal mode switches animate and closing waits for the transition', async () => {
@@ -506,6 +571,36 @@ test('Voice settings keep typed fields through backgrounding and changes within 
     })()`, runtime);
 });
 
+test('Relationships default to the user’s display name and retain a manual selection on refresh', () => {
+    const evaluate = surface('innerLifeView');
+    const generated = evaluate('innerLifeView()');
+    const start = generated.indexOf('            if (data.relationships?.some');
+    const end = generated.indexOf('            for (const [title, items', start);
+    evaluate(`
+        Object.defineProperty(Element.prototype, 'options', { get() { return this.children; } });
+        Element.prototype.append = function (...children) { children.forEach(child => this.appendChild(child)); };
+        const innerLifeBody = new Element();
+        let innerLifeTarget = '';
+        const displayUserName = () => 'Alex Carter';
+        const makeInnerLifeSection = (_, parent) => parent.appendChild(new Element());
+        const renderAffectAxes = (panel, axes) => { panel.axes = axes; };
+        const data = { relationships: [
+            { name: 'Gary', is_user: false, axes: ['other'] },
+            { name: 'User', is_user: true, axes: ['user'] },
+        ] };
+        function renderRelationships() { ${generated.slice(start, end)} }
+        renderRelationships();
+        const [select, panel] = innerLifeBody.children.at(-1).children;
+        assert.equal(select.value, 'User');
+        assert.equal(select.options[1].textContent, 'Alex Carter');
+        assert.equal(panel.axes[0], 'user');
+        select.value = 'Gary';
+        select.onchange();
+        renderRelationships();
+        assert.equal(innerLifeBody.children.at(-1).children[0].value, 'Gary');
+    `);
+});
+
 test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {
     const published = [], sent = [], played = [], removed = [], vibrations = [];
     const jobs = new Set();
@@ -542,10 +637,11 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
             else published.push(event);
         });
         voice.setEnabled(true);
-        voice.receive({ status: { team: '/team', session_id: 'one' } });
-        voice.receive({ type: 'response', action: 'voice_get', team: '/team', ok: true,
+        voice.receive({ status: { team: '/team', session_id: 'one', active_agent: 'Rita' } });
+        voice.receive({ type: 'response', action: 'voice_get', team: '/team', ok: true, active_agent: 'Rita',
             speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'fedvoice' } },
-            dictation: { provider: 'fedvoice', model: 'small', has_key: true } });
+            dictation: { Rita: { provider: 'fedvoice', model: 'small', has_key: true },
+                Mira: { provider: 'elevenlabs', has_key: true }, Danny: {} } });
         voice.speak('Mira', 'Automatic playback is off.', true);
         assert.equal(sent.at(-1).action, 'voice_get');
         voice.speak('Rita', 'A reply', true);
@@ -567,6 +663,7 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         assert.equal(vibrations.join(','), 'true,false');
         const transcription = sent.at(-1);
         assert.equal(transcription.action, 'voice_transcribe');
+        assert.equal(transcription.name, 'Rita');
         assert.equal(transcription.session_id, 'two');
         assert.equal(published.at(-1).text, 'mobile_voice_transcribing');
         await voice.dictate('start');
@@ -613,6 +710,21 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         await voice.dictate('start');
         assert.equal(published.at(-1).recording, true);
         await voice.dictate('cancel');
+        voice.receive({ status: { team: '/team', session_id: 'two', active_agent: 'Danny' } });
+        assert.equal(published.at(-1).dictation, false);
+        await voice.dictate('start');
+        assert.equal(published.at(-1).recording, false);
+        voice.receive({ status: { team: '/team', session_id: 'two', active_agent: 'Mira' } });
+        assert.equal(published.at(-1).dictation, true);
+        await voice.dictate('start');
+        await voice.dictate('release');
+        assert.equal(sent.at(-1).name, 'Mira');
+        const priorAgent = sent.at(-1);
+        voice.receive({ status: { team: '/team', session_id: 'two', active_agent: 'Rita' } });
+        assert.equal(sent.at(-1).call_id, priorAgent.id);
+        voice.receive({ type: 'response', action: 'voice_transcribe', id: priorAgent.id, ok: true,
+            team: '/team', session_id: 'two', transcript: 'Stale' });
+        assert.notEqual(published.at(-1).type, 'voice_transcript');
         assert.equal(sent.filter(request => request.action === 'input').length, 0);
     })()`, runtime);
 });
@@ -638,6 +750,7 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
         clearTimeout: () => { timeout = undefined; },
         vibrateSend: () => phases.push('tap'),
         voiceEnabled: true,
+        dictationEnabled: true,
         submitPrompt: () => { submits++; },
     });
     const touch = { isPrimary: true, button: 0, pointerId: 1, pointerType: 'touch', detail: 1 };

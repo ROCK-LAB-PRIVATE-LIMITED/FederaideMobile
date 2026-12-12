@@ -187,6 +187,10 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		}
 		query := request{Action: "get_inner_life", Name: agent.Name, Value: "inspector_refresh", Password: "test-password"}
 		data := b.handle(query)["data"].(event)
+		relationships := data["relationships"].([]event)
+		if len(relationships) == 0 || relationships[0]["is_user"] != true {
+			t.Fatal("the user should be the first relationship")
+		}
 		if data["enabled"] != true || data["nsfw_enabled"] == true || data["yearning"] != false {
 			t.Fatalf("unexpected initial affect state: %v", data["enabled"])
 		}

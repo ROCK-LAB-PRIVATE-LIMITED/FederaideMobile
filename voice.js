@@ -3,6 +3,7 @@ import { AppState, KeyboardAvoidingView, Linking, PermissionsAndroid, ScrollView
 import { uiText } from './uiText';
 
 const baseProfile = { provider: '', endpoint: '', account: '', model: '', voice: '', ca_path: '', language: '', auto: false, affect: false };
+const elevenLabsSpeechDefault = 'https://api.elevenlabs.io';
 function useFedVoiceConnection(profile, connection) {
   if (profile?.provider !== 'fedvoice' || !connection?.endpoint) return profile;
   const { endpoint, account, ca_path, has_key } = connection;
@@ -15,26 +16,30 @@ const voiceSettings = form => {
 };
 function newForm(config, kind, agent) {
   const speech = config.speech?.[agent];
+  const dictation = config.dictation?.[agent];
+  const connection = config.fedvoice_connection?.endpoint ? config.fedvoice_connection :
+    speech?.provider === 'fedvoice' ? speech : dictation?.provider === 'fedvoice' ? dictation : null;
+  const shared = { kind, agent, team: config.team, agents: config.agents || [],
+    sharedKey: config.elevenlabs_shared_key, key: '', clearKey: false };
   if (kind === 'fedvoice') {
-    const dictation = config.dictation;
-    const connection = config.fedvoice_connection?.endpoint ? config.fedvoice_connection :
-      speech?.provider === 'fedvoice' ? speech : dictation?.provider === 'fedvoice' ? dictation : null;
-    const profile = { ...baseProfile, ...connection, provider: 'fedvoice',
-      endpoint: connection?.endpoint || config.fedvoice_default || '',
-      voice: speech?.provider === 'fedvoice' ? speech.voice || '' : '',
-      language: speech?.provider === 'fedvoice' ? speech.language || '' : '',
-      auto: speech?.provider === 'fedvoice' && !!speech.auto,
-      affect: speech?.provider === 'fedvoice' && !!speech.affect,
-      speech_enabled: speech?.provider === 'fedvoice', dictation_enabled: dictation?.provider === 'fedvoice' };
-    return { kind, agent, team: config.team, agents: config.agents || [], profile,
-      originalEndpoint: profile.endpoint, key: '', design: { sample: voiceSample(), instructions: '' } };
+    const stored = speech?.provider === 'fedvoice' ? speech : null;
+    const profile = { ...baseProfile, ...(stored || connection), provider: 'fedvoice',
+      endpoint: stored?.endpoint || connection?.endpoint || config.fedvoice_default || '',
+      voice: stored?.voice || '', language: stored?.language || '', auto: !!stored?.auto, affect: !!stored?.affect,
+      has_key: stored?.has_key ?? (!speech && !!connection?.has_key),
+      speech_enabled: !!stored && !stored.disabled };
+    return { ...shared, profile,
+      originalEndpoint: profile.endpoint, originalAccount: profile.account, key: '', design: { sample: voiceSample(), instructions: '' } };
   }
-  const stored = kind === 'speech' ? speech : config.dictation;
-  const profile = { ...baseProfile, ...(stored?.provider === 'elevenlabs' ? stored : {}) };
-  return {
-    kind, agent, team: config.team, agents: config.agents || [], sharedKey: config.elevenlabs_shared_key,
-    profile, key: '', clearKey: false, wasElevenLabs: stored?.provider === 'elevenlabs',
-  };
+  if (kind === 'dictation') {
+    const profile = { ...baseProfile, ...useFedVoiceConnection(dictation, connection) };
+    return { ...shared, profile, originalEndpoint: profile.endpoint, originalAccount: profile.account,
+      fedVoiceConnection: { ...baseProfile, ...connection, endpoint: connection?.endpoint || config.fedvoice_default || '' } };
+  }
+  const stored = speech?.provider === 'elevenlabs' ? speech : null;
+  const profile = { ...baseProfile, provider: 'elevenlabs', endpoint: elevenLabsSpeechDefault,
+    has_key: !speech && !!shared.sharedKey, disabled: true, ...stored };
+  return { ...shared, profile, originalEndpoint: profile.endpoint, originalAccount: profile.account, wasElevenLabs: !!stored };
 }
 
 export function useVoice(native, sendRequest, relay) {
@@ -63,9 +68,10 @@ export function useVoice(native, sendRequest, relay) {
   const publish = useCallback((recordingNow = !!recording.current && !recording.current.starting) => {
     const error = dictationError.current;
     relay({ type: 'voice_state', recording: recordingNow, busy: !!dictating.current,
+      dictation: enabled.current && !!config.current?.dictation?.[context.current.agent]?.provider,
       text: error ? uiText('mobile_' + error) : recordingNow ? uiText('mobile_voice_recording_now') :
         dictating.current ? uiText('mobile_voice_transcribing') : '', error: !!error,
-      speech: enabled.current ? Object.entries(config.current?.speech || {}).filter(([, p]) => p.provider).map(([name]) => name) : [] });
+      speech: enabled.current ? Object.entries(config.current?.speech || {}).filter(([, p]) => p.provider && !p.disabled).map(([name]) => name) : [] });
   }, [relay]);
   const discardDraft = useCallback(() => {
     const draft = voiceDraft.current;
@@ -109,15 +115,18 @@ export function useVoice(native, sendRequest, relay) {
     }
     if (request.path) native?.deleteVoiceAudio?.(request.path).catch(() => {});
   }, [native, sendRequest]);
-  const cancelAudio = useCallback(() => {
+  const cancelDictation = useCallback(() => {
     const wasRecording = recording.current;
     recording.current = null;
     endDictation(dictating.current, true);
     dictationError.current = '';
     if (wasRecording && !wasRecording.starting) native?.discardVoiceRecording?.().catch(() => {});
-    stopSpeech();
     publish();
-  }, [endDictation, native, publish, stopSpeech]);
+  }, [endDictation, native, publish]);
+  const cancelAudio = useCallback(() => {
+    cancelDictation();
+    stopSpeech();
+  }, [cancelDictation, stopSpeech]);
   const setEnabled = useCallback(value => {
     if (enabled.current === value) {
       publish();
@@ -161,7 +170,7 @@ export function useVoice(native, sendRequest, relay) {
 
   const speak = useCallback((agent, text, auto = false, bubble) => {
     const profile = config.current?.speech?.[agent];
-    if (!enabled.current || !profile?.provider || (auto && !profile.auto) || !text || AppState.currentState !== 'active') return;
+    if (!enabled.current || !profile?.provider || profile.disabled || (auto && !profile.auto) || !text || AppState.currentState !== 'active') return;
     if (recording.current || playbackRequests.current.size >= 4) return;
     text = text.slice(0, 24000);
     if (Array.from(playbackRequests.current.values()).some(item => item.agent === agent && item.text === text)) return;
@@ -206,7 +215,7 @@ export function useVoice(native, sendRequest, relay) {
       }
       request.path = path;
       reading = false;
-      await sendRequest({ action: 'voice_transcribe', source_path: path, session_id: scope.session }, undefined, request.id);
+      await sendRequest({ action: 'voice_transcribe', name: scope.agent, source_path: path, session_id: scope.session }, undefined, request.id);
     } catch (_) {
       if (dictating.current !== request) return;
       endDictation(request);
@@ -233,11 +242,8 @@ export function useVoice(native, sendRequest, relay) {
     }
     if (recording.current || openingMic.current) return;
     dictationError.current = '';
-    const dictation = config.current?.dictation;
-    if (!dictation?.provider) {
-      open('dictation');
-      return;
-    }
+    const dictation = config.current?.dictation?.[context.current.agent];
+    if (!dictation?.provider) return;
     if (!dictation.has_key) {
       reportDictationError('voice_unconfigured');
       open('dictation');
@@ -285,10 +291,14 @@ export function useVoice(native, sendRequest, relay) {
     const status = message.status;
     if (status?.team && status.session_id) {
       const previous = context.current;
+      const agent = status.active_agent || (status.team === previous.team ? previous.agent : '');
       if (status.team !== previous.team || status.session_id !== previous.session) {
         if (previous.session && status.team === previous.team) discardPreview();
-        context.current = { team: status.team, session: status.session_id };
+        context.current = { team: status.team, session: status.session_id, agent };
         cancelAudio();
+      } else if (agent !== previous.agent) {
+        context.current = { ...previous, agent };
+        cancelDictation();
       }
       if (status.team !== previous.team) {
         close();
@@ -341,14 +351,17 @@ export function useVoice(native, sendRequest, relay) {
       case 'voice_get':
         if (message.ok && message.team === context.current.team) {
           config.current = message;
+          if (!context.current.agent) context.current.agent = message.active_agent;
           publish(!!recording.current && !recording.current.starting);
         }
         if (openRequest.current === message.id) {
           openRequest.current = '';
           setBusy(false);
           if (config.current && message.ok && message.team === context.current.team) {
-            const kind = message.operation === 'dictation' && message.dictation?.provider === 'elevenlabs' ? 'dictation' : 'fedvoice';
-            setForm(newForm(message, kind, message.active_agent || message.agents?.[0]));
+            const agent = context.current.agent || message.agents?.[0];
+            const kind = message.operation === 'dictation' ? 'dictation' :
+              message.speech?.[agent]?.provider === 'elevenlabs' ? 'speech' : 'fedvoice';
+            setForm(newForm(message, kind, agent));
           } else notice(message.code || 'voice_failed');
         }
         break;
@@ -364,11 +377,10 @@ export function useVoice(native, sendRequest, relay) {
         if (config.current?.team !== message.team) break;
         config.current.elevenlabs_shared_key = message.elevenlabs_shared_key;
         config.current.fedvoice_connection = message.fedvoice_connection;
-        config.current.dictation = message.dictation;
-        if (message.operation !== 'dictation') config.current.speech[message.agent] = message.profile;
-        config.current.dictation = useFedVoiceConnection(config.current.dictation, message.fedvoice_connection);
-        config.current.speech = Object.fromEntries(Object.entries(config.current.speech).map(([name, profile]) =>
-          [name, useFedVoiceConnection(profile, message.fedvoice_connection)]));
+        config.current[message.operation === 'dictation' ? 'dictation' : 'speech'][message.agent] = message.profile;
+        config.current.dictation = Object.fromEntries(Object.entries(config.current.dictation).map(([name, profile]) =>
+          [name, profile.provider === 'elevenlabs' ? { ...profile, has_key: message.elevenlabs_shared_key } :
+            useFedVoiceConnection(profile, message.fedvoice_connection)]));
         publish();
         setForm(previous => previous && {
           ...newForm(config.current, previous.kind, previous.agent), design: previous.design,
@@ -400,18 +412,15 @@ export function useVoice(native, sendRequest, relay) {
         break;
     }
     return true;
-  }, [cancelAudio, close, discardPreview, endDictation, finishPlayback, native, notice, publish, relay, reportDictationError, sendRequest]);
+  }, [cancelAudio, cancelDictation, close, discardPreview, endDictation, finishPlayback, native, notice, publish, relay, reportDictationError, sendRequest]);
 
   function select(kind, agent) {
     if (busy || !config.current || (form.kind === kind && form.agent === agent)) return;
     discardDraft();
-    const next = newForm(config.current, kind, agent);
-    if (kind === 'fedvoice' && form.kind === 'fedvoice') {
-      const { endpoint, account, ca_path, has_key, dictation_enabled } = form.profile;
-      next.profile = { ...next.profile, endpoint, account, ca_path, has_key, dictation_enabled };
-      next.originalEndpoint = form.originalEndpoint;
-      next.key = form.key;
+    if (agent !== form.agent && kind !== 'dictation') {
+      kind = config.current.speech?.[agent]?.provider === 'elevenlabs' ? 'speech' : 'fedvoice';
     }
+    const next = newForm(config.current, kind, agent);
     setForm(next);
   }
   function save() {
@@ -490,6 +499,7 @@ export function useVoice(native, sendRequest, relay) {
 
 export function VoicePanel({ voice, colors, radius, haptic }) {
   const { form, setForm, busy, select, save, close } = voice;
+  const [agentsExpanded, setAgentsExpanded] = useState(false);
   const scroll = useRef(null);
   const error = form?.error;
   useEffect(() => {
@@ -502,14 +512,17 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
   const { profile, kind } = form;
   const fedVoice = kind === 'fedvoice';
   const speech = kind === 'speech';
-  const hasSavedKey = fedVoice ? !!profile.has_key && profile.endpoint.trim().replace(/\/+$/, '') === form.originalEndpoint :
+  const dictation = kind === 'dictation';
+  const fedVoiceFields = fedVoice || dictation && profile.provider === 'fedvoice';
+  const hasSavedKey = fedVoiceFields || speech ? !!profile.has_key && profile.endpoint.trim().replace(/\/+$/, '') === form.originalEndpoint && (!fedVoiceFields ||
+      profile.account.trim().toLowerCase() === (form.originalAccount || '').toLowerCase()) :
     !!form.sharedKey;
   const canPreview = !!form.agent && (hasSavedKey || !!form.key.trim());
   const patch = (name, value) => {
     if (name === 'endpoint' || name === 'account') voice.clearVoiceDraft();
     setForm(previous => ({ ...previous, error: '', saved: false,
       profile: { ...previous.profile, [name]: value,
-        ...(name === 'endpoint' && value.trim() !== previous.originalEndpoint ? { ca_path: '' } : {}) } }));
+        ...(name === 'endpoint' && value.trim() !== previous.originalEndpoint ? { ca_path: '', voice: '' } : {}) } }));
   };
   const button = (label, onPress, active = false, disabled = busy) => (
     <TouchableOpacity key={label} accessibilityRole="button" accessibilityState={{ selected: active, disabled }}
@@ -538,6 +551,12 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
     if (fedVoice) voice.clearVoiceDraft();
     setForm(previous => ({ ...previous, key, clearKey: false, error: '', saved: false }));
   }, { secureTextEntry: true, autoComplete: 'off', placeholder: hasSavedKey ? uiText('mobile_voice_key_saved') : '' });
+  const chooseDictation = provider => setForm(previous => {
+    if (provider === previous.profile.provider) return previous;
+    const nextProfile = { ...baseProfile, ...(provider === 'fedvoice' ? previous.fedVoiceConnection : {}), provider };
+    return { ...previous, profile: nextProfile, originalEndpoint: nextProfile.endpoint, originalAccount: nextProfile.account,
+      key: '', clearKey: false, error: '', saved: false };
+  });
   const preview = () => {
     if (form.draftReady) voice.runPreview('voice_draft_replay');
     else if (form.design.instructions.trim()) voice.runPreview('voice_draft', 'design');
@@ -546,25 +565,37 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
   return (
     <KeyboardAvoidingView style={[styles.card, radius, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <Text accessibilityRole="header" style={[styles.title, { color: colors.fg }]}>{uiText('mobile_voice_title')}</Text>
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: agentsExpanded, disabled: busy }}
+        accessibilityLabel={uiText('mobile_voice_agent_selection', { agent: form.agent || '' })}
+        disabled={busy || form.agents.length < 2} onPressIn={haptic} onPress={() => setAgentsExpanded(open => !open)}
+        style={[styles.button, styles.agentPicker, radius, { backgroundColor: colors.card }]}>
+        <Text style={{ color: colors.fg }}>{uiText('mobile_voice_agent_selection', { agent: form.agent || '' })}</Text>
+        {form.agents.length > 1 && <Text style={{ color: colors.fg }}>{agentsExpanded ? '▴' : '▾'}</Text>}
+      </TouchableOpacity>
+      {agentsExpanded && <ScrollView style={styles.agentList} keyboardShouldPersistTaps="handled">
+        {form.agents.map(agent => button(agent, () => {
+          setAgentsExpanded(false);
+          select(kind, agent);
+        }, agent === form.agent))}
+      </ScrollView>}
       <View style={styles.row}>
-        {button(uiText('mobile_voice_fedvoice'), () => select('fedvoice', form.agent), fedVoice)}
-        {button(uiText('mobile_voice_elevenlabs'), () => select('speech', form.agent), !fedVoice)}
+        {button(uiText('mobile_voice_fedvoice_speech'), () => select('fedvoice', form.agent), fedVoice)}
+        {button(uiText('mobile_voice_elevenlabs_speech'), () => select('speech', form.agent), speech)}
+        {button(uiText('mobile_voice_dictation'), () => select('dictation', form.agent), dictation)}
       </View>
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-        {fedVoice ? <>
+        {dictation && <View style={styles.row}>
+          {button(uiText('mobile_voice_off'), () => chooseDictation(''), !profile.provider)}
+          {button(uiText('mobile_voice_elevenlabs'), () => chooseDictation('elevenlabs'), profile.provider === 'elevenlabs')}
+          {button(uiText('mobile_voice_fedvoice'), () => chooseDictation('fedvoice'), profile.provider === 'fedvoice')}
+        </View>}
+        {fedVoiceFields && <>
           {field('mobile_voice_endpoint', profile.endpoint, value => patch('endpoint', value), { keyboardType: 'url' })}
           {field('mobile_voice_fedvoice_account', profile.account, value => patch('account', value))}
           {keyField('mobile_voice_key')}
-        </> : <View style={styles.row}>
-          {button(uiText('mobile_voice_speech'), () => select('speech', form.agent), speech)}
-          {button(uiText('mobile_voice_dictation'), () => select('dictation', form.agent), !speech)}
-        </View>}
-        {(fedVoice || speech) && form.agents.length > 1 && <View style={styles.field}>
-          <Text style={{ color: colors.fg }}>{uiText('mobile_voice_agent')}</Text>
-          <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.row}>
-            {form.agents.map(agent => button(agent, () => select(kind, agent), agent === form.agent))}
-          </ScrollView>
-        </View>}
+          {fedVoice && /^https:\/\//i.test(profile.endpoint) &&
+            field('mobile_voice_cert_path', profile.ca_path, value => patch('ca_path', value))}
+        </>}
         {fedVoice ? <>
           {field('mobile_voice_design_instructions', form.design.instructions, instructions => {
             voice.clearVoiceDraft();
@@ -578,15 +609,14 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
           </View>
           {!!form.accepted && <Text accessibilityLiveRegion="polite" style={{ color: colors.fg }}>{uiText('mobile_voice_accepted')}</Text>}
           {toggle('mobile_voice_use_for_agent', profile.speech_enabled, value => patch('speech_enabled', value), busy || !form.agent)}
-          {toggle('mobile_voice_dictation', profile.dictation_enabled, value => patch('dictation_enabled', value))}
           {toggle('mobile_voice_auto', profile.auto, value => patch('auto', value), busy || !profile.speech_enabled)}
           {toggle('mobile_voice_guidance', profile.affect, value => patch('affect', value), busy || !profile.speech_enabled)}
         </> : <>
-          {toggle(speech ? 'mobile_voice_speech' : 'mobile_voice_dictation', !!profile.provider,
-            value => patch('provider', value ? 'elevenlabs' : ''))}
-          {!!profile.provider && <>
-            {keyField('mobile_voice_team_key')}
-            {hasSavedKey && !form.key && toggle('mobile_voice_clear_team_key', form.clearKey,
+          {speech && toggle('mobile_voice_speech', !profile.disabled, value => patch('disabled', !value))}
+          {profile.provider === 'elevenlabs' && <>
+            {speech && field('mobile_voice_endpoint', profile.endpoint, value => patch('endpoint', value), { keyboardType: 'url' })}
+            {keyField(speech ? 'mobile_voice_key' : 'mobile_voice_team_key')}
+            {hasSavedKey && !form.key && toggle(speech ? 'mobile_voice_clear_key' : 'mobile_voice_clear_team_key', form.clearKey,
               clearKey => setForm(previous => ({ ...previous, clearKey, saved: false })))}
             {field('mobile_voice_model', profile.model, value => patch('model', value), {
               placeholder: speech ? 'eleven_v4_turbo' : 'scribe_v2',
@@ -606,7 +636,7 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
       {!!form.saved && <Text accessibilityLiveRegion="polite" style={{ color: colors.fg }}>{uiText('mobile_voice_saved')}</Text>}
       <View style={styles.row}>
         {button(uiText('mobile_ide_save'), save, true,
-          busy || ((fedVoice || speech) && !form.agent) || (!fedVoice && !profile.provider && !form.wasElevenLabs))}
+          busy || !form.agent || (speech && profile.disabled && !form.wasElevenLabs))}
         {button(uiText('mobile_close'), close, false, false)}
       </View>
     </KeyboardAvoidingView>
@@ -618,6 +648,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '600' },
   body: { gap: 12, paddingVertical: 4 },
   field: { gap: 5 },
+  agentPicker: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  agentList: { maxHeight: 144, flexGrow: 0 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   button: { paddingHorizontal: 12, minHeight: 42, justifyContent: 'center' },
   input: { paddingHorizontal: 10, minHeight: 44, borderWidth: 1 },

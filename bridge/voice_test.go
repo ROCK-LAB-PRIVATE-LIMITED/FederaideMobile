@@ -77,8 +77,8 @@ func TestFedVoiceAccountValidationAndSharedConnection(t *testing.T) {
 		Speech: map[string]voiceProfile{"Rita": {Provider: "fedvoice", Voice: "Rita", Auto: true}},
 	}
 	connection.Model = "small"
-	settings.saveProfile("", true, connection, false)
-	speech, dictation := settings.speechProfile("Rita"), settings.withTeamKey(settings.Dictation)
+	settings.saveProfile("Rita", true, connection, false)
+	speech, dictation := settings.speechProfile("Rita"), settings.dictationProfile("Rita")
 	if speech.APIKey != "owner-key" || speech.Endpoint != dictation.Endpoint || speech.Account != dictation.Account ||
 		speech.Voice != "Rita" || !speech.Auto || dictation.Model != "small" {
 		t.Fatalf("account connection or speech/dictation settings did not propagate")
@@ -88,14 +88,14 @@ func TestFedVoiceAccountValidationAndSharedConnection(t *testing.T) {
 func TestFedVoiceCombinedSettingsPreserveOtherProfiles(t *testing.T) {
 	settings := voiceSettings{
 		Speech: map[string]voiceProfile{
-			"Rita": {Provider: "fedvoice", Voice: "existing-rita", Language: "en"},
+			"Rita": {Provider: "fedvoice", Endpoint: "http://fedvoice:8080", Account: "owner", Voice: "existing-rita", Language: "en", Dedicated: true},
 			"Mira": {Provider: "elevenlabs", Voice: "existing-mira"},
 		},
 		Dictation: voiceProfile{Provider: "elevenlabs", Model: "scribe_v2"},
 	}
 	var form fedVoiceFormSettings
 	if err := json.Unmarshal([]byte(`{"provider":"fedvoice","endpoint":"http://fedvoice:8080","account":"owner",
-		"api_key":"test-key","auto":true,"affect":true,"speech_enabled":true,"dictation_enabled":false}`), &form); err != nil {
+		"api_key":"test-key","auto":true,"affect":true,"speech_enabled":true}`), &form); err != nil {
 		t.Fatal(err)
 	}
 	settings.saveFedVoiceForm("Rita", form, false)
@@ -104,10 +104,36 @@ func TestFedVoiceCombinedSettingsPreserveOtherProfiles(t *testing.T) {
 		settings.Dictation.Provider != "elevenlabs" || settings.Speech["Mira"].Voice != "existing-mira" {
 		t.Fatalf("combined save changed unrelated settings")
 	}
-	form.SpeechEnabled, form.DictationEnabled = false, true
+	form.SpeechEnabled = false
 	settings.saveFedVoiceForm("Rita", form, false)
-	if settings.speechProfile("Rita").Provider != "" || settings.withTeamKey(settings.Dictation).Account != "owner" {
-		t.Fatalf("switches did not independently control speech and dictation")
+	if !settings.speechProfile("Rita").Disabled || settings.speechProfile("Rita").APIKey != "test-key" || settings.dictationProfile("Rita").Provider != "elevenlabs" {
+		t.Fatalf("disabling speech changed dictation")
+	}
+}
+
+func TestDictationProvidersRemainIndependentAcrossAgentsAndLegacySettings(t *testing.T) {
+	settings := voiceSettings{
+		Dictation:     voiceProfile{Provider: "elevenlabs", Model: "scribe_v2"},
+		ElevenLabsKey: "legacy-fixture",
+	}
+	settings.saveProfile("Rita", true, voiceProfile{Provider: "fedvoice", Endpoint: "http://fedvoice:8080", APIKey: "fedvoice-fixture"}, false)
+	settings.saveProfile("Mira", true, voiceProfile{}, false)
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reloaded voiceSettings
+	if err := json.Unmarshal(raw, &reloaded); err != nil {
+		t.Fatal(err)
+	}
+	if profile := reloaded.dictationProfile("Rita"); profile.Provider != "fedvoice" || profile.APIKey != "fedvoice-fixture" {
+		t.Fatalf("Rita did not retain FedVoice")
+	}
+	if reloaded.dictationProfile("Mira").Provider != "" {
+		t.Fatal("explicit Off was replaced by the legacy provider")
+	}
+	if profile := reloaded.dictationProfile("Gary"); profile.Provider != "elevenlabs" || profile.APIKey != "legacy-fixture" {
+		t.Fatal("agent without an override lost the legacy provider")
 	}
 }
 
@@ -303,30 +329,55 @@ func TestFedVoiceDesignReplayAndAccept(t *testing.T) {
 	}
 }
 
-func TestElevenLabsTeamKeyCanBeSetAndRotatedFromEitherTab(t *testing.T) {
+func TestElevenLabsSpeechUsesIndependentEndpointsAndCredentials(t *testing.T) {
 	settings := voiceSettings{Speech: make(map[string]voiceProfile)}
-	speech, _ := normalizeVoiceProfile(voiceProfile{Provider: "elevenlabs"}, false)
 	dictation, _ := normalizeVoiceProfile(voiceProfile{Provider: "elevenlabs", APIKey: "dictation-key"}, true)
-	if speech.Model != "eleven_v4_turbo" || dictation.Model != "scribe_v2" {
-		t.Fatal("unexpected ElevenLabs defaults")
+	settings.saveProfile("Rita", true, dictation, false)
+	rita, _ := normalizeVoiceProfile(voiceProfile{Provider: "elevenlabs"}, false)
+	rita.APIKey = settings.speechKey("Rita", rita)
+	settings.saveProfile("Rita", false, rita, false)
+	gary, _ := normalizeVoiceProfile(voiceProfile{Provider: "elevenlabs", Endpoint: "https://gary.example"}, false)
+	if key := settings.speechKey("Gary", gary); key != "" {
+		t.Fatal("new endpoint inherited the dictation key")
 	}
-	settings.saveProfile("", true, dictation, false)
-	settings.saveProfile("Rita", false, speech, false)
-	if settings.speechProfile("Rita").APIKey != "dictation-key" {
-		t.Fatal("speech did not inherit the key from Dictation")
+	gary.APIKey = "gary-tts-key"
+	public := settings.saveProfile("Gary", false, gary, false)
+	if gary := settings.speechProfile("Gary"); gary.Endpoint != "https://gary.example" || gary.APIKey != "gary-tts-key" {
+		t.Fatal("Gary's dedicated route was lost")
 	}
-	speech.APIKey = "rotated-key"
-	public := settings.saveProfile("Rita", false, speech, false)
-	if settings.withTeamKey(settings.Dictation).APIKey != "rotated-key" {
-		t.Fatal("dictation did not receive the rotated key")
+	if rita := settings.speechProfile("Rita"); rita.Endpoint != elevenLabsSpeechDefault || rita.APIKey != "dictation-key" {
+		t.Fatal("Gary's route changed Rita's settings")
 	}
 	raw, _ := json.Marshal(public)
-	if bytes.Contains(raw, []byte("rotated-key")) || public["has_key"] != true {
-		t.Fatal("shared key must appear only as a masked placeholder")
+	if bytes.Contains(raw, []byte("gary-tts-key")) || public["has_key"] != true {
+		t.Fatal("speech key must appear only as a masked placeholder")
 	}
-	settings.saveProfile("", true, dictation, true)
-	if settings.speechProfile("Rita").APIKey != "" || settings.Dictation.APIKey != "" {
-		t.Fatal("clearing the team key left an active key")
+	dictation.APIKey = "new-dictation-key"
+	settings.saveProfile("Rita", true, dictation, false)
+	if settings.dictationProfile("Rita").APIKey != "new-dictation-key" || settings.speechProfile("Rita").APIKey != "dictation-key" {
+		t.Fatal("dictation key rotation changed a dedicated speech key")
+	}
+}
+
+func TestCustomElevenLabsSpeechUsesTheSelectedServer(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/text-to-speech/rita" || r.Header.Get("xi-api-key") != "rita-speech-key" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte("ID3sample"))
+	}))
+	defer server.Close()
+	client, err := newElevenLabsSpeechClient(voiceProfile{Endpoint: server.URL, APIKey: "rita-speech-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := client.(*elevenLabsSpeechProxy)
+	proxy.http.Transport = server.Client().Transport
+	audio, err := client.Synthesize(t.Context(), "[laughs] Hello.", "rita", "", 1)
+	if err != nil || string(audio) != "ID3sample" {
+		t.Fatalf("unexpected speech result: %q, %v", audio, err)
 	}
 }
 

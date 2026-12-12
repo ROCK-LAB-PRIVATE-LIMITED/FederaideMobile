@@ -96,11 +96,12 @@ func (b *bridge) innerLife(req request) event {
 		names[name] = true
 	}
 	delete(names, agent.Name)
-	targets := make([]string, 0, len(names))
+	targets := []string{"User"}
+	delete(names, "User")
 	for name := range names {
 		targets = append(targets, name)
 	}
-	sort.Strings(targets)
+	sort.Strings(targets[1:])
 
 	axes := affect.GetVisibleRelationalAxes(summary.Schema, agent, noMemory)
 	relationships := make([]event, 0, len(targets))
