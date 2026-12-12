@@ -2210,28 +2210,6 @@ const createClientHTML = () => `
         </div>
     </div>
 
-    <!-- MCP CONFIG MODAL [/mcp] -->
-    <div id="mcp-modal" class="modal-overlay">
-        <div class="modal-dialog" style="max-width: 680px; max-height: 90vh;">
-            <h2>${htmlText("mobile_model_context_protocol_mcp_configuration")}</h2>
-            <div class="modal-body">
-                <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">
-                    ${htmlText("mobile_define_your_model_context_protocol_mcp_servers_in")}
-                </p>
-                <textarea id="mcp-json-editor" class="form-control" style="font-family: var(--font-mono); font-size: 0.82rem; min-height: 220px; tab-size: 2;" placeholder='${htmlText("mobile_n_mcpservers_n_n")}'></textarea>
-                <div id="mcp-status-msg" style="font-size: 0.78rem; min-height: 16px; margin: 6px 0;"></div>
-                <div id="mcp-console-log" style="display: none; background: var(--code-block-bg); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 10px; max-height: 160px; overflow-y: auto; font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted); line-height: 1.45; white-space: pre-wrap; margin-top: 8px;"></div>
-            </div>
-            <div class="modal-actions" style="justify-content: space-between;">
-                <button class="modal-btn btn-primary" id="btn-mcp-query">${htmlText("mobile_query_refresh_tools")}</button>
-                <div style="display: flex; gap: 8px;">
-                    <button class="modal-btn btn-primary" id="btn-mcp-save" style="background: var(--brand-green);">${htmlText("mobile_save_config")}</button>
-                    <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- FIND & REPLACE MODAL [Ctrl+F Parity] -->
     <div id="find-replace-modal" class="modal-overlay">
         <div class="modal-dialog" style="max-width: 460px;">
@@ -3211,38 +3189,8 @@ const createClientHTML = () => `
         }
 
         function openMcpModal() {
-            const logEl = document.getElementById('mcp-console-log');
-            const statusEl = document.getElementById('mcp-status-msg');
-            if (logEl) { logEl.style.display = 'none'; logEl.innerText = ''; }
-            if (statusEl) statusEl.innerText = '';
-            sendToBridge({ action: "get_mcp_config" });
-            document.getElementById('mcp-modal').style.display = 'flex';
+            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_mcp_editor' }));
         }
-
-        const btnMcpQuery = document.getElementById('btn-mcp-query');
-        if (btnMcpQuery) {
-            btnMcpQuery.onclick = () => {
-                const editor = document.getElementById('mcp-json-editor');
-                const jsonVal = (editor ? editor.value : "").trim();
-                sendToBridge({ action: "query_mcp_tools", config: jsonVal });
-            };
-        }
-
-        const btnMcpSave = document.getElementById('btn-mcp-save');
-        if (btnMcpSave) {
-            btnMcpSave.onclick = () => {
-                const editor = document.getElementById('mcp-json-editor');
-                const jsonVal = (editor ? editor.value : "").trim();
-                const statusEl = document.getElementById('mcp-status-msg');
-                try { JSON.parse(jsonVal); } catch (e) {
-                        if (statusEl) statusEl.textContent = formatMobileText(${scriptText('mobile_lite_invalid_json')}, { detail: e.message });
-                        return;
-                    }
-                    btnMcpSave.disabled = true;
-                    btnMcpSave.innerText = ${scriptText("mobile_saving")};
-                    sendToBridge({ action: "save_mcp_config", config: jsonVal });
-                };
-            }
 
         // Header Agent Dropdown with Long-Press Default Setting
         function renderHeaderAgentDropdown(filter) {
@@ -3752,6 +3700,7 @@ const createClientHTML = () => `
                         showNotice(msg.text);
                         break;
 
+                    case "shared_text":
                     case "voice_transcript": {
                         const { value, selectionStart, selectionEnd } = chatInput;
                         const before = /\\S$/.test(value.slice(0, selectionStart)) ? ' ' : '';
@@ -3935,7 +3884,7 @@ const createClientHTML = () => `
 
                     case "agent_data":
                         if (!msg.data || msg.data.name.toLowerCase() !== requestedAgentName.toLowerCase()) break;
-                        populateAgentModal(msg.data, msg.all_tools, msg.tool_permissions);
+                        populateAgentModal(msg.data, msg.all_tools, msg.tool_permissions, msg.mcp_tools);
                         for (const id of ['btn-save-agent', 'btn-delete-agent']) document.getElementById(id).disabled = false;
                         break;
 
@@ -4600,6 +4549,7 @@ const createClientHTML = () => `
         let lastAgentData = null;
         let requestedAgentName = '';
         let lastAllTools = [];
+        let lastMCPTools = {};
         function openGlobalSettings() {
             globalSave.disabled = true;
             sendToBridge({ action: "get_global_settings" });
@@ -4793,10 +4743,11 @@ const createClientHTML = () => `
 
         ${rgbPickerCode}
 
-        function populateAgentModal(agent, allTools, toolPermissions = {}) {
+        function populateAgentModal(agent, allTools, toolPermissions = {}, mcpTools) {
             if (!agent) return;
             lastAgentData = agent;
             if (allTools) lastAllTools = allTools;
+            if (mcpTools) lastMCPTools = mcpTools;
 
             const agentColor = agent.color || "#3ddbd9";
             document.getElementById('cfg-agent-name').value = agent.name || "";
@@ -4862,9 +4813,8 @@ const createClientHTML = () => `
 
             const tbody = document.getElementById('abilities-table-body');
             tbody.innerHTML = '';
-            lastAllTools.forEach(tool => {
+            function appendPermission(tool, displayName) {
                 const row = tbody.insertRow();
-                const displayName = toolDisplayName(tool);
                 const nameCell = row.insertCell();
                 nameCell.textContent = displayName;
                 if (tool === 'read' || tool === 'renderpdf') {
@@ -4877,7 +4827,7 @@ const createClientHTML = () => `
                 const permission = document.createElement('select');
                 permission.className = 'form-control tool-permission';
                 permission.dataset.tool = tool;
-                permission.setAttribute('aria-label', toolDisplayName(tool));
+                permission.setAttribute('aria-label', displayName);
                 for (const [value, label] of [
                     ['default', ${scriptText('mobile_lite_tool_default')}],
                     ['safe', ${scriptText('mobile_lite_tool_safe')}],
@@ -4886,7 +4836,62 @@ const createClientHTML = () => `
                 permission.value = toolPermissions[tool] || 'default';
                 permission.dataset.original = permission.value;
                 row.insertCell().appendChild(permission);
-            });
+                return { row, permission };
+            }
+            function section(label) {
+                const cell = tbody.insertRow().insertCell();
+                cell.colSpan = 2;
+                activityText(cell, label, 'strong');
+            }
+            section(${scriptText('mobile_tools_builtin')});
+            const servers = new Map();
+            for (const tool of lastAllTools) {
+                const info = lastMCPTools[tool];
+                if (!info) {
+                    appendPermission(tool, toolDisplayName(tool));
+                    continue;
+                }
+                if (!servers.has(info.server)) servers.set(info.server, []);
+                servers.get(info.server).push({ tool, name: info.name });
+            }
+            if (servers.size) section(${scriptText('mobile_mcp_servers')});
+            for (const [server, tools] of [...servers].sort(([a], [b]) => a.localeCompare(b))) {
+                const group = tbody.insertRow();
+                const expand = activityText(group.insertCell(), '▸ ' + server, 'button');
+                expand.type = 'button';
+                expand.className = 'form-control';
+                expand.setAttribute('aria-expanded', 'false');
+                const label = activityText(group.insertCell(), '', 'label');
+                const toggle = activityText(label, '', 'input');
+                toggle.type = 'checkbox';
+                toggle.setAttribute('aria-label', formatMobileText(${scriptText('mobile_mcp_all_server_tools')}, { server }));
+                const children = tools.sort((a, b) => a.name.localeCompare(b.name)).map(({ tool, name }) => {
+                    const child = appendPermission(tool, name);
+                    child.row.hidden = true;
+                    child.permission.onchange = () => updateToggle();
+                    return child;
+                });
+                function updateToggle() {
+                    const enabled = children.filter(child => child.permission.value !== 'disabled').length;
+                    toggle.checked = enabled === children.length;
+                    toggle.indeterminate = enabled > 0 && enabled < children.length;
+                }
+                expand.onclick = () => {
+                    const open = expand.getAttribute('aria-expanded') !== 'true';
+                    expand.setAttribute('aria-expanded', String(open));
+                    expand.textContent = (open ? '▾ ' : '▸ ') + server;
+                    children.forEach(child => { child.row.hidden = !open; });
+                };
+                toggle.onchange = () => {
+                    const enabled = toggle.checked;
+                    for (const { permission } of children) {
+                        if (!enabled) permission.value = 'disabled';
+                        else if (permission.value === 'disabled') permission.value = 'default';
+                    }
+                    updateToggle();
+                };
+                updateToggle();
+            }
         }
 
         document.getElementById('btn-save-agent').onclick = () => saveAgent(agentEditorMode === 'add');
@@ -5252,6 +5257,8 @@ export default function App() {
   const [initError, setInitError] = useState('');
   const [gitRemoteForm, setGitRemoteForm] = useState(null);
   const [embeddingKeyForm, setEmbeddingKeyForm] = useState(null);
+  const [mcpEditor, setMCPEditor] = useState(null);
+  const mcpEditorRequest = useRef('');
   const [embeddingKey, setEmbeddingKey] = useState('');
   const [gitPAT, setGitPAT] = useState('');
   const googleFontsRequest = useRef(null);
@@ -5542,6 +5549,8 @@ export default function App() {
             terminalVisible.current = false;
             setIsLocked(true);
             setEmbeddingKeyForm(null);
+            mcpEditorRequest.current = '';
+            setMCPEditor(null);
             setEmbeddingKey('');
             setGitRemoteForm(null);
             setGitPAT('');
@@ -5558,6 +5567,19 @@ export default function App() {
             setClientHTML(createClientHTML());
             configureAgentNotifications().catch(() => {});
             showSessionBanner();
+          }
+          if (['get_mcp_config', 'save_mcp_config', 'query_mcp_tools'].includes(message.action)) {
+            if (mcpEditorRequest.current !== message.id) return;
+            mcpEditorRequest.current = '';
+            setMCPEditor(current => current && ({
+              ...current, pending: false,
+              ...(message.action === 'get_mcp_config' && message.ok ? { loaded: true, text: message.config } : {}),
+              ...(message.action === 'query_mcp_tools' && message.ok ? { tools: message.tools || [] } : {}),
+              status: message.ok
+                ? message.action === 'save_mcp_config' ? uiText('mobile_lite_mcp_updated') : ''
+                : bridgeError(message.code),
+            }));
+            return;
           }
           if (message.action === 'get_embedding_key_status') {
             if (message.ok) {
@@ -5691,6 +5713,23 @@ export default function App() {
     });
   };
 
+  const requestMCP = useCallback((action, config) => {
+    if (mcpEditorRequest.current) return;
+    const id = String(++requestSequence.current);
+    mcpEditorRequest.current = id;
+    setMCPEditor(previous => ({ ...(previous || { text: '', loaded: false }), pending: true, status: '' }));
+    sendRequest({ action, config }, undefined, id).catch(() => {
+      if (mcpEditorRequest.current !== id) return;
+      mcpEditorRequest.current = '';
+      setMCPEditor(previous => previous && { ...previous, pending: false, status: uiText('mobile_lite_mcp_config_failed') });
+    });
+  }, [sendRequest]);
+
+  const closeMCPEditor = useCallback(() => {
+    mcpEditorRequest.current = '';
+    setMCPEditor(null);
+  }, []);
+
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
       if (chatMediaViewerVisible.current) {
@@ -5699,6 +5738,10 @@ export default function App() {
       }
       if (voice.form) {
         if (!voice.busy) voice.close();
+        return true;
+      }
+      if (mcpEditor) {
+        closeMCPEditor();
         return true;
       }
       if (embeddingKeyForm) {
@@ -5729,12 +5772,15 @@ export default function App() {
       return false;
     });
     return () => backHandler.remove();
-  }, [embeddingKeyForm, gitRemoteForm, relayToWeb, voice.form, voice.busy, voice.close]);
+  }, [embeddingKeyForm, gitRemoteForm, mcpEditor, closeMCPEditor, relayToWeb, voice.form, voice.busy, voice.close]);
 
   useEffect(() => {
     if (!hasShareIntent || isInitializing || isLocked || !shareIntent) return;
     const processIncomingShare = async () => {
       try {
+        const text = (shareIntent.webUrl || shareIntent.text ||
+          (['text', 'weburl'].includes(shareIntent.type) ? shareIntent.value : '') || '').trim();
+        if (text) relayToWeb({ type: 'shared_text', text });
         const files = shareIntent.files?.length
           ? shareIntent.files
           : shareIntent.value && ['file', 'media'].includes(shareIntent.type)
@@ -5765,12 +5811,16 @@ export default function App() {
       }
     };
     processIncomingShare();
-  }, [hasShareIntent, shareIntent, isInitializing, isLocked, resetShareIntent, addTermuxLog, sendRequest]);
+  }, [hasShareIntent, shareIntent, isInitializing, isLocked, resetShareIntent, addTermuxLog, sendRequest, relayToWeb]);
 
   const handleWebViewMessage = useCallback(async (event) => {
     try {
       const rawData = event.nativeEvent.data;
       const parsed = JSON.parse(rawData);
+      if (parsed.type === '_mcp_editor') {
+        requestMCP('get_mcp_config');
+        return;
+      }
       if (parsed.type === '_chat_media_viewer') {
         chatMediaViewerVisible.current = parsed.open === true;
         return;
@@ -5923,7 +5973,7 @@ export default function App() {
     } catch (_) {
       addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }
-  }, [addTermuxLog, relayToWeb, sendRequest, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
+  }, [addTermuxLog, relayToWeb, sendRequest, requestMCP, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
 
   const authColors = appearanceSurface.colors;
   const nativeRadius = { borderRadius: appearanceSurface.radius ?? 6 };
@@ -6009,6 +6059,37 @@ export default function App() {
 
       <NativeModalMotion visible={!!voice.form && !isLocked}>
         <VoicePanel voice={voice} colors={authColors} radius={nativeRadius} haptic={tapHaptic} />
+      </NativeModalMotion>
+
+      <NativeModalMotion visible={!!mcpEditor && !isLocked}>
+        {mcpEditor && <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius,
+          { maxWidth: 580, maxHeight: '90%', backgroundColor: authColors.surface, borderColor: authColors.border }]}>
+          <Text accessibilityRole="header" style={[styles.debugModalTitle, { color: authColors.fg }]}>{uiText('mobile_model_context_protocol_mcp_configuration')}</Text>
+          <TextInput multiline scrollEnabled textAlignVertical="top" autoCapitalize="none" autoCorrect={false}
+            autoComplete="off" importantForAutofill="no" spellCheck={false} editable={mcpEditor.loaded && !mcpEditor.pending}
+            accessibilityLabel={uiText('mobile_mcp_json_editor')} value={mcpEditor.text}
+            onChangeText={text => setMCPEditor(previous => ({ ...previous, text, status: '' }))}
+            style={[styles.passwordInput, nativeRadius, { minHeight: 150, height: 240, flexShrink: 1, fontFamily: 'monospace',
+              color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]} />
+          {!!mcpEditor.status && <Text accessibilityLiveRegion="polite" style={{ color: authColors.fg }}>{mcpEditor.status}</Text>}
+          {mcpEditor.tools && <ScrollView style={{ maxHeight: 100, flexGrow: 0 }}>
+            <Text style={{ color: authColors.fg }}>
+              {mcpEditor.tools.length ? mcpEditor.tools.join('\n') : uiText('mobile_no_tools_returned_check_your_json_server_commands')}
+            </Text>
+          </ScrollView>}
+          <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+            {[
+              ['mobile_save_config', 'save_mcp_config'],
+              ['mobile_query_refresh_tools', 'query_mcp_tools'],
+            ].map(([label, action]) => <TouchableOpacity key={action} disabled={!mcpEditor.loaded || mcpEditor.pending}
+              onPressIn={tapHaptic} onPress={() => requestMCP(action, action === 'save_mcp_config' ? mcpEditor.text : undefined)}>
+              <Text style={[styles.authLink, { color: authColors.primary, opacity: mcpEditor.pending ? 0.55 : 1 }]}>{uiText(label)}</Text>
+            </TouchableOpacity>)}
+            <TouchableOpacity onPressIn={tapHaptic} onPress={closeMCPEditor}>
+              <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_close')}</Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>}
       </NativeModalMotion>
 
       <NativeModalMotion visible={!!embeddingKeyForm && !isLocked}>

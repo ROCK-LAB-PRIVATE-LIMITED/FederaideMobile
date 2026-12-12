@@ -47,25 +47,25 @@ export const chatMediaViewer = () => String.raw`
             });
         }
 
-        function openChatViewer(total, initialIndex, loadPage, share, pdf = false) {
+        function openChatViewer(total, initialIndex, loadPage, pdf = false, shareImage) {
             closeChatViewer();
             document.activeElement?.blur();
             const root = document.createElement('div');
-            root.className = 'chat-media-viewer';
+            root.className = pdf ? 'chat-media-viewer chat-media-viewer-pdf' : 'chat-media-viewer';
             root.setAttribute('role', 'dialog');
             root.setAttribute('aria-modal', 'true');
             root.setAttribute('aria-label', pdf ? chatMediaText.view_pdf : chatMediaText.view_image);
-            const header = activityText(root, '', 'header');
-            function button(parent, label, action) {
-                const control = activityText(parent, label, 'button');
-                control.type = 'button';
-                control.onclick = action;
-                return control;
+            if (!pdf) {
+                const header = activityText(root, '', 'header');
+                const close = activityText(header, chatMediaText.close, 'button');
+                close.type = 'button';
+                close.onclick = closeChatViewer;
+                if (shareImage) {
+                    const share = activityText(header, chatMediaText.share_image, 'button');
+                    share.type = 'button';
+                    share.onclick = shareImage;
+                }
             }
-            const close = button(header, chatMediaText.close, closeChatViewer);
-            const position = activityText(header, '');
-            position.setAttribute('aria-live', 'polite');
-            if (share) button(header, pdf ? chatMediaText.share_pdf_options : chatMediaText.share_image, () => share(viewer.index));
             const viewport = activityText(root, '');
             viewport.className = 'chat-media-viewport';
             const picture = document.createElement('img');
@@ -74,16 +74,11 @@ export const chatMediaViewer = () => String.raw`
             const message = activityText(viewport, '');
             message.className = 'chat-media-viewer-status';
             const viewer = { root, index: initialIndex, hold: 0 };
-            let previous, next;
-            if (total > 1) {
-                const navigation = activityText(root, '', 'footer');
-                previous = button(navigation, chatMediaText.previous_page, () => show(viewer.index - 1));
-                next = button(navigation, chatMediaText.next_page, () => show(viewer.index + 1));
-            }
             chatViewer = viewer;
             document.body.appendChild(root);
             window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_chat_media_viewer', open: true }));
-            close.focus({ preventScroll: true });
+            root.tabIndex = -1;
+            root.focus({ preventScroll: true });
 
             let scale = 1, x = 0, y = 0, request = 0;
             const pointers = new Map();
@@ -111,9 +106,6 @@ export const chatMediaViewer = () => String.raw`
                 const id = ++request;
                 const label = pdf ? formatMobileText(chatMediaText.pdf_page, { page: index + 1, total }) : chatMediaText.image;
                 picture.alt = label;
-                position.textContent = pdf ? label : '';
-                if (previous) previous.disabled = index === 0;
-                if (next) next.disabled = index + 1 === total;
                 picture.hidden = true;
                 message.hidden = false;
                 message.textContent = pdf ? chatMediaText.loading_pdf : chatMediaText.loading_image;
@@ -183,7 +175,8 @@ export const chatMediaViewer = () => String.raw`
                 if (!pointers.delete(event.pointerId) || pointers.size || !gesture) return;
                 if (event.type === 'pointerup' && !gesture.multiple && gesture.initialScale === 1 && total > 1) {
                     const dx = event.clientX - gesture.start.x, dy = event.clientY - gesture.start.y;
-                    if (Math.abs(dx) >= 50 && Math.abs(dx) > 1.3 * Math.abs(dy)) show(viewer.index + (dx < 0 ? 1 : -1));
+                    const distance = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+                    if (Math.abs(distance) >= 50) show(viewer.index + (distance < 0 ? 1 : -1));
                 }
                 gesture = null;
             }
@@ -191,8 +184,8 @@ export const chatMediaViewer = () => String.raw`
             viewport.addEventListener('contextmenu', event => event.preventDefault());
             root.addEventListener('keydown', event => {
                 if (event.key === 'Escape') closeChatViewer();
-                if (event.key === 'ArrowLeft') show(viewer.index - 1);
-                if (event.key === 'ArrowRight') show(viewer.index + 1);
+                if ((event.key === 'ArrowLeft' || event.key === 'ArrowUp')) show(viewer.index - 1);
+                if ((event.key === 'ArrowRight' || event.key === 'ArrowDown')) show(viewer.index + 1);
             });
             show(initialIndex);
         }

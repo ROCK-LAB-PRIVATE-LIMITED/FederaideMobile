@@ -206,7 +206,6 @@ export const chatMediaView = () => String.raw`
                     }
                 }, { rootMargin: '300px' }) : null;
 
-                const sharePage = share ? index => shareInlineMedia(path, operation === 'display_pdf' ? 'share_display' : 'share_pdf', workspace, index) : null;
                 const renderable = index => {
                     const visible = pages.children[index]?.querySelector('img');
                     if (visible?.src) return visible.src;
@@ -231,7 +230,7 @@ export const chatMediaView = () => String.raw`
                     picture.onerror = () => showPDFError(page, index, { ok: true }, () => fillPage(page, index));
                     picture.src = image.data;
                     if (share) makeInlineMediaShareable(picture, path, operation === 'display_pdf' ? 'share_display' : 'share_pdf', workspace, index);
-                    bindChatMediaViewer(picture, () => openChatViewer(first.total, index, renderable, sharePage, true));
+                    bindChatMediaViewer(picture, () => openChatViewer(first.total, index, renderable, true));
                     page.appendChild(picture);
                     if (!warning && (image.missingFonts || image.rendererDetail)) {
                         const message = image.missingFonts ? chatMediaText.pdf_missing_fonts : chatMediaText.pdf_basic_renderer;
@@ -322,7 +321,7 @@ export const chatMediaView = () => String.raw`
                 };
                 image.src = result.data;
                 makeInlineMediaShareable(image, id, 'share_display', workspace);
-                bindChatMediaViewer(image, () => openChatViewer(1, 0, () => result.data,
+                bindChatMediaViewer(image, () => openChatViewer(1, 0, () => result.data, false,
                     () => shareInlineMedia(id, 'share_display', workspace)));
                 container.appendChild(image);
             });

@@ -321,8 +321,10 @@ func (b *bridge) handle(req request) event {
 			return failure("unknown_agent", nil)
 		}
 		names := []string{"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal"}
+		mcpTools := make(map[string]event)
 		for _, tool := range engine.MCP.AllTools() {
 			names = append(names, tool.Name)
+			mcpTools[tool.Name] = event{"server": tool.ServerName, "name": tool.RemoteName}
 		}
 		permissions := make(map[string]string, len(names))
 		for _, name := range names {
@@ -336,7 +338,7 @@ func (b *bridge) handle(req request) event {
 			}
 		}
 		agent.SubagentMaxTokens = agent.SubagentContextLimit()
-		return event{"ok": true, "agent": agent, "tools": names, "tool_permissions": permissions}
+		return event{"ok": true, "agent": agent, "tools": names, "tool_permissions": permissions, "mcp_tools": mcpTools}
 	case "save_agent_data", "patch_agent_settings":
 		return b.saveAgent(req)
 	case "delete_agent":

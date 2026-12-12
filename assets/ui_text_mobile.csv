@@ -2504,3 +2504,6 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_media_close","Close viewer","দর্শক বন্ধ করুন","व्यूअर बंद करें"
 "mobile_media_previous_page","Previous page","আগের পৃষ্ঠা","पिछला पेज"
 "mobile_media_next_page","Next page","পরের পৃষ্ঠা","अगला पेज"
+"mobile_mcp_json_editor","MCP configuration JSON","MCP কনফিগারেশনের JSON","MCP कॉन्फ़िगरेशन JSON"
+"mobile_tools_builtin","Built-in tools","অন্তর্নির্মিত টুল","बिल्ट-इन टूल"
+"mobile_mcp_all_server_tools","Toggle all tools for {server}","{server}-এর সব টুল চালু বা বন্ধ করুন","{server} के सभी टूल चालू या बंद करें"

@@ -147,7 +147,7 @@ func runMobileDisplayMCP(ctx context.Context) error {
 	server := sdk.NewServer(&sdk.Implementation{Name: "federaide-mobile", Version: "1.0"}, nil)
 	sdk.AddTool(server, &sdk.Tool{
 		Name: mobileDisplayTool, Title: "Show image",
-		Description: "Display an image or PDF immediately in the Android conversation, including in compact tool view. Supply path, base64, or command. For a command, use path for its generated file or emit a base64 image or PDF on the final nonempty stdout line.",
+		Description: "Display an image or PDF immediately in the Android conversation, including in compact tool view. A successful renderpdf call already previews its PDF in Android, so do not call this tool for the same file. Supply path, base64, or command. For a command, use path for its generated file or emit a base64 image or PDF on the final nonempty stdout line.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, args displayImageArgs) (*sdk.CallToolResult, any, error) {
 		workspace, err := os.ReadFile(displayWorkspaceFile())
 		if err != nil {

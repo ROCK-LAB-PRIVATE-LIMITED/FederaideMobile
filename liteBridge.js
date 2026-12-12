@@ -228,20 +228,11 @@ export function webEvents(message) {
           ...statusEvents(message.status, true),
         ] : [{ type: 'log', content: error }];
       case 'get_agent':
-        return ok ? [{ type: 'agent_data', data: message.agent, all_tools: message.tools, tool_permissions: message.tool_permissions }] : [{ type: 'log', content: error }];
-      case 'save_mcp_config':
-        return [{ type: 'mcp_save_status', status: ok ? 'success' : 'error', error }];
-      case 'query_mcp_tools':
-        return [{
-          type: 'mcp_query_status', status: ok ? 'done' : 'error', error,
-          tools: message.tools?.map(name => ({ name, description: '' })),
-        }];
+        return ok ? [{ type: 'agent_data', data: message.agent, all_tools: message.tools, tool_permissions: message.tool_permissions, mcp_tools: message.mcp_tools }] : [{ type: 'log', content: error }];
       case 'get_mcp_commands':
         return ok ? [{ type: 'mcp_commands', tools: message.tools, servers: message.servers }] : [];
       case 'mcp_command':
         return [{ type: 'notice', content: ok ? uiText('mobile_lite_mcp_updated') : error }];
-      case 'get_mcp_config':
-        return ok ? [{ type: 'mcp_config_data', config: message.config }] : [{ type: 'log', content: error }];
       case 'get_inner_life':
         return ok ? [{ type: 'inner_life_data', data: message.data }] : [{ type: 'inner_life_error', error, value: message.value }];
       case 'save_global_settings':

@@ -201,12 +201,19 @@ test('one inline PDF contains every page and its full-screen viewer handles swip
         pages.children[1].children[0].dispatch('pointerdown', pointer(1, 200, 90));
         hold();
         assert.equal(chatViewer.index, 1);
-        const viewport = chatViewer.root.children[1];
+        assert.equal(chatViewer.root.children.length, 1);
+        const viewport = chatViewer.root.children[0];
         const picture = viewport.children[0];
         picture.offsetWidth = picture.offsetHeight = 100;
         viewport.clientWidth = viewport.clientHeight = 100;
         viewport.dispatch('pointerdown', pointer(1, 100, 90));
         viewport.dispatch('pointerup', pointer(1, 220, 90));
+        assert.equal(chatViewer.index, 0);
+        viewport.dispatch('pointerdown', pointer(1, 100, 230));
+        viewport.dispatch('pointerup', pointer(1, 100, 100));
+        assert.equal(chatViewer.index, 1);
+        viewport.dispatch('pointerdown', pointer(1, 100, 100));
+        viewport.dispatch('pointerup', pointer(1, 100, 230));
         assert.equal(chatViewer.index, 0);
         viewport.dispatch('pointerdown', pointer(1, 80, 100));
         viewport.dispatch('pointerdown', pointer(2, 120, 100));
@@ -1456,4 +1463,15 @@ test('agent slash commands offer localized yes and no and save booleans', () => 
             assert.equal(requests.length, count);
         `);
     }
+});
+
+test('MCP tool group metadata reaches the agent editor without relaying private MCP configuration', () => {
+    const evaluate = surface('liteBridge');
+    evaluate(`
+        const tools = { mcp_one_list: { server: 'one', name: 'list' }, mcp_two_list: { server: 'two', name: 'list' } };
+        const [agent] = webEvents({ type: 'response', action: 'get_agent', ok: true, mcp_tools: tools });
+        assert.deepEqual(agent.mcp_tools, tools);
+        const visibility = webEvents({ type: 'response', action: 'get_mcp_config', ok: true, config: 'private-config-fixture' });
+        assert.equal(JSON.stringify(visibility).includes('private-config-fixture'), false);
+    `);
 });
