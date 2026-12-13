@@ -32,6 +32,12 @@ type bridgeHooks struct {
 	paths           atomic.Pointer[config.Paths]
 	terminalWatches map[[2]string]func()
 	voiceReplies    map[string]voiceReply
+	voiceStreams    map[string]voiceStream
+}
+
+type voiceStream struct {
+	text  string
+	lines int
 }
 
 type voiceReply struct {
@@ -135,15 +141,55 @@ func (h *bridgeHooks) OnProviderRetry(retry *react.ProviderRetry, waiting bool) 
 }
 
 func (h *bridgeHooks) OnAIMessageStart(agent, color string) {
+	h.mu.Lock()
+	delete(h.voiceStreams, agent)
+	h.mu.Unlock()
 	h.emit(event{"type": "ai_start", "agent": agent, "color": color})
 }
 
 func (h *bridgeHooks) OnAIMessageDelta(agent, fullText string) {
 	h.emit(event{"type": "ai_delta", "agent": agent, "content": fullText})
+	h.emitVoiceParagraphs(agent, fullText, false)
 }
 
 func (h *bridgeHooks) OnAIMessageEnd(agent string) {
+	h.mu.Lock()
+	stream := h.voiceStreams[agent]
+	h.mu.Unlock()
+	h.emitVoiceParagraphs(agent, stream.text, true)
 	h.emit(event{"type": "ai_end", "agent": agent})
+}
+
+func (h *bridgeHooks) emitVoiceParagraphs(agent, text string, final bool) {
+	h.mu.Lock()
+	stream := h.voiceStreams[agent]
+	if !final {
+		if h.voiceStreams == nil {
+			h.voiceStreams = make(map[string]voiceStream)
+		}
+		seen := min(len(stream.text), len(text))
+		stream.text = text
+		h.voiceStreams[agent] = stream
+		if !strings.ContainsAny(text[seen:], "\r\n") {
+			h.mu.Unlock()
+			return
+		}
+	}
+	parts := speechParagraphs(text, final)
+	var fresh []string
+	if len(parts) > stream.lines {
+		fresh = parts[stream.lines:]
+		stream.lines = len(parts)
+	}
+	if final {
+		delete(h.voiceStreams, agent)
+	} else {
+		h.voiceStreams[agent] = stream
+	}
+	h.mu.Unlock()
+	if len(fresh) != 0 {
+		h.emit(event{"type": "voice_paragraphs", "agent": agent, "paragraphs": fresh})
+	}
 }
 
 func (h *bridgeHooks) OnThought(agent, thought string) {

@@ -33,6 +33,7 @@ type voiceProfile struct {
 	Account   string `json:"account,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Voice     string `json:"voice,omitempty"`
+	Sentences bool   `json:"sentences,omitempty"`
 	Auto      bool   `json:"auto,omitempty"`
 	Affect    bool   `json:"affect,omitempty"`
 	APIKey    string `json:"api_key,omitempty"`
@@ -44,17 +45,19 @@ type voiceProfile struct {
 }
 
 type voiceSettings struct {
-	Speech         map[string]voiceProfile `json:"speech"`
-	Dictation      voiceProfile            `json:"dictation"`
-	AgentDictation map[string]voiceProfile `json:"agent_dictation,omitempty"`
-	ElevenLabsKey  string                  `json:"elevenlabs_speech_key,omitempty"`
-	FedVoiceKeys   map[string]string       `json:"fedvoice_keys,omitempty"`
-	FedVoice       voiceProfile            `json:"fedvoice_connection,omitempty"`
+	Speech          map[string]voiceProfile            `json:"speech"`
+	SpeechRoutes    map[string]map[string]voiceProfile `json:"speech_routes,omitempty"`
+	DictationRoutes map[string]map[string]voiceProfile `json:"dictation_routes,omitempty"`
+	Dictation       voiceProfile                       `json:"dictation"`
+	AgentDictation  map[string]voiceProfile            `json:"agent_dictation,omitempty"`
+	ElevenLabsKey   string                             `json:"elevenlabs_speech_key,omitempty"`
+	FedVoiceKeys    map[string]string                  `json:"fedvoice_keys,omitempty"`
+	FedVoice        voiceProfile                       `json:"fedvoice_connection,omitempty"`
 }
 
 func publicVoiceProfile(p voiceProfile) event {
 	return event{"provider": p.Provider, "endpoint": p.Endpoint, "account": p.Account, "model": p.Model, "voice": p.Voice, "ca_path": p.CAPath, "language": p.Language,
-		"auto": p.Auto, "affect": p.Affect, "has_key": p.APIKey != "", "disabled": p.Disabled}
+		"auto": p.Auto, "affect": p.Affect, "sentences": p.Sentences, "has_key": p.APIKey != "", "disabled": p.Disabled}
 }
 
 func (s voiceSettings) withTeamKey(p voiceProfile) voiceProfile {
@@ -89,7 +92,57 @@ func (s voiceSettings) dictationProfile(agent string) voiceProfile {
 	if !saved {
 		profile = s.Dictation
 	}
+	if profile.Dedicated {
+		return profile
+	}
 	return s.withTeamKey(profile)
+}
+
+func (s voiceSettings) speechRoute(agent, provider string) voiceProfile {
+	if active := s.speechProfile(agent); active.Provider == provider {
+		return active
+	}
+	return s.SpeechRoutes[agent][provider]
+}
+
+func (s voiceSettings) dictationRoute(agent, provider string) voiceProfile {
+	if active := s.dictationProfile(agent); active.Provider == provider {
+		return active
+	}
+	if saved := s.DictationRoutes[agent][provider]; saved.Provider != "" {
+		if saved.Provider == elevenlabs.Provider {
+			saved.APIKey = s.ElevenLabsKey
+		}
+		return saved
+	}
+	return voiceProfile{Provider: provider}
+}
+
+func (s voiceSettings) publicVoiceRoutes(agent string, dictation bool) map[string]event {
+	routes := make(map[string]event)
+	for _, provider := range []string{"fedvoice", elevenlabs.Provider} {
+		profile := s.speechRoute(agent, provider)
+		if dictation {
+			profile = s.dictationRoute(agent, provider)
+		}
+		if profile.Provider != "" && (!dictation || profile.Model != "" || profile.Endpoint != "") {
+			routes[provider] = publicVoiceProfile(profile)
+		}
+	}
+	return routes
+}
+
+func rememberVoiceRoute(routes *map[string]map[string]voiceProfile, agent string, p voiceProfile) {
+	if p.Provider == "" {
+		return
+	}
+	if *routes == nil {
+		*routes = make(map[string]map[string]voiceProfile)
+	}
+	if (*routes)[agent] == nil {
+		(*routes)[agent] = make(map[string]voiceProfile)
+	}
+	(*routes)[agent][p.Provider] = p
 }
 
 func (s voiceSettings) publicSpeechProfile(agent string) event {
@@ -124,16 +177,35 @@ func (s *voiceSettings) migrateElevenLabsKeys() {
 
 func (s *voiceSettings) saveProfile(agent string, dictation bool, p voiceProfile, clearKey bool) event {
 	if !dictation {
+		previous := s.speechProfile(agent)
+		p.Dedicated = true
+		if clearKey {
+			p.APIKey = ""
+		} else if p.APIKey == "" {
+			p.APIKey = s.speechKey(agent, p)
+		}
+		rememberVoiceRoute(&s.SpeechRoutes, agent, previous)
+		rememberVoiceRoute(&s.SpeechRoutes, agent, p)
+		if previous.Provider == "" || previous.Provider == p.Provider || !p.Disabled {
+			if s.Speech == nil {
+				s.Speech = make(map[string]voiceProfile)
+			}
+			s.Speech[agent] = p
+		}
+		return s.publicSpeechProfile(agent)
+	}
+	previous := s.dictationProfile(agent)
+	if previous.Provider == elevenlabs.Provider {
+		previous.APIKey = ""
+	}
+	rememberVoiceRoute(&s.DictationRoutes, agent, previous)
+
+	if p.Provider == "fedvoice" {
+		s.saveFedVoiceConnection(p, clearKey)
 		p.Dedicated = true
 		if clearKey {
 			p.APIKey = ""
 		}
-		s.Speech[agent] = p
-		return publicVoiceProfile(p)
-	}
-	if p.Provider == "fedvoice" {
-		s.saveFedVoiceConnection(p, clearKey)
-		p.APIKey = ""
 	}
 	if p.Provider == elevenlabs.Provider {
 		if clearKey {
@@ -147,7 +219,12 @@ func (s *voiceSettings) saveProfile(agent string, dictation bool, p voiceProfile
 		s.AgentDictation = make(map[string]voiceProfile)
 	}
 	s.AgentDictation[agent] = p
-	return publicVoiceProfile(s.withTeamKey(p))
+	saved := s.dictationProfile(agent)
+	if saved.Provider == elevenlabs.Provider {
+		saved.APIKey = ""
+	}
+	rememberVoiceRoute(&s.DictationRoutes, agent, saved)
+	return publicVoiceProfile(s.dictationProfile(agent))
 }
 
 func (s *voiceSettings) saveFedVoiceConnection(p voiceProfile, clearKey bool) {
@@ -169,10 +246,7 @@ type fedVoiceFormSettings struct {
 
 func (s *voiceSettings) saveFedVoiceForm(agent string, form fedVoiceFormSettings, clearKey bool) {
 	form.Disabled = !form.SpeechEnabled
-	previous := s.speechProfile(agent)
-	if form.Disabled && previous.Provider == elevenlabs.Provider {
-		return
-	}
+	previous := s.speechRoute(agent, "fedvoice")
 	if sameSpeechConnection(previous, form.voiceProfile) {
 		if form.Voice == "" {
 			form.Voice = previous.Voice
@@ -189,7 +263,7 @@ func sameSpeechConnection(previous, next voiceProfile) bool {
 }
 
 func (s voiceSettings) speechKey(agent string, profile voiceProfile) string {
-	previous := s.speechProfile(agent)
+	previous := s.speechRoute(agent, profile.Provider)
 	if previous.Provider != "" {
 		if sameSpeechConnection(previous, profile) {
 			return previous.APIKey
@@ -322,6 +396,16 @@ func validFedVoiceLanguage(language string, dictation bool) bool {
 	return slices.Contains([]string{"en", "zh", "de", "it", "pt", "es", "ja", "ko", "fr", "ru"}, language)
 }
 
+func referenceAgents(team string, agents []string) []string {
+	var available []string
+	for _, agent := range agents {
+		if latestElevenLabsWAV(team, agent) != "" {
+			available = append(available, agent)
+		}
+	}
+	return available
+}
+
 func (b *bridge) voice(req request) event {
 	if req.Action == "voice_transcribe_cancel" {
 		if req.CallID != "" && req.CallID == b.voiceTranscriptionID && b.voiceTranscriptionCancel != nil {
@@ -345,16 +429,20 @@ func (b *bridge) voice(req request) event {
 	case "voice_get":
 		speech := make(map[string]event)
 		dictation := make(map[string]event)
+		speechRoutes, dictationRoutes := make(map[string]map[string]event), make(map[string]map[string]event)
 		var agents []string
 		for _, agent := range engine.Agents.AllAgents() {
 			agents = append(agents, agent.Name)
 			speech[agent.Name] = settings.publicSpeechProfile(agent.Name)
 			dictation[agent.Name] = publicVoiceProfile(settings.dictationProfile(agent.Name))
+			speechRoutes[agent.Name] = settings.publicVoiceRoutes(agent.Name, false)
+			dictationRoutes[agent.Name] = settings.publicVoiceRoutes(agent.Name, true)
 		}
 		return event{"ok": true, "team": team, "operation": req.Operation, "agents": agents, "active_agent": engine.ActiveAgent().Name,
 			"speech": speech, "elevenlabs_shared_key": settings.ElevenLabsKey != "", "fedvoice_default": fedvoice.DefaultServer,
 			"fedvoice_connection": publicVoiceProfile(settings.withTeamKey(settings.FedVoice)),
-			"dictation":           dictation}
+			"dictation":           dictation, "speech_routes": speechRoutes, "dictation_routes": dictationRoutes,
+			"reference_agents": referenceAgents(team, agents)}
 	case "voice_save":
 		if req.Path != team {
 			return failure("voice_invalid", nil)
@@ -375,10 +463,18 @@ func (b *bridge) voice(req request) event {
 		if err := p.loadCA(engine.Paths.WorkspaceDir()); err != nil {
 			return failure("voice_cert_invalid", nil)
 		}
-		unchangedConnection := p.APIKey == "" && p.Endpoint == settings.FedVoice.Endpoint &&
-			p.Account == settings.FedVoice.Account && p.CAPath == settings.FedVoice.CAPath
+		unchangedConnection := false
+		if dictation && p.Provider == "fedvoice" && p.APIKey == "" && !req.Purge {
+			previous := settings.dictationRoute(req.Name, p.Provider)
+			if sameSpeechConnection(previous, p) && previous.CAPath == p.CAPath && previous.APIKey != "" {
+				p.APIKey = previous.APIKey
+				unchangedConnection = true
+			} else if p.Endpoint == settings.FedVoice.Endpoint && p.Account == settings.FedVoice.Account {
+				p.APIKey = settings.FedVoiceKeys[p.Endpoint]
+			}
+		}
 		if !dictation {
-			previous := settings.speechProfile(req.Name)
+			previous := settings.speechRoute(req.Name, p.Provider)
 			unchangedConnection = p.APIKey == "" && sameSpeechConnection(previous, p) && previous.CAPath == p.CAPath
 			if p.APIKey == "" && !req.Purge {
 				p.APIKey = settings.speechKey(req.Name, p)
@@ -386,11 +482,6 @@ func (b *bridge) voice(req request) event {
 			unchangedConnection = unchangedConnection && p.APIKey != ""
 		}
 		if p.Provider == "fedvoice" && !req.Purge && !unchangedConnection && (!fedVoiceForm || form.SpeechEnabled || p.APIKey != "") {
-			if p.APIKey == "" {
-				if dictation {
-					p.APIKey = settings.FedVoiceKeys[p.Endpoint]
-				}
-			}
 			client, err := fedVoiceClient(p)
 			if err != nil {
 				return voiceFailure(err)
@@ -418,6 +509,7 @@ func (b *bridge) voice(req request) event {
 			return failure("voice_failed", nil)
 		}
 		return event{"ok": true, "team": team, "operation": req.Operation, "agent": req.Name, "profile": public,
+			"speech_routes": settings.publicVoiceRoutes(req.Name, false), "dictation_routes": settings.publicVoiceRoutes(req.Name, true),
 			"elevenlabs_shared_key": settings.ElevenLabsKey != "", "fedvoice_connection": publicVoiceProfile(settings.withTeamKey(settings.FedVoice))}
 	}
 	if req.Action != "voice_models" && req.SessionID != sessionID {
@@ -440,8 +532,19 @@ func (b *bridge) voice(req request) event {
 		}
 	}
 	if req.Action == "voice_speak" {
+		if req.Operation == "prepare_paragraphs" {
+			if profile.Provider == "" || profile.Disabled || !profile.Sentences {
+				return event{"ok": true, "ignored": true}
+			}
+			return event{"ok": true, "paragraphs": speechParagraphs(req.Text, true)}
+		}
 		text = fedvoice.SpokenText(req.Text)
-		if profile.Provider == "" || profile.Disabled || text == "" || req.Operation == "auto" && !profile.Auto {
+		if profile.Sentences && req.Operation != "paragraph" && req.Operation != "manual_paragraph" {
+			text = strings.Join(speechParagraphs(req.Text, true), "\n")
+		}
+		automatic := req.Operation == "auto" || req.Operation == "paragraph"
+		if profile.Provider == "" || profile.Disabled || text == "" || automatic && !profile.Auto ||
+			(req.Operation == "paragraph" || req.Operation == "manual_paragraph") && !profile.Sentences {
 			return event{"ok": true, "ignored": true}
 		}
 		if req.Operation == "auto" {
@@ -609,7 +712,7 @@ func speakFedVoice(ctx context.Context, p voiceProfile, agent config.AgentConfig
 	if p.Affect && capabilities.Speech.Directions && capabilities.Speech.Model == "voxcpm2" {
 		direction = fedvoice.Vocalisation(ctx, modelClient, pacer, agent, text, snapshot)
 	}
-	return writeVoiceClips(text, 650, ".wav", func(chunk string) ([]byte, error) {
+	return writeVoiceClips(text, p.Sentences, ".wav", func(chunk string) ([]byte, error) {
 		audio, err := client.Synthesize(ctx, fedvoice.Speech{Voice: id, Input: chunk, Lang: p.Language, Instructions: direction})
 		if errors.Is(err, fedvoice.ErrGuidanceUnavailable) {
 			direction = ""
@@ -624,8 +727,12 @@ func speakElevenLabs(ctx context.Context, p voiceProfile, agent config.AgentConf
 	if snapshot != nil {
 		speed = elevenlabs.MoodSpeed(snapshot.Label)
 	}
-	cache, _ := json.Marshal([]any{elevenlabs.Provider, p.Endpoint, sha256.Sum256([]byte(p.APIKey)), p.Voice, p.Model, speed, text})
-	return cachedSpeech(ctx, team, session, agent.Name, string(cache), func() event {
+	var layout any = false
+	if p.Sentences {
+		layout = "paragraph"
+	}
+	cache, _ := json.Marshal([]any{elevenlabs.Provider, p.Endpoint, sha256.Sum256([]byte(p.APIKey)), p.Voice, p.Model, speed, text, layout, "wav"})
+	result := cachedSpeech(ctx, team, session, agent.Name, string(cache), func() event {
 		client, err := newElevenLabsSpeechClient(p)
 		if err != nil {
 			return voiceFailure(err)
@@ -634,20 +741,29 @@ func speakElevenLabs(ctx context.Context, p voiceProfile, agent config.AgentConf
 		if err != nil {
 			return voiceFailure(err)
 		}
-		return writeVoiceClips(text, 2000, ".mp3", func(chunk string) ([]byte, error) {
+		return writeVoiceClips(text, p.Sentences, ".wav", func(chunk string) ([]byte, error) {
 			return client.Synthesize(ctx, chunk, id, p.Model, speed)
 		})
 	})
+	if paths, ok := result["audio_paths"].([]string); result["ok"] == true && ok && len(paths) > 0 {
+		rememberElevenLabsReference(team, agent.Name, paths[0])
+		result["reference_agent"] = agent.Name
+	}
+	return result
 }
 
-func writeVoiceClips(text string, limit int, suffix string, generate func(string) ([]byte, error)) event {
+func writeVoiceClips(text string, byParagraph bool, suffix string, generate func(string) ([]byte, error)) event {
 	cache := os.Getenv("CACHE_DIR")
 	if cache == "" {
 		return failure("voice_failed", nil)
 	}
 	var paths []string
 	result := event{"ok": true}
-	for _, chunk := range fedvoice.SpeechChunks(text, limit) {
+	parts := []string{strings.TrimSpace(text)}
+	if byParagraph {
+		parts = speechParagraphs(text, true)
+	}
+	for _, chunk := range parts {
 		audio, err := generate(chunk)
 		if err != nil {
 			result = voiceFailure(err)

@@ -37,7 +37,11 @@ func (s voiceSettings) fedVoiceForm(req request, dictation bool) (voiceProfile, 
 	p, valid := normalizeVoiceProfile(p, dictation)
 	if valid && p.APIKey == "" {
 		if dictation {
-			p.APIKey = s.FedVoiceKeys[p.Endpoint]
+			if previous := s.dictationRoute(req.Name, p.Provider); sameSpeechConnection(previous, p) {
+				p.APIKey = previous.APIKey
+			} else if p.Endpoint == s.FedVoice.Endpoint && p.Account == s.FedVoice.Account {
+				p.APIKey = s.FedVoiceKeys[p.Endpoint]
+			}
 		} else {
 			p.APIKey = s.speechKey(req.Name, p)
 		}
@@ -127,7 +131,7 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 
 	name, directions := fedvoice.AgentVoiceID(agent.Name), strings.TrimSpace(req.Config)
 	if req.Operation == "design" && (sample == "" || directions == "" || utf8.RuneCountInString(directions) > 1000) ||
-		req.Operation != "design" && req.Operation != "reference" {
+		req.Operation != "design" && req.Operation != "reference" && req.Operation != "elevenlabs_reference" {
 		return failure("voice_invalid", nil)
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
@@ -147,12 +151,21 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 		defer cancel()
 		var audio []byte
 		var err error
-		if req.Operation == "reference" {
-			audio, err = readWorkspaceVoice(workspace, req.SourcePath)
+		switch req.Operation {
+		case "reference", "elevenlabs_reference":
+			if req.Operation == "reference" {
+				audio, err = readWorkspaceVoice(workspace, req.SourcePath)
+			} else {
+				path := latestElevenLabsWAV(team, agent.Name)
+				if path == "" {
+					return failure("voice_no_elevenlabs_reference", nil)
+				}
+				audio, err = readElevenLabsReference(path)
+			}
 			if err != nil {
 				return failure("voice_reference_invalid", nil)
 			}
-		} else {
+		default:
 			client, connectErr := fedVoiceClient(profile)
 			if connectErr != nil {
 				return voiceFailure(connectErr)

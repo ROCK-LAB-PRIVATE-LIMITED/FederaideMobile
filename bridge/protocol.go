@@ -248,7 +248,14 @@ func (b *bridge) handle(req request) event {
 	case "voice_get", "voice_save", "voice_speak", "voice_models", "voice_transcribe", "voice_transcribe_cancel",
 		"voice_preview", "voice_draft", "voice_draft_replay", "voice_draft_accept", "voice_draft_discard":
 		return b.voice(req)
-	case "get_status", "get_turn_status", "ui_ready", "keyring_reset", "keyring_unlock", "keyring_initialize":
+	case "keyring_unlock":
+		if req.Operation == "resume" {
+			result := b.resumeSession()
+			result["resumed_chat"] = true
+			return result
+		}
+		return event{"ok": true, "status": b.status()}
+	case "get_status", "get_turn_status", "ui_ready", "keyring_reset", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
 	case "appearance_download_font", "appearance_list_fonts", "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":
 		result := b.appearance(req)

@@ -1501,47 +1501,108 @@ test('first agent picks one of ten complete localized FedLite identities', () =>
     assert.match(source, /htmlText\(starterPersona.backstory\)/);
 });
 
-test('biometric unlock submits the stored password or reveals manual fallback, keeping generated passwords native', async () => {
-    const evaluate = surface('liteBridge');
+test('device keyring requires a screen lock and uses Android authentication before touching the secret', async () => {
+    const evaluate = surface('deviceKeyring', 'liteBridge');
     evaluate(`
-        const useCallback = callback => callback;
-        const biometricPrompt = { current: false }, pendingUnlock = { current: null };
-        let pending, fallback, remember = true, error, secret;
-        const setAuthPending = value => { pending = value; };
-        const setPasswordFallback = value => { fallback = value; };
-        const setRememberPassword = value => { remember = value; };
-        const setAuthError = value => { error = value; };
-        const unlock = async (...args) => { pendingUnlock.current = args; };
-        let reject = false;
-        const SecureStore = { async getItemAsync() { if (reject) throw Error('cancelled'); return secret; } };
+        let secure = false, result = { success: true }, allowPIN = true, requirePIN = false;
+        const calls = [];
+        const native = {
+            hasDeviceScreenLock: async () => secure,
+            confirmDeviceCredential: async title => { calls.push('pin'); return allowPIN; },
+        };
+        const auth = { authenticateAsync: async opts => {
+            calls.push('authenticate');
+            assert.equal(opts.disableDeviceFallback, false);
+            assert.equal(opts.biometricsSecurityLevel, 'strong');
+            return result;
+        } };
+        const operation = async () => {
+            calls.push('keystore');
+            if (requirePIN && !calls.includes('pin')) {
+                throw Object.assign(new Error(), { code: 'DEVICE_KEYRING_REAUTH' });
+            }
+            return 'fixture';
+        };
+    `);
+    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).status, 'screen_lock_required');
+    evaluate(`assert.deepEqual(calls, []); secure = true;`);
+    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).value, 'fixture');
+    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate', 'keystore']); result = { success: false, error: 'user_cancel' };`);
+    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).status, 'cancelled');
+    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate']); result = { success: false, error: 'not_enrolled' };`);
+    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).value, 'fixture');
+    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate', 'pin', 'keystore']); result = { success: true }; requirePIN = true;`);
+    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).value, 'fixture');
+    evaluate(`
+        assert.deepEqual(calls, ['authenticate', 'keystore', 'pin', 'keystore']);
+        assert.equal(requestForWebView({ action: 'keyring_initialize' }), null);
+        assert.equal(requestForWebView({ action: 'keyring_unlock', operation: 'resume' }), null);
+        assert.deepEqual(webEvents({ type: 'response', action: 'keyring_generate', ok: true, password: 'fixture' }), []);
+        const messages = webEvents({ type: 'response', action: 'keyring_unlock', ok: true, resumed_chat: true,
+            status: { agents: [], session_id: 'saved', mode: 'PLAN' },
+            messages: [{ role: 'agent', content: 'previous reply' }] });
+        assert.equal(messages[0].type, 'clear_chat');
+        assert.equal(messages[2].silent, true);
+        assert.equal(messages[2].content, 'previous reply');
+        for (const language of ['en', 'bn', 'hi']) {
+            for (const key of ['get_started', 'welcome_back', 'resume', 'setup', 'unlock']) {
+                assert.ok(catalog[language]['mobile_device_keyring_' + key]);
+            }
+        }
     `);
     const app = read('App.js');
-    const start = app.indexOf('  const triggerBiometricUnlock');
-    evaluate(app.slice(start, app.indexOf('\n  useEffect', start)));
-    await evaluate('triggerBiometricUnlock()');
-    evaluate(`
-        assert.equal(pending, false);
-        assert.equal(fallback, true);
-        assert.equal(remember, false);
-        assert.equal(error, uiText('mobile_lite_biometric_not_set'));
-        fallback = false;
-        reject = true;
-    `);
-    await evaluate('triggerBiometricUnlock()');
-    evaluate(`
-        assert.equal(fallback, true);
-        assert.equal(error, uiText('mobile_keyring_biometric_fallback'));
-        fallback = false;
-        reject = false;
-        secret = 'fixture';
-    `);
-    await evaluate('triggerBiometricUnlock()');
-    evaluate(`
-        assert.deepEqual(pendingUnlock.current, ['fixture', false, false, false, true]);
-        assert.equal(fallback, false);
-        assert.deepEqual(webEvents({ type: 'response', action: 'keyring_generate', ok: true, password: 'fixture' }), []);
-        assert.equal(requestForWebView({ action: 'keyring_generate' }), null);
-    `);
-    assert.match(app, /\[rememberPassword, setRememberPassword\] = useState\(true\)/);
     assert.match(app, /setUILanguage\(message.ui_language\)[\s\S]*?setIsInitializing\(false\)/);
+    assert.match(app, /onPress=\{\(\) => startDeviceUnlock\(true\)\}/);
+});
+
+
+test('paragraph speech requests the next clip while native audio is still playing', () => {
+    const runtime = vm.createContext({
+        assert, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+        uiText: key => key,
+        useCallback: fn => fn,
+        useEffect: fn => fn(),
+        useState: initial => [initial, () => {}],
+        useRef: current => ({ current }),
+    });
+    const controller = read('voice.js').split('export function VoicePanel')[0]
+        .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+    vm.runInContext(controller, runtime);
+    vm.runInContext(`
+        const events = [];
+        const native = {
+            stopVoiceAudio: async () => {},
+            playVoiceAudio: path => {
+                events.push(path);
+                return new Promise(() => {});
+            },
+        };
+        const sent = [];
+        const voice = useVoice(native, async (data, _, id) => {
+            sent.push({ ...data, id });
+            if (data.action === 'voice_speak') events.push(data.text);
+        }, () => {});
+        voice.receive({ status: { team: '/team', session_id: 'chat' } });
+        voice.receive({ type: 'response', action: 'voice_get', ok: true, team: '/team',
+            speech: { Rita: { provider: 'fedvoice', sentences: true, auto: true } } });
+        voice.setEnabled(true);
+        voice.queueParagraphs('Rita', ['First. Still first.']);
+        const first = sent.at(-1);
+        assert.equal(first.operation, 'paragraph');
+        assert.equal(first.text, 'First. Still first.');
+        voice.queueParagraphs('Rita', ['Second']);
+        assert.equal(sent.at(-1), first);
+        voice.receive({ type: 'response', action: first.action, id: first.id, ok: true, audio_paths: ['/first.wav'] });
+        assert.deepEqual(events, ['First. Still first.', '/first.wav', 'Second']);
+        const second = sent.at(-1);
+        voice.speak('Rita', 'First. Still first.\\nSecond', true);
+        assert.equal(sent.at(-1), second, 'the final event must not replay paragraphs');
+        voice.receive({ type: 'response', action: second.action, id: second.id, ok: true, audio_paths: ['/second.wav'] });
+        voice.speak('Rita', 'Manual\\nPlayback');
+        const manual = sent.at(-1);
+        assert.equal(manual.operation, 'prepare_paragraphs');
+        voice.receive({ type: 'response', action: manual.action, id: manual.id, ok: true, paragraphs: ['Manual', 'Playback'] });
+        assert.equal(sent.at(-1).operation, 'manual_paragraph');
+        assert.equal(sent.at(-1).text, 'Manual');
+    `, runtime);
 });

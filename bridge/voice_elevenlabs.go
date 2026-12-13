@@ -37,9 +37,6 @@ func newElevenLabsSpeechClient(profile voiceProfile) (elevenLabsSpeechClient, er
 	if err != nil {
 		return nil, err
 	}
-	if endpoint == elevenLabsSpeechDefault {
-		return elevenlabs.NewClient(profile.APIKey)
-	}
 	if profile.APIKey == "" {
 		return nil, elevenlabs.ErrKey
 	}
@@ -49,8 +46,7 @@ func newElevenLabsSpeechClient(profile voiceProfile) (elevenLabsSpeechClient, er
 	}}, nil
 }
 
-// The pinned FedLite client handles the official endpoint. This adapter
-// supports the same speech API on a custom origin without affecting dictation.
+// Use the same WAV speech requests on the official API and compatible origins.
 type elevenLabsSpeechProxy struct {
 	endpoint, key string
 	http          *http.Client
@@ -135,11 +131,11 @@ func (p *elevenLabsSpeechProxy) Synthesize(ctx context.Context, text, id, model 
 	if err != nil {
 		return nil, err
 	}
-	audio, err := p.request(ctx, http.MethodPost, "/v1/text-to-speech/"+id+"?output_format=mp3_44100_128", payload, elevenlabs.MP3Limit)
+	audio, err := p.request(ctx, http.MethodPost, "/v1/text-to-speech/"+id+"?output_format=wav_24000", payload, 32<<20)
 	if err != nil {
 		return nil, err
 	}
-	if len(audio) < 3 || !(bytes.HasPrefix(audio, []byte("ID3")) || audio[0] == 0xff && audio[1]&0xe0 == 0xe0) {
+	if len(audio) < 44 || string(audio[:4]) != "RIFF" || string(audio[8:12]) != "WAVE" {
 		return nil, elevenlabs.ErrResponse
 	}
 	return audio, nil

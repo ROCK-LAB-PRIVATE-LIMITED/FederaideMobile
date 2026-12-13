@@ -19,6 +19,8 @@
 package com.federaide.terminal
 
 import android.app.Activity
+import android.app.KeyguardManager
+import android.provider.Settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -55,6 +57,9 @@ class TermuxNativeModule : Module() {
     private var bridgeProcess: Process? = null
     private var bridgeInput: BufferedWriter? = null
     private val voiceAudio = VoiceAudio()
+    private val deviceKeyring = DeviceKeyring()
+    private var credentialConfirmation: Promise? = null
+    private val credentialRequest = 41803
     private var wavPicker: Promise? = null
     private val wavPickerRequest = 41802
 
@@ -65,6 +70,32 @@ class TermuxNativeModule : Module() {
         Name("TermuxNative")
 
         Events("onTermuxLog", "onLiteMessage", "onLiteExit")
+
+        AsyncFunction("hasDeviceScreenLock") { deviceKeyring.hasScreenLock(context) }
+        AsyncFunction("hasDeviceKeyringSecret") { deviceKeyring.hasSecret(context) }
+        AsyncFunction("readDeviceKeyringSecret") { fresh: Boolean -> deviceKeyring.readOrCreate(context, fresh) }
+        AsyncFunction("storeDeviceKeyringSecret") { secret: String -> deviceKeyring.migrate(context, secret) }
+        AsyncFunction("openDeviceSecuritySettings") {
+            requireNotNull(appContext.currentActivity).startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+        }.runOnQueue(Queues.MAIN)
+
+        @Suppress("DEPRECATION")
+        AsyncFunction("confirmDeviceCredential") { title: String, promise: Promise ->
+            val activity = appContext.currentActivity
+            val keyguard = context.getSystemService(KeyguardManager::class.java)
+            val intent = keyguard?.createConfirmDeviceCredentialIntent(title, null)
+            if (activity == null || intent == null || credentialConfirmation != null) {
+                promise.resolve(false)
+            } else {
+                credentialConfirmation = promise
+                try {
+                    activity.startActivityForResult(intent, credentialRequest)
+                } catch (_: Exception) {
+                    credentialConfirmation = null
+                    promise.resolve(false)
+                }
+            }
+        }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("startVoiceRecording") { voiceAudio.record(context.cacheDir) }
         AsyncFunction("stopVoiceRecording") { voiceAudio.finishRecording() }
@@ -93,6 +124,11 @@ class TermuxNativeModule : Module() {
         }.runOnQueue(Queues.MAIN)
 
         OnActivityResult { activity, (requestCode, resultCode, data) ->
+            if (requestCode == credentialRequest) {
+                val promise = credentialConfirmation
+                credentialConfirmation = null
+                promise?.resolve(resultCode == Activity.RESULT_OK)
+            }
             if (requestCode == wavPickerRequest) {
                 val promise = wavPicker
                 wavPicker = null

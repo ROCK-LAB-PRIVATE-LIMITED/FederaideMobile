@@ -1,7 +1,6 @@
 {
   "expo": {
     "slug": "FederaideMobile",
-    "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/launcher.png",
     "userInterfaceStyle": "dark",

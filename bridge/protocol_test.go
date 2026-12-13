@@ -139,6 +139,27 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		}
 	}
 
+	send(request{Action: "clear_all"})
+	recent := filepath.Join(b.engine.Paths.SessionsDir(), "sess_resume_Other.json")
+	if err := os.WriteFile(recent, []byte(`[{"role":"human","content":"Resume question"},{"role":"ai","content":"Resume answer"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if now := time.Now().Add(time.Minute); os.Chtimes(recent, now, now) != nil {
+		t.Fatal("could not date the resume fixture")
+	}
+	ordinary := send(request{Action: "keyring_unlock"})
+	if ordinary["resumed_chat"] != nil || ordinary["status"].(event)["session_id"] == "sess_resume" {
+		t.Fatal("ordinary unlock unexpectedly resumed a saved chat")
+	}
+	resumed := send(request{Action: "keyring_unlock", Operation: "resume"})
+	resumedStatus := resumed["status"].(event)
+	resumedMessages := resumed["messages"].([]event)
+	if resumed["resumed_chat"] != true || resumedStatus["session_id"] != "sess_resume" ||
+		resumedStatus["active_agent"] != "Preferred" || resumedStatus["mode"] != react.ModeSafe ||
+		len(resumedMessages) != 2 || resumedMessages[1]["content"] != "Resume answer" {
+		t.Fatalf("resume did not restore the latest saved conversation: %v", resumed)
+	}
+
 	path := filepath.Join(b.engine.Paths.SessionsDir(), "sess_789_Other.json")
 	if err := os.WriteFile(path, []byte(`[{"role":"ai","content":"Finished","tool_outputs":[
 		{"name":"fetch_url","content":"Page content","user_remarks":["Check the figures","<AGENT_INTERCOM literal remark>"]},

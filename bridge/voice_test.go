@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -327,6 +330,27 @@ func TestFedVoiceDesignReplayAndAccept(t *testing.T) {
 	if result := b.voice(req); result["code"] != "voice_no_draft" {
 		t.Fatalf("accepted draft is still live: %v", result)
 	}
+	req.ID, req.Action, req.Operation = "cached", "voice_draft", "elevenlabs_reference"
+	req.CallID, req.Text = "", ""
+	if result := b.voice(req); result["pending"] != true {
+		t.Fatal(result)
+	}
+	if result := receive(req.ID); result["code"] != "voice_no_elevenlabs_reference" {
+		t.Fatalf("missing cache should explain the error: %v", result)
+	}
+	cached := filepath.Join(os.Getenv("CACHE_DIR"), speechCachePrefix+"last-result.wav")
+	if err := os.WriteFile(cached, audio, 0600); err != nil {
+		t.Fatal(err)
+	}
+	rememberElevenLabsReference(team, agent, cached)
+	req.ID = "cached-available"
+	if result := b.voice(req); result["pending"] != true {
+		t.Fatal(result)
+	}
+	checkAudio(receive(req.ID))
+	if len(saved) != 0 {
+		t.Fatal("cached audio was uploaded before acceptance")
+	}
 }
 
 func TestElevenLabsSpeechUsesIndependentEndpointsAndCredentials(t *testing.T) {
@@ -360,13 +384,14 @@ func TestElevenLabsSpeechUsesIndependentEndpointsAndCredentials(t *testing.T) {
 }
 
 func TestCustomElevenLabsSpeechUsesTheSelectedServer(t *testing.T) {
+	wav := append([]byte("RIFF0000WAVE"), make([]byte, 40)...)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/text-to-speech/rita" || r.Header.Get("xi-api-key") != "rita-speech-key" {
+		if r.URL.Path != "/v1/text-to-speech/rita" || r.URL.Query().Get("output_format") != "wav_24000" || r.Header.Get("xi-api-key") != "rita-speech-key" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write([]byte("ID3sample"))
+		_, _ = w.Write(wav)
 	}))
 	defer server.Close()
 	client, err := newElevenLabsSpeechClient(voiceProfile{Endpoint: server.URL, APIKey: "rita-speech-key"})
@@ -376,7 +401,7 @@ func TestCustomElevenLabsSpeechUsesTheSelectedServer(t *testing.T) {
 	proxy := client.(*elevenLabsSpeechProxy)
 	proxy.http.Transport = server.Client().Transport
 	audio, err := client.Synthesize(t.Context(), "[laughs] Hello.", "rita", "", 1)
-	if err != nil || string(audio) != "ID3sample" {
+	if err != nil || !bytes.Equal(audio, wav) {
 		t.Fatalf("unexpected speech result: %q, %v", audio, err)
 	}
 }
@@ -434,5 +459,136 @@ func TestGeneratedSpeechIsReplayedUntilExpiry(t *testing.T) {
 	}
 	if next := replay("/team", "one"); generations != 4 || reflect.DeepEqual(first, next) {
 		t.Fatal("expired audio was replayed")
+	}
+}
+
+func TestSpeechProviderSwitchRestoresRoutes(t *testing.T) {
+	settings := voiceSettings{}
+	fed := voiceProfile{Provider: "fedvoice", Endpoint: "http://fedvoice:8080", Account: "owner", APIKey: "fed-key", Voice: "rita"}
+	eleven := voiceProfile{Provider: "elevenlabs", Endpoint: "https://example.com", APIKey: "eleven-key", Voice: "other", Model: "model", Sentences: true}
+	settings.saveProfile("Rita", false, eleven, false)
+	fed.Disabled = true
+	settings.saveProfile("Rita", false, fed, false)
+	if settings.speechProfile("Rita").Provider != "elevenlabs" {
+		t.Fatal("editing an inactive provider switched active speech")
+	}
+	fed.APIKey = ""
+	fed.Disabled = false
+	settings.saveProfile("Rita", false, fed, false)
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reloaded voiceSettings
+	if err := json.Unmarshal(raw, &reloaded); err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.speechProfile("Rita"); got.APIKey != "fed-key" || got.Voice != "rita" {
+		t.Fatalf("FedVoice route lost: %v", publicVoiceProfile(got))
+	}
+	if got := reloaded.speechRoute("Rita", "elevenlabs"); got.APIKey != "eleven-key" || got.Endpoint != eleven.Endpoint || got.Model != eleven.Model || !got.Sentences {
+		t.Fatalf("ElevenLabs route lost: %v", publicVoiceProfile(got))
+	}
+	if key := reloaded.speechKey("Rita", voiceProfile{Provider: "elevenlabs", Endpoint: "https://wrong.example"}); key != "" {
+		t.Fatal("a different origin inherited a saved key")
+	}
+	public, _ := json.Marshal(reloaded.publicVoiceRoutes("Rita", false))
+	if bytes.Contains(public, []byte("fed-key")) || bytes.Contains(public, []byte("eleven-key")) {
+		t.Fatal("public provider routes include API keys")
+	}
+}
+
+func TestLatestElevenLabsReferenceIsAgentScopedAndExpires(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("CACHE_DIR", cache)
+	wav := append([]byte("RIFF0000WAVE"), make([]byte, 40)...)
+	path := filepath.Join(cache, speechCachePrefix+"example.wav")
+	if err := os.WriteFile(path, wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	rememberElevenLabsReference("team", "Rita", path)
+	if latestElevenLabsWAV("team", "Danny") != "" || latestElevenLabsWAV("other", "Rita") != "" {
+		t.Fatal("cached reference escaped its team or agent")
+	}
+	got, err := readElevenLabsReference(latestElevenLabsWAV("team", "Rita"))
+	if err != nil || !bytes.Equal(got, wav) {
+		t.Fatalf("cached reference unreadable: %v", err)
+	}
+	expired := time.Now().Add(-2 * speechCacheTTL)
+	if err := os.Chtimes(path, expired, expired); err != nil {
+		t.Fatal(err)
+	}
+	if latestElevenLabsWAV("team", "Rita") != "" {
+		t.Fatal("expired speech is still offered as a reference")
+	}
+}
+
+func TestWholeReplyMakesOneSpeechRequest(t *testing.T) {
+	t.Setenv("CACHE_DIR", t.TempDir())
+	reply := strings.Repeat("This entire reply is sent at once. ", 100)
+	var requests []string
+	generate := func(input string) ([]byte, error) {
+		requests = append(requests, input)
+		return []byte("audio"), nil
+	}
+	if result := writeVoiceClips(reply, false, ".wav", generate); result["ok"] != true ||
+		len(requests) != 1 || requests[0] != strings.TrimSpace(reply) {
+		t.Fatalf("whole mode made %d synthesis requests", len(requests))
+	}
+	requests = nil
+	if result := writeVoiceClips("Dr. Rao spoke. Same paragraph.\n\nThen she left.", true, ".wav", generate); result["ok"] != true ||
+		len(requests) != 2 || requests[0] != "Dr. Rao spoke. Same paragraph." || requests[1] != "Then she left." {
+		t.Fatalf("paragraph mode sent %q", requests)
+	}
+}
+
+func TestLongCachedReferencePreservesPCMFrameAlignment(t *testing.T) {
+	const limit = 2 << 20
+	wav := make([]byte, limit+256)
+	copy(wav, "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], uint32(len(wav)-8))
+	copy(wav[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 1)
+	binary.LittleEndian.PutUint32(wav[24:28], 24000)
+	binary.LittleEndian.PutUint32(wav[28:32], 48000)
+	binary.LittleEndian.PutUint16(wav[32:34], 2)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], uint32(len(wav)-44))
+	path := filepath.Join(t.TempDir(), "sample.wav")
+	if err := os.WriteFile(path, wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readElevenLabsReference(path)
+	if err != nil || len(got) != limit {
+		t.Fatalf("reference has %d bytes, got %v", len(got), err)
+	}
+	if binary.LittleEndian.Uint32(got[4:8]) != limit-8 || binary.LittleEndian.Uint32(got[40:44]) != limit-44 {
+		t.Fatal("trimmed reference has incorrect WAV sizes")
+	}
+}
+
+func TestVoiceParagraphsArriveBeforeStreamEnd(t *testing.T) {
+	var spoken []string
+	hooks := bridgeHooks{emit: func(msg event) {
+		if msg["type"] == "voice_paragraphs" {
+			spoken = append(spoken, msg["paragraphs"].([]string)...)
+		}
+	}}
+	hooks.OnAIMessageStart("Rita", "")
+	hooks.OnAIMessageDelta("Rita", "One. Still one.\n\nTwo")
+	if !slices.Equal(spoken, []string{"One. Still one."}) {
+		t.Fatalf("first update spoke %q", spoken)
+	}
+	hooks.OnAIMessageDelta("Rita", "One. Still one.\n\nTwo now complete\n```go\nhidden\n")
+	if !slices.Equal(spoken, []string{"One. Still one.", "Two now complete"}) {
+		t.Fatalf("second update spoke %q", spoken)
+	}
+	hooks.OnAIMessageDelta("Rita", "One. Still one.\n\nTwo now complete\n```go\nhidden\n```\nEnd")
+	hooks.OnAIMessageEnd("Rita")
+	if !slices.Equal(spoken, []string{"One. Still one.", "Two now complete", "End"}) {
+		t.Fatalf("end spoke %q", spoken)
 	}
 }

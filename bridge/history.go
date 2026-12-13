@@ -100,20 +100,45 @@ func (b *bridge) loadSession(path string) event {
 		if err := b.engine.LoadChatFile(path); err != nil {
 			return failure("session_load_failed", err)
 		}
-		// Replay the loaded owner's history even if the default never joined it.
-		owner := b.engine.ActiveAgent()
-		b.resetChatControls()
-		result := b.chatForAgent(owner)
-		active := b.engine.ActiveAgent()
-		sessions := b.engine.Sessions
-		if active.Name != owner.Name && len(sessions.GetHistory(active.Name)) == 0 {
-			// Let the default continue this chat using Fedlite's intercom and
-			// tool-visibility rules for agents joining an existing conversation.
-			sessions.JoinConversation(owner.Name, active, b.engine.Agents.AllAgents())
-		}
-		return result
+		return b.loadedSession()
 	}
 	return failure("session_load_failed", nil)
+}
+
+func (b *bridge) resumeSession() event {
+	// An Activity can reconnect to a bridge with a live turn. Keep that chat
+	// intact rather than loading its saved history over the running agent.
+	engine := b.engine
+	current := b.currentChat()
+	if engine.IsBusy() || len(current["messages"].([]event)) != 0 {
+		return current
+	}
+	for _, entry := range b.sessions() {
+		if entry.ID == b.engine.Sessions.CurrentSessionID() {
+			continue
+		}
+		if err := b.engine.ResumeLast(1); err != nil {
+			current["resume_failed"] = true
+			return current
+		}
+		return b.loadedSession()
+	}
+	return current
+}
+
+func (b *bridge) loadedSession() event {
+	// Replay the loaded owner's history even if the default never joined it.
+	owner := b.engine.ActiveAgent()
+	b.resetChatControls()
+	result := b.chatForAgent(owner)
+	active := b.engine.ActiveAgent()
+	sessions := b.engine.Sessions
+	if active.Name != owner.Name && len(sessions.GetHistory(active.Name)) == 0 {
+		// Let the default continue this chat using Fedlite's intercom and
+		// tool-visibility rules for agents joining an existing conversation.
+		sessions.JoinConversation(owner.Name, active, b.engine.Agents.AllAgents())
+	}
+	return result
 }
 
 func (b *bridge) currentChat() event {

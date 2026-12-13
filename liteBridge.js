@@ -204,7 +204,8 @@ export function requestForWebView(message) {
 
 export function webEvents(message) {
   if (message.type === 'response') {
-    const { action, ok } = message;
+    const { ok } = message;
+    const action = message.action === 'keyring_unlock' && message.resumed_chat ? 'load_session' : message.action;
     if (action === 'keyring_generate') return [];
     const error = ok ? '' : bridgeError(message.code);
     if (['appearance_download_font', 'ide_git'].includes(action) && message.pending) return [];
@@ -286,6 +287,7 @@ export function webEvents(message) {
           { type: 'media_workspace', workspace: message.status.workspace },
           ...(message.messages || []).map(entry => ({ type: 'message_block', ...entry, is_markdown: true, silent: true })),
           ...statusEvents(message.status, true),
+          ...(message.resume_failed ? [{ type: 'notice', content: uiText('mobile_lite_session_load_failed') }] : []),
         ] : [{ type: 'log', content: error }];
       default: {
         if (!ok) return [{ type: 'notice', content: error }];
