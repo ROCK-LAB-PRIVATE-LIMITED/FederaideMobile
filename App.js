@@ -279,17 +279,21 @@ const createClientHTML = () => `
             color: var(--brand-red);
             display: flex;
             align-items: baseline;
+            gap: 8px;
+            min-width: 0;
+        }
+        .sidebar-brand::before { content: '>'; flex: none; color: var(--brand-yellow); font-weight: bold; }
+        .sidebar-brand-label {
+            display: flex;
+            align-items: baseline;
             flex-wrap: wrap;
             gap: 0.2rem 0.5rem;
             min-width: 0;
         }
         .sidebar-wordmark {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
+            flex: none;
             white-space: nowrap;
         }
-        .sidebar-wordmark::before { content: '>'; color: var(--brand-yellow); font-weight: bold; }
         .sidebar-version {
             flex: none;
             white-space: nowrap;
@@ -1391,9 +1395,11 @@ const createClientHTML = () => `
     <aside id="sidebar">
         <div class="sidebar-header">
             <div class="sidebar-brand">
-                <span class="sidebar-wordmark">${htmlText("mobile_federaide")}</span>
-                ${nativeApplicationVersion ? `<span class="sidebar-version"
-                    aria-label="${htmlText("mobile_apk_version_label", { version: nativeApplicationVersion })}">${htmlText("mobile_apk_version_display", { version: nativeApplicationVersion })}</span>` : ''}
+                <div class="sidebar-brand-label">
+                    <span class="sidebar-wordmark">${htmlText("mobile_federaide")}</span>
+                    ${nativeApplicationVersion ? `<span class="sidebar-version"
+                        aria-label="${htmlText("mobile_apk_version_label", { version: nativeApplicationVersion })}">${htmlText("mobile_apk_version_display", { version: nativeApplicationVersion })}</span>` : ''}
+                </div>
             </div>
             <button class="icon-btn" id="btn-close-drawer" aria-label="${htmlText("mobile_close_menu")}">
                 <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
