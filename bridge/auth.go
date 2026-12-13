@@ -1,8 +1,10 @@
 package main
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +14,15 @@ import (
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 )
+
+func generateKeyringPassword() event {
+	var entropy [32]byte
+	if _, err := rand.Read(entropy[:]); err != nil {
+		return failure("keyring_generation_failed", nil)
+	}
+	defer clear(entropy[:])
+	return event{"ok": true, "password": base64.RawURLEncoding.EncodeToString(entropy[:])}
+}
 
 func (b *bridge) authenticate(req request) event {
 	if req.Password == "" {

@@ -1199,7 +1199,7 @@ test('adjacent tool calls group live and on replay and open or close one level a
         }
         function checkGroup(group, count, failed = 0) {
             assert.equal(group.row.dataset.level, 'compact');
-            assert.equal(group.summary.textContent, 'ran ' + count + ' searches' + (failed ? ', ' + failed + ' failed' : ''));
+            assert.equal(group.summary.textContent, failed ? 'Search failed' : 'Search results sent to agent');
             assert.deepEqual(group.entries.map(entry => entry.heading.children[0].textContent),
                 Array.from({ length: count }, (_, index) => String(index + 1) + '.'));
         }
@@ -1222,9 +1222,10 @@ test('adjacent tool calls group live and on replay and open or close one level a
         checkGroup(group, 3);
         assert.equal(chatContainer.children.length, 1);
         assert.equal(group.row.dataset.state, 'success');
-        assert.equal(group.entries[2].output.children.at(-1).textContent, 'third');
+        assert.equal(group.entries[2].output.textContent, 'Search results sent to agent');
+        assert.deepEqual(group.entries[2].result, { name: "search_web" });
         beginToolRow(call('failed'));
-        finishToolRow({ ...result('failed'), type:'tool_error' });
+        finishToolRow(result('Search failed: HTTP 502 with private provider details'));
         beginToolRow(call('after error'));
         finishToolRow(result('after error'));
         assert.equal(chatContainer.children.length, 1);
@@ -1239,6 +1240,9 @@ test('adjacent tool calls group live and on replay and open or close one level a
         assert.ok(group.entries.every(entry => entry.row.dataset.level === 'preview'));
         touch(group.heading, group.heading, true);
         assert.equal(group.row.dataset.level, 'full');
+        assert.equal(group.entries[3].output.textContent, 'Search failed');
+        assert.equal(group.entries[2].output.textContent, 'Search results sent to agent');
+        assert.equal(requests.some(request => request.action === 'get_tool_output'), false);
         touch(group.heading, group.heading, true);
         assert.equal(group.row.dataset.level, 'full');
         touch(group.heading, group.heading, false);
@@ -1278,13 +1282,14 @@ test('adjacent tool calls group live and on replay and open or close one level a
         checkGroup(saved, 2);
         assert.equal(saved.timer.textContent, '');
         assert.ok(saved.entries.every(entry => !entry.startedAt));
+        assert.ok(saved.entries.every(entry => entry.output.textContent === 'Search results sent to agent'));
         assert.ok(chatContainer.children.slice(1, -1).every(row => !toolGroups.has(row)));
         const bashGroup = toolGroups.get(chatContainer.lastElementChild);
         assert.equal(bashGroup.summary.textContent, 'ran 13 Bash, 2 failed');
         assert.equal(bashGroup.entries.filter(entry => entry.row.dataset.state === 'error').length, 2);
         touch(saved.heading, saved.heading, true);
         touch(saved.heading, saved.heading, true);
-        assert.equal(saved.entries[1].output.children.at(-1).textContent, 'two');
+        assert.equal(saved.entries[1].output.textContent, 'Search results sent to agent');
         touch(saved.heading, saved.heading, false);
         assert.equal(saved.row.dataset.level, 'preview');
     `);
@@ -1474,4 +1479,69 @@ test('MCP tool group metadata reaches the agent editor without relaying private 
         const visibility = webEvents({ type: 'response', action: 'get_mcp_config', ok: true, config: 'private-config-fixture' });
         assert.equal(JSON.stringify(visibility).includes('private-config-fixture'), false);
     `);
+});
+
+test('first agent picks one of ten complete localized FedLite identities', () => {
+    const evaluate = surface('onboardingPersonas');
+    evaluate(`
+        const picks = Array.from({ length: 10 }, (_, index) => pickOnboardingPersona(() => (index + 0.5) / 10));
+        assert.deepEqual(picks.map(item => item.name), ['Rita', 'Maya', 'Nora', 'Leila', 'Sofia', 'Leo', 'Omar', 'Theo', 'Ravi', 'Mateo']);
+        assert.equal(new Set(picks.map(item => item.color)).size, 10);
+        assert.equal(picks.filter(item => item.pronouns === 'she/her').length, 5);
+        assert.equal(picks.filter(item => item.pronouns === 'he/him').length, 5);
+        for (const language of ['en', 'bn', 'hi']) {
+            const stories = picks.map(item => catalog[language][item.backstory]);
+            assert.ok(stories.every(Boolean));
+            assert.equal(new Set(stories).size, 10);
+        }
+    `);
+    const source = read('App.js');
+    assert.match(source, /id="onboard-name"[^>]+starterPersona.name/);
+    assert.match(source, /rgbPicker\('onboard-color', 'mobile_color', starterPersona.color\)/);
+    assert.match(source, /htmlText\(starterPersona.backstory\)/);
+});
+
+test('biometric unlock submits the stored password or reveals manual fallback, keeping generated passwords native', async () => {
+    const evaluate = surface('liteBridge');
+    evaluate(`
+        const useCallback = callback => callback;
+        const biometricPrompt = { current: false }, pendingUnlock = { current: null };
+        let pending, fallback, remember = true, error, secret;
+        const setAuthPending = value => { pending = value; };
+        const setPasswordFallback = value => { fallback = value; };
+        const setRememberPassword = value => { remember = value; };
+        const setAuthError = value => { error = value; };
+        const unlock = async (...args) => { pendingUnlock.current = args; };
+        let reject = false;
+        const SecureStore = { async getItemAsync() { if (reject) throw Error('cancelled'); return secret; } };
+    `);
+    const app = read('App.js');
+    const start = app.indexOf('  const triggerBiometricUnlock');
+    evaluate(app.slice(start, app.indexOf('\n  useEffect', start)));
+    await evaluate('triggerBiometricUnlock()');
+    evaluate(`
+        assert.equal(pending, false);
+        assert.equal(fallback, true);
+        assert.equal(remember, false);
+        assert.equal(error, uiText('mobile_lite_biometric_not_set'));
+        fallback = false;
+        reject = true;
+    `);
+    await evaluate('triggerBiometricUnlock()');
+    evaluate(`
+        assert.equal(fallback, true);
+        assert.equal(error, uiText('mobile_keyring_biometric_fallback'));
+        fallback = false;
+        reject = false;
+        secret = 'fixture';
+    `);
+    await evaluate('triggerBiometricUnlock()');
+    evaluate(`
+        assert.deepEqual(pendingUnlock.current, ['fixture', false, false, false, true]);
+        assert.equal(fallback, false);
+        assert.deepEqual(webEvents({ type: 'response', action: 'keyring_generate', ok: true, password: 'fixture' }), []);
+        assert.equal(requestForWebView({ action: 'keyring_generate' }), null);
+    `);
+    assert.match(app, /\[rememberPassword, setRememberPassword\] = useState\(true\)/);
+    assert.match(app, /setUILanguage\(message.ui_language\)[\s\S]*?setIsInitializing\(false\)/);
 });

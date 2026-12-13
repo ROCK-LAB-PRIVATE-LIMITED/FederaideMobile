@@ -37,6 +37,7 @@ import { useVoice, VoicePanel } from './voice';
 import { ideMarkup, ideStyles, ideView } from './ideView';
 import { appearanceMarkup, appearanceStyles, appearanceView, defaultNativeColors } from './appearanceView';
 import rendererScripts from './rendererBundle.generated';
+import { pickOnboardingPersona } from './onboardingPersonas';
 import { PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
 
 // Configure system notification presentation
@@ -142,6 +143,8 @@ try {
 }
 
 // --- EMBEDDED COMPLETE REFERENCE UI (HTML5 + CSS3 + KATEX + HIGHLIGHT.JS + MODALS) ---
+const starterPersona = pickOnboardingPersona();
+
 const createClientHTML = () => `
 <!DOCTYPE html>
 <html lang="${uiLanguage}" data-theme="dark">
@@ -1610,25 +1613,25 @@ const createClientHTML = () => `
                 <div class="form-row">
                     <div class="form-group">
                         <label>${htmlText("agent_name")}</label>
-                        <input type="text" id="onboard-name" class="form-control" value="Rita">
+                        <input type="text" id="onboard-name" class="form-control" value="${starterPersona.name}">
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_color")}</label>
-                        ${rgbPicker('onboard-color', 'mobile_color', '#3ddbd9')}
+                        ${rgbPicker('onboard-color', 'mobile_color', starterPersona.color)}
                     </div>
                 </div>
 
                 <div class="form-group">
                     <label>${htmlText("agent_backstory")}</label>
-                    <textarea id="onboard-backstory" class="form-control" style="min-height: 60px;">${htmlText("mobile_you_are_rita_a_general_purpose_senior_developer")}</textarea>
+                    <textarea id="onboard-backstory" class="form-control" style="min-height: 60px;">${htmlText(starterPersona.backstory)}</textarea>
                 </div>
 
                 <div class="form-row">
                     <div class="form-group">
                         <label>${htmlText("mobile_pronouns")}</label>
                         <select id="onboard-pronouns" class="form-control">
-                            <option value="she/her">${htmlText("mobile_she_her")}</option>
-                            <option value="he/him">${htmlText("mobile_he_him")}</option>
+                            <option value="she/her" ${starterPersona.pronouns === "she/her" ? "selected" : ""}>${htmlText("mobile_she_her")}</option>
+                            <option value="he/him" ${starterPersona.pronouns === "he/him" ? "selected" : ""}>${htmlText("mobile_he_him")}</option>
                             <option value="neither">${htmlText("mobile_neither")}</option>
                         </select>
                     </div>
@@ -5270,10 +5273,14 @@ export default function App() {
   const [passwordInput, setPasswordInput] = useState('');
   const [resettingKeyring, setResettingKeyring] = useState(false);
   const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
-  const [rememberPassword, setRememberPassword] = useState(false);
+  const [rememberPassword, setRememberPassword] = useState(true);
+  const [passwordFallback, setPasswordFallback] = useState(false);
+  const [generatedPassword, setGeneratedPassword] = useState(false);
   const [authPending, setAuthPending] = useState(false);
   const passwordRef = useRef('');
   const pendingUnlock = useRef(null);
+  const pendingPasswordGeneration = useRef(null);
+  const biometricPrompt = useRef(false);
   const requestSequence = useRef(0);
   const webViewReady = useRef(false);
   const webQueue = useRef([]);
@@ -5332,10 +5339,10 @@ export default function App() {
   const voice = useVoice(TermuxNative, sendRequest, relayToWeb);
   const { receive: receiveVoice, speak: speakVoice, open: openVoice, dictate: dictateVoice, setEnabled: setVoiceEnabled, reset: resetVoice } = voice;
 
-  const unlock = useCallback(async (password, initialize = false, save = false, reset = false) => {
-    if (!password || pendingUnlock.current) return;
+  const unlock = useCallback(async (password, initialize = false, save = false, reset = false, biometric = false) => {
+    if (!password || pendingUnlock.current || pendingPasswordGeneration.current) return;
     const id = String(++requestSequence.current);
-    pendingUnlock.current = { id, password, save, reset };
+    pendingUnlock.current = { id, password, save, reset, biometric };
     setAuthPending(true);
     setAuthError('');
     try {
@@ -5343,20 +5350,53 @@ export default function App() {
     } catch (_) {
       pendingUnlock.current = null;
       setAuthPending(false);
+      if (biometric) {
+        setPasswordFallback(true);
+        setRememberPassword(false);
+      }
       setAuthError(uiText('mobile_lite_action_failed'));
     }
   }, [sendRequest]);
 
+  const requestGeneratedPassword = useCallback(async () => {
+    if (pendingPasswordGeneration.current || pendingUnlock.current) return;
+    const id = String(++requestSequence.current);
+    pendingPasswordGeneration.current = id;
+    setAuthPending(true);
+    setAuthError('');
+    try {
+      await TermuxNative.sendToLite(JSON.stringify({ action: 'keyring_generate', id }));
+    } catch (_) {
+      if (pendingPasswordGeneration.current !== id) return;
+      pendingPasswordGeneration.current = null;
+      setAuthPending(false);
+      setAuthError(uiText('mobile_lite_action_failed'));
+    }
+  }, []);
+
   const triggerBiometricUnlock = useCallback(async () => {
+    if (biometricPrompt.current || pendingUnlock.current) return;
+    biometricPrompt.current = true;
+    setAuthPending(true);
+    setAuthError('');
+    let fallback;
     try {
       const secret = await SecureStore.getItemAsync(KEYSTORE_PASSWORD_KEY, {
         ...SECURE_STORE_OPTIONS,
         authenticationPrompt: uiText('mobile_lite_biometric_unlock'),
       });
-      if (secret) await unlock(secret);
-      else setAuthError(uiText('mobile_lite_biometric_not_set'));
+      if (secret) await unlock(secret, false, false, false, true);
+      else fallback = 'mobile_lite_biometric_not_set';
     } catch (_) {
-      setAuthError(uiText('mobile_biometric_authentication_cancelled'));
+      fallback = 'mobile_keyring_biometric_fallback';
+    } finally {
+      biometricPrompt.current = false;
+      if (!pendingUnlock.current) setAuthPending(false);
+    }
+    if (fallback) {
+      setPasswordFallback(true);
+      setRememberPassword(false);
+      setAuthError(uiText(fallback));
     }
   }, [unlock]);
 
@@ -5439,9 +5479,28 @@ export default function App() {
             setInitError(uiText('mobile_lite_protocol_mismatch'));
             return;
           }
+          if (setUILanguage(message.ui_language)) {
+            webViewReady.current = false;
+            setClientHTML(createClientHTML());
+            configureAgentNotifications().catch(() => {});
+          }
           setInitError('');
           setNeedsPasswordSetup(message.needs_password_setup === true);
+          setRememberPassword(message.needs_password_setup === true);
+          setPasswordFallback(false);
           setIsInitializing(false);
+          return;
+        }
+        if (message.type === 'response' && message.action === 'keyring_generate') {
+          if (pendingPasswordGeneration.current !== message.id) return;
+          pendingPasswordGeneration.current = null;
+          setAuthPending(false);
+          if (message.ok && typeof message.password === 'string' && message.password) {
+            setPasswordInput(message.password);
+            setGeneratedPassword(true);
+          } else {
+            setAuthError(uiText('mobile_lite_action_failed'));
+          }
           return;
         }
         if (message.type === 'response') {
@@ -5521,15 +5580,27 @@ export default function App() {
             pendingUnlock.current = null;
             setAuthPending(false);
             if (!message.ok) {
-              if (message.code === 'keyring_uninitialized') setNeedsPasswordSetup(true);
-              else {
-                if (message.code === 'keyring_exists') setNeedsPasswordSetup(false);
+              if (message.code === 'keyring_uninitialized') {
+                setNeedsPasswordSetup(true);
+                setRememberPassword(true);
+              } else {
+                if (message.code === 'keyring_exists') {
+                  setNeedsPasswordSetup(false);
+                  setRememberPassword(false);
+                  setPasswordFallback(true);
+                }
+                if (unlockAttempt.biometric) {
+                  setPasswordFallback(true);
+                  setRememberPassword(false);
+                }
                 setAuthError(bridgeError(message.code));
               }
               return;
             }
             passwordRef.current = unlockAttempt.password;
             setPasswordInput('');
+            setGeneratedPassword(false);
+            setPasswordFallback(false);
             setResettingKeyring(false);
             if (unlockAttempt.reset && !unlockAttempt.save) SecureStore.deleteItemAsync(KEYSTORE_PASSWORD_KEY).catch(() => setAuthError(uiText('mobile_lite_action_failed')));
             setIsLocked(false);
@@ -5538,7 +5609,7 @@ export default function App() {
               SecureStore.setItemAsync(KEYSTORE_PASSWORD_KEY, unlockAttempt.password, {
                 ...SECURE_STORE_OPTIONS,
                 authenticationPrompt: uiText('mobile_lite_biometric_unlock'),
-              }).catch(() => addTermuxLog(uiText('mobile_lite_biometric_save_failed'), 'error'));
+              }).catch(() => Alert.alert(uiText('mobile_lite_biometric_save_failed')));
             }
             sendRequest({ action: 'get_global_settings' }).catch(() => {});
           } else if (message.code === 'authentication_required' || message.code === 'authentication_failed') {
@@ -5617,9 +5688,12 @@ export default function App() {
           }
           responsePreviews.delete(message.agent);
         } else if (AppState.currentState !== 'active' && ['tool_result', 'tool_error'].includes(message.type)) {
-          const label = message.type === 'tool_error' ? 'mobile_notify_tool_failed' : 'mobile_notify_tool_done';
-          triggerBackgroundNotification(uiText(label, { agent: message.agent, tool: message.tool_name }),
-            message.summary || uiText('mobile_tool_finished_execution'));
+          const failed = message.type === 'tool_error' || message.search_failed === true;
+          const label = failed ? 'mobile_notify_tool_failed' : 'mobile_notify_tool_done';
+          const text = message.tool_name === 'search_web' ?
+            uiText(failed ? 'mobile_search_failed' : 'mobile_search_results_sent_to_agent') :
+            message.summary || uiText('mobile_tool_finished_execution');
+          triggerBackgroundNotification(uiText(label, { agent: message.agent, tool: message.tool_name }), text);
         }
         webEvents(message).forEach(relayToWeb);
       } catch (_) {
@@ -5633,7 +5707,10 @@ export default function App() {
       passwordRef.current = '';
       ideVisible.current = false;
       pendingUnlock.current = null;
+      pendingPasswordGeneration.current = null;
       setAuthPending(false);
+      setPasswordInput('');
+      setGeneratedPassword(false);
       setIsLocked(true);
       setIsInitializing(true);
       setInitError(uiText('mobile_lite_exited_code', { code }));
@@ -6139,34 +6216,48 @@ export default function App() {
       </NativeModalMotion>
 
       <NativeModalMotion visible={!isInitializing && isLocked}>
-          <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius, { backgroundColor: authColors.surface, borderColor: authColors.border }]}>
-            <Text accessibilityRole="header" style={[styles.debugModalTitle, styles.authTitle, { color: authColors.fg }]}>{uiText(needsPasswordSetup || resettingKeyring ? 'mobile_lite_set_password' : 'mobile_keyring_locked')}</Text>
-            <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]} value={passwordInput} onChangeText={setPasswordInput}
+        <KeyboardAvoidingView style={[styles.modalCard, styles.authCard, nativeRadius, { backgroundColor: authColors.surface, borderColor: authColors.border }]}>
+          <Text accessibilityRole="header" style={[styles.debugModalTitle, styles.authTitle, { color: authColors.fg }]}>{uiText(needsPasswordSetup || resettingKeyring ? 'mobile_lite_set_password' : 'mobile_keyring_locked')}</Text>
+          {needsPasswordSetup || resettingKeyring || passwordFallback ? <>
+            <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]}
+              value={passwordInput} onChangeText={value => { setPasswordInput(value); setGeneratedPassword(false); }}
               accessibilityLabel={uiText('mobile_master_password')} placeholder={uiText('mobile_master_password')}
-              placeholderTextColor={authColors.muted} editable={!authPending} secureTextEntry autoCapitalize="none" autoCorrect={false}
+              placeholderTextColor={authColors.muted} editable={!authPending} secureTextEntry={!generatedPassword}
+              autoCapitalize="none" autoCorrect={false} autoComplete="off" importantForAutofill="no"
               returnKeyType="done" onSubmitEditing={() => unlock(passwordInput, needsPasswordSetup, rememberPassword, resettingKeyring)} />
+            {(needsPasswordSetup || resettingKeyring) &&
+              <TouchableOpacity accessibilityRole="button" disabled={authPending} onPressIn={tapHaptic} onPress={requestGeneratedPassword}>
+                <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_generate_keyring_password')}</Text>
+              </TouchableOpacity>}
+            {generatedPassword && <Text accessibilityLiveRegion="polite" style={{ color: authColors.fg }}>{uiText('mobile_generated_password_recovery')}</Text>}
             {!!authError && <Text accessibilityRole="alert" style={[styles.authError, { color: authColors.error }]}>{authError}</Text>}
             <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: rememberPassword }}
               onPressIn={tapHaptic} disabled={authPending} onPress={() => setRememberPassword(!rememberPassword)}>
               <Text style={[styles.authLink, { color: authColors.primary }]}>{rememberPassword ? '☑ ' : '☐ '}{uiText('mobile_lite_save_biometrics')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]} disabled={authPending || !passwordInput}
-              onPressIn={tapHaptic} onPress={() => unlock(passwordInput, needsPasswordSetup, rememberPassword, resettingKeyring)}>
+            <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]}
+              disabled={authPending || !passwordInput} onPressIn={tapHaptic}
+              onPress={() => unlock(passwordInput, needsPasswordSetup, rememberPassword, resettingKeyring)}>
               <Text style={[styles.btnTextBlack, styles.authTitle, { color: authColors.onPrimary }]}>{uiText(resettingKeyring ? 'mobile_reset_keyring' : needsPasswordSetup ? 'mobile_lite_set_password' : 'mobile_unlock')}</Text>
             </TouchableOpacity>
-            {!needsPasswordSetup && !resettingKeyring && <>
-              <TouchableOpacity style={[styles.btn, styles.btnCancel, nativeRadius, { backgroundColor: authColors.card }]} disabled={authPending} onPressIn={tapHaptic} onPress={triggerBiometricUnlock}>
-                <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_lite_biometric_unlock')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity disabled={authPending} onPressIn={tapHaptic} onPress={() => Alert.alert(uiText('mobile_reset_keyring'), uiText('mobile_reset_keyring_warning'), [
-                {text:uiText('mobile_cancel'), style:'cancel'},
-                {text:uiText('mobile_reset_keyring'), style:'destructive', onPress:() => {setPasswordInput(''); setAuthError(''); setResettingKeyring(true);}}
-              ])}><Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_reset_keyring')}</Text></TouchableOpacity>
-            </>}
-            {resettingKeyring && <TouchableOpacity disabled={authPending} onPress={() => {setPasswordInput(''); setResettingKeyring(false);}}>
+            {passwordFallback && !needsPasswordSetup && !resettingKeyring &&
+              <TouchableOpacity accessibilityRole="button" disabled={authPending} onPressIn={tapHaptic}
+                onPress={() => Alert.alert(uiText('mobile_reset_keyring'), uiText('mobile_reset_keyring_warning'), [
+                  {text: uiText('mobile_cancel'), style: 'cancel'},
+                  {text: uiText('mobile_reset_keyring'), style: 'destructive', onPress: () => {
+                    setPasswordInput(''); setAuthError(''); setGeneratedPassword(false); setRememberPassword(true); setResettingKeyring(true);
+                  }},
+                ])}><Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_reset_keyring')}</Text></TouchableOpacity>}
+            {resettingKeyring && <TouchableOpacity accessibilityRole="button" disabled={authPending} onPress={() => {
+              setPasswordInput(''); setGeneratedPassword(false); setRememberPassword(false); setResettingKeyring(false);
+            }}>
               <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_cancel')}</Text>
             </TouchableOpacity>}
-          </KeyboardAvoidingView>
+          </> : <TouchableOpacity accessibilityRole="button" style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]}
+            disabled={authPending} onPressIn={tapHaptic} onPress={triggerBiometricUnlock}>
+            <Text style={[styles.btnTextBlack, styles.authTitle, { color: authColors.onPrimary }]}>{uiText('mobile_lite_biometric_unlock')}</Text>
+          </TouchableOpacity>}
+        </KeyboardAvoidingView>
       </NativeModalMotion>
 
     </SafeAreaView>

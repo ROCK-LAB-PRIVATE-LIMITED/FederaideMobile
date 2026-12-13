@@ -188,6 +188,7 @@ export function requestForWebView(message) {
         operation: message.operation,
       };
     case 'keyring_unlock':
+    case 'keyring_generate':
     case 'keyring_initialize':
     case 'keyring_reset':
     case 'get_embedding_key_status':
@@ -204,6 +205,7 @@ export function requestForWebView(message) {
 export function webEvents(message) {
   if (message.type === 'response') {
     const { action, ok } = message;
+    if (action === 'keyring_generate') return [];
     const error = ok ? '' : bridgeError(message.code);
     if (['appearance_download_font', 'ide_git'].includes(action) && message.pending) return [];
     if (action?.startsWith('appearance_')) return [{ ...message, type: 'appearance_reply', error }];

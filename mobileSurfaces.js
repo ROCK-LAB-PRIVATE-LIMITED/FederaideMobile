@@ -117,7 +117,7 @@ export const mobileSurfaces = `
             border-bottom: 1px solid var(--border-subtle); border-end-start-radius: .25em;
         }
         .tool-body:not(:has(> :not(:empty))),
-        .tool-activity[data-level="compact"] .tool-body:not(:has(.tool-diff-summary, .tool-tail:not(:empty), .tool-media:not(:empty))),
+        .tool-activity[data-level="compact"] .tool-body:not(:has(.tool-diff-summary, .tool-tail:not(:empty), .tool-media:not(:empty), .tool-search-outcome:not(:empty))),
         .tool-activity[data-level="compact"] :is(.tool-detail, .tool-diff .diff-lines),
         .tool-activity[data-level="preview"] .tool-body:not(:has(> :not(.tool-full-only, :empty))),
         .tool-activity:not([data-level="full"]) .tool-full-only,

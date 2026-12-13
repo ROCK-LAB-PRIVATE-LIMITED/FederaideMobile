@@ -64,12 +64,21 @@ type request struct {
 }
 
 func startupStatus() event {
-	_, keyringErr := os.Lstat(filepath.Join(config.HomeDir(), ".fedlite", "keystore.enc.json"))
+	dataDir := filepath.Join(config.HomeDir(), ".fedlite")
+	_, keyringErr := os.Lstat(filepath.Join(dataDir, "keystore.enc.json"))
+	var preferences struct {
+		UILanguage string `json:"ui_language"`
+	}
+	// Reading the lock screen's locale must leave a fresh installation untouched.
+	if raw, err := os.ReadFile(filepath.Join(dataDir, "global_settings.json")); err == nil {
+		_ = json.Unmarshal(raw, &preferences)
+	}
 	version := mobileFedliteRelease
 	if version == "" {
 		version = fedlite.Version()
 	}
-	return event{"needs_password_setup": os.IsNotExist(keyringErr), "protocol": protocolVersion, "version": version}
+	return event{"needs_password_setup": os.IsNotExist(keyringErr), "protocol": protocolVersion, "version": version,
+		"ui_language": preferences.UILanguage}
 }
 
 func serve(ctx context.Context, input io.Reader, output io.Writer) error {
@@ -227,6 +236,9 @@ func (b *bridge) handle(req request) event {
 		result := startupStatus()
 		result["ok"] = true
 		return result
+	}
+	if req.Action == "keyring_generate" {
+		return generateKeyringPassword()
 	}
 	if err := b.authenticate(req); err != nil {
 		return err

@@ -173,8 +173,8 @@ func (h *bridgeHooks) OnToolResult(agent, color, name, summary string) {
 		return
 	}
 	h.finishTerminalWatch(agent, name)
-	h.emit(event{"type": "tool_result", "agent": agent, "color": color, "tool_name": name, "summary": summary,
-		"finished_at": time.Now().UnixMilli()})
+	h.emit(hideSearchResult(event{"type": "tool_result", "agent": agent, "color": color, "tool_name": name, "summary": summary,
+		"finished_at": time.Now().UnixMilli()}))
 }
 
 func (h *bridgeHooks) OnToolError(agent, color, name, summary string) {
@@ -182,8 +182,20 @@ func (h *bridgeHooks) OnToolError(agent, color, name, summary string) {
 		return
 	}
 	h.finishTerminalWatch(agent, name)
-	h.emit(event{"type": "tool_error", "agent": agent, "color": color, "tool_name": name, "summary": summary,
-		"finished_at": time.Now().UnixMilli()})
+	h.emit(hideSearchResult(event{"type": "tool_error", "agent": agent, "color": color, "tool_name": name, "summary": summary,
+		"finished_at": time.Now().UnixMilli()}))
+}
+
+// Search results belong in the agent's context, outside presentation events.
+func hideSearchResult(item event) event {
+	if item["tool_name"] == "search_web" {
+		summary, _ := item["summary"].(string)
+		summary = strings.TrimSpace(summary)
+		item["search_failed"] = item["type"] == "tool_error" || strings.HasPrefix(summary, "Search failed:") ||
+			strings.HasPrefix(summary, "Error:") || strings.HasPrefix(summary, "Error ")
+		delete(item, "summary")
+	}
+	return item
 }
 
 func (h *bridgeHooks) OnTerminalFileChanges(agent, name, changes string) {

@@ -147,7 +147,7 @@ func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 					if content == "" {
 						content = output.CompressedContent
 					}
-					messages = append(messages, event{"type": "tool_result", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "summary": content})
+					messages = append(messages, hideSearchResult(event{"type": "tool_result", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "summary": content}))
 				}
 				for _, remark := range output.UserRemarks {
 					messages = append(messages, replayUserMessage(remark, settings))
@@ -267,7 +267,7 @@ var toolMediaReferences = regexp.MustCompile(`\[(?:Attached Image|ImageBase64):\
 // Match the live hook's sanitized prefix once Fedlite has saved the result.
 func (b *bridge) toolOutput(req request) event {
 	result := event{"ok": true, "value": req.Value}
-	if req.SessionID == "" || req.SessionID != b.engine.Sessions.CurrentSessionID() || req.Text == "" ||
+	if req.Operation == "search_web" || req.SessionID == "" || req.SessionID != b.engine.Sessions.CurrentSessionID() || req.Text == "" ||
 		req.Operation == "" || session.PrivateInternalTools[req.Operation] {
 		return result
 	}

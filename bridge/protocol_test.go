@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -328,17 +329,28 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 			return message
 		}
 	}
-	checkStartup := func(encoder *json.Encoder, decoder *json.Decoder, needsSetup bool) {
+	checkStartup := func(encoder *json.Encoder, decoder *json.Decoder, needsSetup bool, language string) {
 		t.Helper()
 		message := send(encoder, decoder, request{Action: "startup_status"}, "")
 		if message["action"] != "startup_status" || message["protocol"] != float64(protocolVersion) ||
-			message["needs_password_setup"] != needsSetup || message["status"] != nil || len(message) != 7 {
+			message["needs_password_setup"] != needsSetup || message["ui_language"] != language ||
+			message["status"] != nil || len(message) != 8 {
 			t.Fatalf("unexpected startup status: %v", message)
 		}
 	}
 
 	encoder, decoder, stop := start()
-	checkStartup(encoder, decoder, true)
+	checkStartup(encoder, decoder, true, "")
+	seen := make(map[string]bool)
+	for range 2 {
+		message := send(encoder, decoder, request{Action: "keyring_generate"}, "")
+		password, _ := message["password"].(string)
+		decoded, err := base64.RawURLEncoding.DecodeString(password)
+		if err != nil || len(decoded) != 32 || seen[password] {
+			t.Fatal("keyring generation did not produce a fresh 256-bit password")
+		}
+		seen[password] = true
+	}
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")
 	send(encoder, decoder, request{Action: "terminal_open", Cols: 80, Rows: 24}, "authentication_required")
 	send(encoder, decoder, request{Action: "input", Password: "wrong", Text: "hello"}, "authentication_required")
@@ -348,7 +360,7 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "keyring_uninitialized")
 	send(encoder, decoder, request{Action: "keyring_initialize", Password: "test-password"}, "")
 	// A new Activity can query the same process after the first ready announcement.
-	checkStartup(encoder, decoder, false)
+	checkStartup(encoder, decoder, false, "")
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")
 	send(encoder, decoder, request{Action: "set_mode", Password: "wrong", Mode: "EXECUTE"}, "authentication_failed")
 	send(encoder, decoder, request{Action: "get_status", Password: "test-password"}, "")
@@ -380,6 +392,7 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	}
 
 	encoder, decoder, stop = start()
+	checkStartup(encoder, decoder, false, "bn")
 	send(encoder, decoder, request{Action: "keyring_initialize", Password: "replacement"}, "keyring_exists")
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "wrong"}, "authentication_failed")
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "")

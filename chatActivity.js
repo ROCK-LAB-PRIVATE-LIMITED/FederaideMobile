@@ -475,8 +475,11 @@ export const chatActivity = () => `
             const failed = entries.filter(entry => entry.row.dataset.state === 'error').length;
             row.dataset.state = failed ? 'error' : 'success';
             icon.textContent = failed && failed < entries.length ? '!' : toolStatusIcons[row.dataset.state];
-            const total = formatMobileText(group.name === 'search_web' ? ${scriptText('mobile_lite_tool_search_collection')} :
-                ${scriptText('mobile_lite_tool_collection')}, { count: entries.length, tool: group.label });
+            if (group.name === 'search_web') {
+                summary.textContent = searchOutcome(failed > 0);
+                return;
+            }
+            const total = formatMobileText(${scriptText('mobile_lite_tool_collection')}, { count: entries.length, tool: group.label });
             summary.textContent = failed ? formatMobileText(${scriptText('mobile_lite_tool_collection_failures')},
                 { summary: total, count: failed }) : total;
         }
@@ -981,6 +984,18 @@ export const chatActivity = () => `
             }
         }
 
+        function searchOutcome(failed) {
+            return failed ? ${scriptText('mobile_search_failed')} : ${scriptText('mobile_search_results_sent_to_agent')};
+        }
+
+        function finishSearchRow(entry, failed, finishedAt) {
+            const message = searchOutcome(failed);
+            entry.result = { name: "search_web" };
+            setToolStatus(entry, failed ? 'error' : 'success', '', finishedAt);
+            entry.output.className = 'tool-search-outcome';
+            entry.output.textContent = message;
+        }
+
         function finishToolRow(msg) {
             const name = msg.tool_name;
             const key = JSON.stringify([msg.agent, name]);
@@ -993,6 +1008,14 @@ export const chatActivity = () => `
                 turn.toolTime += Math.max(0, (msg.finished_at || Date.now()) - entry.startedAt);
             }
             entry.reindexBar?.remove();
+            if (name === 'search_web') {
+                // Older replay fixtures and live events may still carry a raw summary.
+                const failed = msg.search_failed === true || msg.type === 'tool_error' ||
+                    /^(?:Search failed:|Error[: ])/.test((msg.summary || '').trimStart());
+                finishSearchRow(entry, failed, msg.finished_at);
+                collectCompletedTool(entry);
+                return;
+            }
             const output = msg.reindex
                 ? formatMobileText(msg.type !== 'tool_error' ? ${scriptText('mobile_timer_reindex_progress')}
                     : msg.canceled ? ${scriptText('mobile_timer_reindex_stopped')} : ${scriptText('mobile_reindex_failed')}, msg.reindex)
@@ -1022,7 +1045,10 @@ export const chatActivity = () => `
         function clearPendingToolRows(agent) {
             for (const [key, queue] of pendingToolRows) {
                 if (JSON.parse(key)[0] !== agent) continue;
-                for (const entry of queue) setToolStatus(entry, 'interrupted', ${scriptText('mobile_lite_tool_interrupted')});
+                for (const entry of queue) {
+                    if (entry.name === 'search_web') finishSearchRow(entry, true);
+                    else setToolStatus(entry, 'interrupted', ${scriptText('mobile_lite_tool_interrupted')});
+                }
                 pendingToolRows.delete(key);
             }
         }
