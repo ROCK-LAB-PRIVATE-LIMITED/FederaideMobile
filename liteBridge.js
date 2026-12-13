@@ -195,6 +195,8 @@ export function requestForWebView(message) {
     case 'save_embedding_key':
     case 'cycle_mode':
       return null;
+    case 'set_mode':
+      return ['PLAN', 'INTERMEDIATE'].includes(message.mode) ? { action, mode: message.mode } : null;
     default: {
       const { password, id, ...request } = message;
       return typeof action === 'string' ? request : null;

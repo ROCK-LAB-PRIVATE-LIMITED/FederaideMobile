@@ -11,3 +11,8 @@ android {
     versionName "1.0.0"
   }
 }
+
+dependencies {
+  implementation 'androidx.biometric:biometric:1.2.0-alpha04'
+  implementation 'androidx.fragment:fragment:1.5.4'
+}

@@ -21,7 +21,6 @@ import { nativeApplicationVersion } from 'expo-application';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useShareIntent } from 'expo-share-intent';
-import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
 import { htmlText, scriptText, uiText, uiLanguage, setUILanguage } from './uiText';
@@ -38,8 +37,8 @@ import { useVoice, VoicePanel } from './voice';
 import { ideMarkup, ideStyles, ideView } from './ideView';
 import { appearanceMarkup, appearanceStyles, appearanceView, defaultNativeColors } from './appearanceView';
 import rendererScripts from './rendererBundle.generated';
-import { pickOnboardingPersona } from './onboardingPersonas';
-import { authorizeDeviceKeyring } from './deviceKeyring';
+import { onboardingPersonaCode } from './onboardingPersonas';
+import { authenticateDevice, authorizeDeviceKeyring, canRetryWithScreenLock, deviceAuthErrorKey } from './deviceKeyring';
 import { PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
 
 // Configure system notification presentation
@@ -145,8 +144,6 @@ try {
 }
 
 // --- EMBEDDED COMPLETE REFERENCE UI (HTML5 + CSS3 + KATEX + HIGHLIGHT.JS + MODALS) ---
-const starterPersona = pickOnboardingPersona();
-
 const createClientHTML = () => `
 <!DOCTYPE html>
 <html lang="${uiLanguage}" data-theme="dark">
@@ -1454,7 +1451,7 @@ const createClientHTML = () => `
             </button>
             <button class="tray-action-btn" id="btn-tray-directory">
                 <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
-                <span>${htmlText("mobile_ide_title")}</span>
+                <span>${htmlText("mobile_files_and_sharing")}</span>
             </button>
         </div>
     </aside>
@@ -1641,25 +1638,25 @@ const createClientHTML = () => `
                 <div class="form-row">
                     <div class="form-group">
                         <label>${htmlText("agent_name")}</label>
-                        <input type="text" id="onboard-name" class="form-control" value="${starterPersona.name}">
+                        <input type="text" id="onboard-name" class="form-control">
                     </div>
                     <div class="form-group">
                         <label>${htmlText("mobile_color")}</label>
-                        ${rgbPicker('onboard-color', 'mobile_color', starterPersona.color)}
+                        ${rgbPicker('onboard-color', 'mobile_color', '#3ddbd9')}
                     </div>
                 </div>
 
                 <div class="form-group">
                     <label>${htmlText("agent_backstory")}</label>
-                    <textarea id="onboard-backstory" class="form-control" style="min-height: 60px;">${htmlText(starterPersona.backstory)}</textarea>
+                    <textarea id="onboard-backstory" class="form-control" style="min-height: 60px;"></textarea>
                 </div>
 
                 <div class="form-row">
                     <div class="form-group">
                         <label>${htmlText("mobile_pronouns")}</label>
                         <select id="onboard-pronouns" class="form-control">
-                            <option value="she/her" ${starterPersona.pronouns === "she/her" ? "selected" : ""}>${htmlText("mobile_she_her")}</option>
-                            <option value="he/him" ${starterPersona.pronouns === "he/him" ? "selected" : ""}>${htmlText("mobile_he_him")}</option>
+                            <option value="she/her">${htmlText("mobile_she_her")}</option>
+                            <option value="he/him">${htmlText("mobile_he_him")}</option>
                             <option value="neither">${htmlText("mobile_neither")}</option>
                         </select>
                     </div>
@@ -2870,11 +2867,17 @@ const createClientHTML = () => `
             chatInput.focus();
         }
 
+        ${onboardingPersonaCode()}
+
         // --- ONBOARDING MODAL ENGINE ---
         function showOnboardingModal() {
             const modal = document.getElementById('onboarding-modal');
-            if (!modal) return;
+            if (!modal || modal.style.display === 'flex') return;
 
+            const persona = pickOnboardingPersona(cachedAgents);
+            for (const field of ['name', 'color', 'backstory', 'pronouns']) {
+                document.getElementById('onboard-' + field).value = persona[field];
+            }
             syncRGBPicker('onboard-color');
 
             const presetSelect = document.getElementById('onboard-base-preset');
@@ -3137,7 +3140,7 @@ const createClientHTML = () => `
             btnManageAgentsDropdown.onclick = function(e) {
                 e.stopPropagation();
                 headerAgentDropdown.classList.remove('open');
-                openAgentConfig(activeAgentName, 'add');
+                openAgentConfig(undefined, 'add');
             };
         }
 
@@ -3914,9 +3917,7 @@ const createClientHTML = () => `
                         break;
 
                     case "agent_data":
-                        if (!msg.data || msg.data.name.toLowerCase() !== requestedAgentName.toLowerCase()) break;
-                        populateAgentModal(msg.data, msg.all_tools, msg.tool_permissions, msg.mcp_tools);
-                        for (const id of ['btn-save-agent', 'btn-delete-agent']) document.getElementById(id).disabled = false;
+                        receiveAgentConfig(msg);
                         break;
 
                     case "agent_save_status": {
@@ -4034,16 +4035,6 @@ const createClientHTML = () => `
             statusMode.innerText = '[' + displayMode + ']';
             statusMode.className = 'badge-pill ' + (currentAgentMode === "PLAN" ? "mode-plan" : (currentAgentMode === "INTERMEDIATE" ? "mode-intermediate" : "mode-execute"));
         }
-
-        window.__confirmFullAutoMode = () => {
-            updateStatusBar({ mode: "EXECUTE", agent: activeAgentName });
-            sendToBridge({ action: "set_mode", mode: "EXECUTE" });
-        };
-
-        window.__rejectFullAutoMode = () => {
-            updateStatusBar({ mode: "INTERMEDIATE", agent: activeAgentName });
-            sendToBridge({ action: "set_mode", mode: "INTERMEDIATE" });
-        };
 
         function hideWelcomeHero() {
             const hero = document.getElementById('welcome-hero');
@@ -4597,18 +4588,31 @@ const createClientHTML = () => `
             document.getElementById('agent-editor-title').textContent = mode === 'add' ? ${scriptText("mobile_add_agent")} : ${scriptText("mobile_agent_configuration")};
             document.getElementById('btn-delete-agent').hidden = mode === 'add';
             document.getElementById('btn-save-agent').innerText = agentSaveLabel();
-            const agentNameToFetch = targetName || activeAgentName;
-            requestedAgentName = agentNameToFetch;
-            sendToBridge({ action: "get_agent_data", name: agentNameToFetch });
-            // Pre-populate from cache immediately so the modal never appears blank
-            if (lastAgentData && lastAgentData.name === agentNameToFetch) {
-                populateAgentModal(lastAgentData, lastAllTools);
-            } else {
-                const agentObj = cachedAgents.find(a => a.name === agentNameToFetch) || { name: agentNameToFetch };
-                populateAgentModal(agentObj, lastAllTools);
-            }
-            for (const id of ['btn-save-agent', 'btn-delete-agent']) document.getElementById(id).disabled = true;
+            const template = cachedAgents.find(agent => agent.name === (targetName || activeAgentName));
+            requestedAgentName = template?.name || (mode === 'manage' ? targetName || activeAgentName : '');
+            const cached = requestedAgentName && lastAgentData?.name === requestedAgentName
+                ? lastAgentData : template || { name: requestedAgentName };
+            const agent = mode === 'add' ? { ...cached, ...pickOnboardingPersona(cachedAgents) } : cached;
+            populateAgentModal(agent, lastAllTools);
+            document.getElementById('btn-save-agent').disabled = !!requestedAgentName;
+            document.getElementById('btn-delete-agent').disabled = !!requestedAgentName;
             document.getElementById('agent-config-modal').style.display = 'flex';
+            if (requestedAgentName) sendToBridge({ action: "get_agent_data", name: requestedAgentName });
+        }
+
+        function receiveAgentConfig(msg) {
+            if (!msg.data || msg.data.name.toLowerCase() !== requestedAgentName.toLowerCase() ||
+                document.getElementById('agent-config-modal').style.display !== 'flex') return;
+
+            const agent = { ...msg.data };
+            if (agentEditorMode === 'add') {
+                for (const field of ['name', 'color', 'backstory', 'pronouns']) {
+                    agent[field] = document.getElementById('cfg-agent-' + field).value;
+                }
+            }
+            populateAgentModal(agent, msg.all_tools, msg.tool_permissions, msg.mcp_tools);
+            document.getElementById('btn-save-agent').disabled = false;
+            document.getElementById('btn-delete-agent').disabled = false;
         }
 
         let currentlyEditingTaskId = null;
@@ -5305,12 +5309,13 @@ export default function App() {
   const [authPending, setAuthPending] = useState(false);
   const passwordRef = useRef('');
   const pendingUnlock = useRef(null);
-  const biometricPrompt = useRef(false);
+  const deviceAuthAttempt = useRef(null);
+  const [credentialResume, setCredentialResume] = useState(null);
   const requestSequence = useRef(0);
   const webViewReady = useRef(false);
   const webQueue = useRef([]);
   const temporaryShares = useRef(new Map());
-  const fullAutoAuthorized = useRef(false);
+  const currentModeScope = useRef(null);
   const ideVisible = useRef(false);
   const appearanceVisible = useRef(false);
   const chatMediaViewerVisible = useRef(false);
@@ -5364,29 +5369,58 @@ export default function App() {
   const voice = useVoice(TermuxNative, sendRequest, relayToWeb);
   const { receive: receiveVoice, speak: speakVoice, queueParagraphs: queueVoiceParagraphs, open: openVoice, dictate: dictateVoice, setEnabled: setVoiceEnabled, reset: resetVoice } = voice;
 
-  const startDeviceUnlock = useCallback(async (resume = false, previousPassword = '') => {
-    if (biometricPrompt.current || pendingUnlock.current) return;
-    biometricPrompt.current = true;
+  const clearPendingUnlock = useCallback(() => {
+    clearTimeout(pendingUnlock.current?.timer);
+    pendingUnlock.current = null;
+  }, []);
+
+  const resetDeviceAuth = useCallback(() => {
+    currentModeScope.current = null;
+    clearPendingUnlock();
+    deviceAuthAttempt.current = null;
+    TermuxNative.cancelDeviceAuthentication().catch(() => {});
+  }, [clearPendingUnlock]);
+
+  const startDeviceUnlock = useCallback(async (resume = false, previousPassword = '', pinOnly = false) => {
+    if (deviceAuthAttempt.current || pendingUnlock.current) return;
+    const attempt = {};
+    deviceAuthAttempt.current = attempt;
     setAuthPending(true);
     setAuthError('');
     setScreenLockRequired(false);
+    setCredentialResume(null);
     try {
       const migrate = !needsPasswordSetup && !await TermuxNative.hasDeviceKeyringSecret();
+      if (deviceAuthAttempt.current !== attempt) return;
       const title = uiText(needsPasswordSetup ? 'mobile_device_keyring_setup' : 'mobile_device_keyring_unlock');
-      const access = await authorizeDeviceKeyring(TermuxNative, LocalAuthentication, title, async () => {
+      const access = await authorizeDeviceKeyring(TermuxNative, title, uiText('mobile_device_auth_use_screen_lock'), async () => {
+        if (deviceAuthAttempt.current !== attempt) return null;
         if (!migrate) return TermuxNative.readDeviceKeyringSecret(needsPasswordSetup);
         if (previousPassword) return previousPassword;
-        // Existing installs used a biometric-only SecureStore entry.
-        return SecureStore.getItemAsync(KEYSTORE_PASSWORD_KEY, {
-          ...SECURE_STORE_OPTIONS,
-          authenticationPrompt: uiText('mobile_device_keyring_unlock'),
-        }).catch(() => null);
-      });
+        // Older installs used a biometric-only SecureStore entry.
+        let timer;
+        try {
+          return await Promise.race([
+            SecureStore.getItemAsync(KEYSTORE_PASSWORD_KEY, {
+              ...SECURE_STORE_OPTIONS,
+              authenticationPrompt: title,
+            }).catch(() => null),
+            new Promise(resolve => { timer = setTimeout(() => resolve(null), 45000); }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }, pinOnly);
+      if (deviceAuthAttempt.current !== attempt) return;
       if (access.status === 'screen_lock_required') {
         setScreenLockRequired(true);
         return;
       }
-      if (access.status !== 'ok') return;
+      if (access.status !== 'ok') {
+        setAuthError(uiText(deviceAuthErrorKey(access.status)));
+        if (canRetryWithScreenLock(access.status)) setCredentialResume(resume);
+        return;
+      }
       if (!access.value && migrate) {
         setLegacyResume(resume);
         return;
@@ -5396,21 +5430,81 @@ export default function App() {
         return;
       }
       const id = String(++requestSequence.current);
-      pendingUnlock.current = { id, password: access.value, migrate };
-      await sendRequest({
-        action: needsPasswordSetup ? 'keyring_initialize' : 'keyring_unlock',
-        operation: resume ? 'resume' : '',
-      }, access.value, id);
+      const unlock = { id, password: access.value, migrate };
+      unlock.timer = setTimeout(() => {
+        if (pendingUnlock.current !== unlock) return;
+        clearPendingUnlock();
+        if (deviceAuthAttempt.current === attempt) deviceAuthAttempt.current = null;
+        setAuthPending(false);
+        setAuthError(uiText('mobile_device_auth_timed_out'));
+      }, 30000);
+      pendingUnlock.current = unlock;
+      try {
+        await sendRequest({
+          action: needsPasswordSetup ? 'keyring_initialize' : 'keyring_unlock',
+          operation: resume ? 'resume' : '',
+        }, access.value, id);
+      } catch (error) {
+        if (pendingUnlock.current !== unlock) return;
+        clearPendingUnlock();
+        throw error;
+      }
     } catch (error) {
-      pendingUnlock.current = null;
+      if (deviceAuthAttempt.current !== attempt) return;
       setAuthError(uiText(error?.code === 'DEVICE_KEYRING_INVALIDATED' ?
         'mobile_device_keyring_invalidated' : 'mobile_device_keyring_unavailable'));
     } finally {
-      biometricPrompt.current = false;
-      if (!pendingUnlock.current) setAuthPending(false);
+      if (deviceAuthAttempt.current === attempt) {
+        deviceAuthAttempt.current = null;
+        if (!pendingUnlock.current) setAuthPending(false);
+      }
     }
-  }, [needsPasswordSetup, sendRequest]);
+  }, [clearPendingUnlock, needsPasswordSetup, sendRequest]);
 
+  const requestFullAuto = useCallback(async function authorize(pinOnly = false, expectedScope) {
+    const password = passwordRef.current;
+    const scope = currentModeScope.current;
+    const scopeMatches = other => other?.team === scope?.team &&
+      other?.session === scope?.session && other?.mode === scope?.mode;
+    if (!password || !scope || scope.mode === 'EXECUTE' || deviceAuthAttempt.current) return;
+    if (expectedScope && !scopeMatches(expectedScope)) {
+      relayToWeb({ type: 'notice', content: uiText('mobile_device_auth_mode_context') });
+      return;
+    }
+    const attempt = {};
+    deviceAuthAttempt.current = attempt;
+    const title = uiText('mobile_lite_authorize_full_auto');
+    const credentialLabel = uiText('mobile_device_auth_use_screen_lock');
+    try {
+      const result = await authenticateDevice(TermuxNative, title, credentialLabel, pinOnly);
+      if (deviceAuthAttempt.current !== attempt || passwordRef.current !== password) return;
+      if (!scopeMatches(currentModeScope.current)) {
+        relayToWeb({ type: 'notice', content: uiText('mobile_device_auth_mode_context') });
+        return;
+      }
+      if (result === 'success') {
+        await sendRequest({ action: 'set_mode', mode: 'EXECUTE', operation: 'device_authorized',
+          path: scope.team, session_id: scope.session, text: scope.mode }, password);
+        return;
+      }
+      const message = uiText(deviceAuthErrorKey(result));
+      if (!pinOnly && canRetryWithScreenLock(result) && await TermuxNative.hasDeviceScreenLock()) {
+        if (deviceAuthAttempt.current !== attempt || !scopeMatches(currentModeScope.current)) return;
+        Alert.alert(title, message, [
+          { text: uiText('mobile_cancel'), style: 'cancel' },
+          { text: credentialLabel, onPress: () => authorize(true, scope) },
+        ], { cancelable: true });
+      } else {
+        relayToWeb({ type: 'notice', content: message });
+      }
+    } catch (_) {
+      if (deviceAuthAttempt.current === attempt) {
+        relayToWeb({ type: 'notice', content: uiText('mobile_device_auth_interrupted') });
+      }
+    } finally {
+      if (deviceAuthAttempt.current === attempt) deviceAuthAttempt.current = null;
+    }
+  }, [relayToWeb, sendRequest]);
 
   useEffect(() => {
     if (!TermuxNative) {
@@ -5576,9 +5670,12 @@ export default function App() {
             return;
           }
           const unlockAttempt = pendingUnlock.current;
-          if (unlockAttempt?.id === message.id) {
+          const unlockResponse = ['keyring_initialize', 'keyring_unlock'].includes(message.action);
+          if (unlockResponse && unlockAttempt?.id !== message.id) return;
+          if (unlockResponse && unlockAttempt) {
+            clearTimeout(unlockAttempt.timer);
             if (!message.ok) {
-              pendingUnlock.current = null;
+              clearPendingUnlock();
               setAuthPending(false);
               if (message.code === 'keyring_uninitialized' || message.code === 'keyring_exists') {
                 setNeedsPasswordSetup(message.code === 'keyring_uninitialized');
@@ -5592,10 +5689,13 @@ export default function App() {
               } catch (error) {
                 try {
                   if (error?.code !== 'DEVICE_KEYRING_REAUTH' ||
-                      !await TermuxNative.confirmDeviceCredential(uiText('mobile_device_keyring_unlock'))) throw error;
+                      await authenticateDevice(TermuxNative, uiText('mobile_device_keyring_unlock'),
+                        uiText('mobile_device_auth_use_screen_lock'), true) !== 'success') throw error;
+                  if (!mounted || pendingUnlock.current !== unlockAttempt) return;
                   await TermuxNative.storeDeviceKeyringSecret(unlockAttempt.password);
                 } catch (_) {
-                  pendingUnlock.current = null;
+                  if (!mounted || pendingUnlock.current !== unlockAttempt) return;
+                  clearPendingUnlock();
                   setAuthPending(false);
                   setAuthError(uiText('mobile_device_keyring_unavailable'));
                   return;
@@ -5603,11 +5703,12 @@ export default function App() {
               }
               if (!mounted || pendingUnlock.current !== unlockAttempt) return;
             }
-            pendingUnlock.current = null;
+            clearPendingUnlock();
             setAuthPending(false);
             passwordRef.current = unlockAttempt.password;
             setPasswordInput('');
             setLegacyResume(null);
+            setCredentialResume(null);
             setIsLocked(false);
             setNeedsPasswordSetup(false);
             configureAgentNotifications().catch(() => {})
@@ -5615,6 +5716,8 @@ export default function App() {
             sendRequest({ action: 'get_global_settings' }).catch(() => {});
           } else if (message.code === 'authentication_required' || message.code === 'authentication_failed') {
             passwordRef.current = '';
+            resetDeviceAuth();
+            setAuthPending(false);
             resetVoice();
             ideVisible.current = false;
             appearanceVisible.current = false;
@@ -5627,6 +5730,15 @@ export default function App() {
             setGitRemoteForm(null);
             setGitPAT('');
             setAuthError(bridgeError(message.code));
+            return;
+          }
+          if (passwordRef.current && message.ok && message.status?.team && message.status?.session_id) {
+            const { team, session_id: session, mode } = message.status;
+            currentModeScope.current = { team, session, mode };
+          }
+          if (message.action === 'set_mode' && message.code === 'mode_context_changed') {
+            relayToWeb({ type: 'notice', content: uiText('mobile_device_auth_mode_context') });
+            sendRequest({ action: 'get_status' }).catch(() => {});
             return;
           }
           if (message.ok && ['get_global_settings', 'set_ui_language'].includes(message.action) &&
@@ -5707,7 +5819,7 @@ export default function App() {
       stopSessionBanner();
       passwordRef.current = '';
       ideVisible.current = false;
-      pendingUnlock.current = null;
+      resetDeviceAuth();
       setAuthPending(false);
       setPasswordInput('');
       setIsLocked(true);
@@ -5750,9 +5862,9 @@ export default function App() {
       messageSub?.remove();
       exitSub?.remove();
       passwordRef.current = '';
-      pendingUnlock.current = null;
+      resetDeviceAuth();
     };
-  }, [addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveVoice, speakVoice, queueVoiceParagraphs, resetVoice]);
+  }, [clearPendingUnlock, resetDeviceAuth, addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveVoice, speakVoice, queueVoiceParagraphs, resetVoice]);
 
   function dismissGitRemote() {
     if (!gitRemoteForm) return;
@@ -5999,34 +6111,7 @@ export default function App() {
       }
 
       if (parsed.type === '_request_full_auto_auth') {
-        try {
-          const authResult = await LocalAuthentication.authenticateAsync({
-            promptMessage: uiText('mobile_lite_authorize_full_auto'),
-            cancelLabel: uiText('mobile_cancel'),
-            disableDeviceFallback: false,
-          });
-
-          if (authResult.success) {
-            fullAutoAuthorized.current = true;
-            webViewRef.current?.injectJavaScript(`
-              if (typeof window.__confirmFullAutoMode === 'function') {
-                window.__confirmFullAutoMode();
-              }
-              true;
-            `);
-          } else {
-            addTermuxLog(uiText("mobile_auth_full_auto_biometric_authorization_cancelled_or_failed"), 'warn');
-            webViewRef.current?.injectJavaScript(`
-              if (typeof window.__rejectFullAutoMode === 'function') {
-                window.__rejectFullAutoMode();
-              }
-              true;
-            `);
-          }
-        } catch (authErr) {
-          console.error('[Full-Auto Auth Error]', authErr);
-          addTermuxLog(uiText('mobile_lite_auth_detail', { detail: authErr.message }), 'error');
-        }
+        await requestFullAuto();
         return;
       }
 
@@ -6040,16 +6125,12 @@ export default function App() {
         return;
       }
 
-      if (parsed.action === 'set_mode' && parsed.mode === 'EXECUTE') {
-        if (!fullAutoAuthorized.current) return;
-        fullAutoAuthorized.current = false;
-      }
       const request = requestForWebView(parsed);
       if (request) await sendRequest(request);
     } catch (_) {
       addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }
-  }, [addTermuxLog, relayToWeb, sendRequest, requestMCP, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
+  }, [addTermuxLog, relayToWeb, sendRequest, requestMCP, requestFullAuto, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
 
   const authColors = appearanceSurface.colors;
   const nativeRadius = { borderRadius: appearanceSurface.radius ?? 6 };
@@ -6232,7 +6313,7 @@ export default function App() {
               <Text style={[styles.btnTextBlack, styles.authTitle, { color: authColors.onPrimary }]}>{uiText('mobile_unlock')}</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" disabled={authPending} onPressIn={tapHaptic}
-              onPress={() => { setLegacyResume(null); setPasswordInput(''); setAuthError(''); }}>
+              onPress={() => { setLegacyResume(null); setCredentialResume(null); setPasswordInput(''); setAuthError(''); }}>
               <Text style={[styles.authLink, styles.authTitle, { color: authColors.fg }]}>{uiText('mobile_cancel')}</Text>
             </TouchableOpacity>
           </> : <>
@@ -6247,6 +6328,10 @@ export default function App() {
               <Text style={[styles.authLink, styles.authTitle, { color: authColors.fg }]}>{uiText('mobile_device_keyring_resume')}</Text>
             </TouchableOpacity>}
           </>}
+          {credentialResume !== null && <TouchableOpacity accessibilityRole="button" disabled={authPending} onPressIn={tapHaptic}
+            onPress={() => startDeviceUnlock(credentialResume, legacyResume === null ? '' : passwordInput, true)}>
+            <Text style={[styles.authLink, styles.authTitle, { color: authColors.fg }]}>{uiText('mobile_device_auth_use_screen_lock')}</Text>
+          </TouchableOpacity>}
           {screenLockRequired && <>
             <Text accessibilityRole="alert" style={[styles.authError, { color: authColors.error }]}>{uiText('mobile_device_screen_lock_required')}</Text>
             <TouchableOpacity accessibilityRole="button" disabled={authPending} onPressIn={tapHaptic}

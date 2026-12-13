@@ -19,7 +19,6 @@
 package com.federaide.terminal
 
 import android.app.Activity
-import android.app.KeyguardManager
 import android.provider.Settings
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -46,6 +45,7 @@ import expo.modules.kotlin.Promise
 import org.json.JSONObject
 import java.io.*
 import java.nio.charset.StandardCharsets
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeoutException
@@ -58,8 +58,7 @@ class TermuxNativeModule : Module() {
     private var bridgeInput: BufferedWriter? = null
     private val voiceAudio = VoiceAudio()
     private val deviceKeyring = DeviceKeyring()
-    private var credentialConfirmation: Promise? = null
-    private val credentialRequest = 41803
+    private val deviceAuthentication = DeviceAuthentication()
     private var wavPicker: Promise? = null
     private val wavPickerRequest = 41802
 
@@ -79,23 +78,10 @@ class TermuxNativeModule : Module() {
             requireNotNull(appContext.currentActivity).startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
         }.runOnQueue(Queues.MAIN)
 
-        @Suppress("DEPRECATION")
-        AsyncFunction("confirmDeviceCredential") { title: String, promise: Promise ->
-            val activity = appContext.currentActivity
-            val keyguard = context.getSystemService(KeyguardManager::class.java)
-            val intent = keyguard?.createConfirmDeviceCredentialIntent(title, null)
-            if (activity == null || intent == null || credentialConfirmation != null) {
-                promise.resolve(false)
-            } else {
-                credentialConfirmation = promise
-                try {
-                    activity.startActivityForResult(intent, credentialRequest)
-                } catch (_: Exception) {
-                    credentialConfirmation = null
-                    promise.resolve(false)
-                }
-            }
+        AsyncFunction("authenticateDevice") { title: String, credentialLabel: String, pinOnly: Boolean, promise: Promise ->
+            deviceAuthentication.authenticate(appContext.currentActivity, title, credentialLabel, pinOnly, promise)
         }.runOnQueue(Queues.MAIN)
+        AsyncFunction("cancelDeviceAuthentication") { deviceAuthentication.cancel() }
 
         AsyncFunction("startVoiceRecording") { voiceAudio.record(context.cacheDir) }
         AsyncFunction("stopVoiceRecording") { voiceAudio.finishRecording() }
@@ -124,11 +110,7 @@ class TermuxNativeModule : Module() {
         }.runOnQueue(Queues.MAIN)
 
         OnActivityResult { activity, (requestCode, resultCode, data) ->
-            if (requestCode == credentialRequest) {
-                val promise = credentialConfirmation
-                credentialConfirmation = null
-                promise?.resolve(resultCode == Activity.RESULT_OK)
-            }
+            deviceAuthentication.activityResult(requestCode, resultCode)
             if (requestCode == wavPickerRequest) {
                 val promise = wavPicker
                 wavPicker = null
@@ -408,6 +390,7 @@ class TermuxNativeModule : Module() {
                     val binary = File(nativeLibs, "libfedlite_mobile.so")
                     val gitLauncher = File(nativeLibs, "libfedlite_git.so")
                     val env = buildEnvironment(usrDir, homeDir).toMutableMap()
+                    env["TZ"] = TimeZone.getDefault().id
                     if (gitLauncher.isFile) {
                         try {
                             val bin = File(context.filesDir, "fedlite-launchers")
@@ -477,6 +460,7 @@ class TermuxNativeModule : Module() {
         }
 
         OnDestroy {
+            deviceAuthentication.cancel()
             wavPicker?.resolve(null)
             wavPicker = null
             voiceAudio.close()

@@ -19,8 +19,11 @@ func (b *bridge) configureVideoDictation(engine *orchestrator.Orchestrator) {
 			return func(context.Context, []byte) (string, error) { return "", err }
 		}
 		profile := settings.dictationProfile(agent)
-		if profile.Provider == "" || profile.Disabled || profile.APIKey == "" {
+		if profile.Provider == "" || profile.Disabled {
 			return nil
+		}
+		if profile.APIKey == "" {
+			return func(context.Context, []byte) (string, error) { return "", video.ErrSTTKey }
 		}
 		if err := profile.loadCA(engine.Paths.WorkspaceDir()); err != nil {
 			return func(context.Context, []byte) (string, error) { return "", err }

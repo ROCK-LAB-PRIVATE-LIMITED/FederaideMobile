@@ -1,3 +1,5 @@
+import { scriptTextMap } from './uiText';
+
 // Starter identities from FedLite's onboarding presets at the Android release pin.
 const onboardingPersonas = [
   ['Rita', 'she/her', '#BD93F9'],
@@ -12,7 +14,17 @@ const onboardingPersonas = [
   ['Mateo', 'he/him', '#FF00FF'],
 ];
 
-export function pickOnboardingPersona(random = Math.random) {
-  const [name, pronouns, color] = onboardingPersonas[Math.floor(random() * onboardingPersonas.length)];
-  return { name, pronouns, color, backstory: 'mobile_onboard_persona_' + name.toLowerCase() };
+export function onboardingPersonaCode() {
+  return `
+    const starterPersonas = ${JSON.stringify(onboardingPersonas)};
+    const onboardingBackstories = ${scriptTextMap('mobile_onboard_persona_')};
+
+    function pickOnboardingPersona(agents, random = Math.random) {
+        const existing = new Set(agents.map(agent => agent.name.trim().toLowerCase()));
+        const available = starterPersonas.filter(([name]) => !existing.has(name.toLowerCase()));
+        if (available.length === 0) return { name: '', pronouns: 'neither', color: '#3ddbd9', backstory: '' };
+        const [name, pronouns, color] = available[Math.floor(random() * available.length)];
+        return { name, pronouns, color, backstory: onboardingBackstories[name.toLowerCase()] };
+    }
+  `;
 }

@@ -1297,15 +1297,22 @@ test('adjacent tool calls group live and on replay and open or close one level a
 
 test('agent editor clears save status on reply and reopen in add and manage modes', () => {
     const app = read('App.js');
-    const evaluate = surface();
+    const evaluate = surface('onboardingPersonas');
+    evaluate(evaluate('onboardingPersonaCode()'));
     const script = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)))
         .replace(/\$\{scriptText\((['"])([^'"]+)\1\)\}/g, (_, quote, key) => JSON.stringify(catalog.en[key]))
         .replace(/\$\{htmlText\("([^"]+)"\)\}/g, (_, key) => catalog.en[key]);
-    assert.match(app, /btnManageAgentsDropdown\.onclick[\s\S]*?openAgentConfig\(activeAgentName, 'add'\)/);
+    assert.match(app, /btnManageAgentsDropdown\.onclick[\s\S]*?openAgentConfig\(undefined, 'add'\)/);
     assert.doesNotMatch(app, /id="btn-save-as-new"/);
     evaluate(`let requestedAgentName = '', lastAgentData = {name:'Rita'}, activeAgentName = 'Rita';
         const cachedAgents = [lastAgentData], lastAllTools = [];
-        const populateAgentModal = () => {}, closeAppearance = () => {};
+        function populateAgentModal(agent) {
+            lastAgentData = agent;
+            for (const field of ['name', 'color', 'backstory', 'pronouns']) {
+                document.getElementById('cfg-agent-' + field).value = agent[field] || '';
+            }
+        }
+        const closeAppearance = () => {};
         document.querySelectorAll = () => [];
         const status = document.getElementById('cfg-agent-status-msg');
         Object.defineProperty(status, 'textContent', {
@@ -1325,7 +1332,21 @@ test('agent editor clears save status on reply and reopen in add and manage mode
             assert.equal(status.innerHTML, '');
             assert.equal(save.innerText, adding ? catalog.en.mobile_save_as_new : catalog.en.mobile_save_changes);
             assert.equal(del.hidden, adding);
-            document.getElementById('cfg-agent-name').value = adding ? 'New agent' : 'Rita';
+            const initial = lastAgentData;
+            assert.equal(requests.at(-1).name, 'Rita');
+            if (adding) {
+                assert.notEqual(initial.name, 'Rita');
+                assert.notEqual(initial.color, '#BD93F9');
+                document.getElementById('cfg-agent-name').value = 'New agent';
+            }
+            receiveAgentConfig({ data: { name: 'Rita', color: '#BD93F9', pronouns: 'she/her', backstory: 'Template', model: 'example-model' } });
+            assert.equal(lastAgentData.model, 'example-model');
+            assert.equal(lastAgentData.name, adding ? 'New agent' : 'Rita');
+            if (adding) {
+                assert.equal(lastAgentData.color, initial.color);
+                assert.equal(lastAgentData.backstory, initial.backstory);
+                assert.equal(lastAgentData.pronouns, initial.pronouns);
+            }
             save.onclick();
             assert.equal(requests.at(-1).action, 'save_agent_data');
             assert.equal(requests.at(-1).is_new, adding);
@@ -1481,41 +1502,60 @@ test('MCP tool group metadata reaches the agent editor without relaying private 
     `);
 });
 
-test('first agent picks one of ten complete localized FedLite identities', () => {
-    const evaluate = surface('onboardingPersonas');
-    evaluate(`
-        const picks = Array.from({ length: 10 }, (_, index) => pickOnboardingPersona(() => (index + 0.5) / 10));
-        assert.deepEqual(picks.map(item => item.name), ['Rita', 'Maya', 'Nora', 'Leila', 'Sofia', 'Leo', 'Omar', 'Theo', 'Ravi', 'Mateo']);
-        assert.equal(new Set(picks.map(item => item.color)).size, 10);
-        assert.equal(picks.filter(item => item.pronouns === 'she/her').length, 5);
-        assert.equal(picks.filter(item => item.pronouns === 'he/him').length, 5);
-        for (const language of ['en', 'bn', 'hi']) {
-            const stories = picks.map(item => catalog[language][item.backstory]);
-            assert.ok(stories.every(Boolean));
-            assert.equal(new Set(stories).size, 10);
-        }
-    `);
+test('starter identities use unique colors and skip existing agents case-insensitively', () => {
+    const cases = ['en', 'bn', 'hi'];
     const source = read('App.js');
-    assert.match(source, /id="onboard-name"[^>]+starterPersona.name/);
-    assert.match(source, /rgbPicker\('onboard-color', 'mobile_color', starterPersona.color\)/);
-    assert.match(source, /htmlText\(starterPersona.backstory\)/);
+    const start = source.indexOf('function showOnboardingModal()');
+    const formCode = source.slice(start, source.indexOf("document.addEventListener('DOMContentLoaded'", start));
+    for (const language of cases) {
+        const run = surface('onboardingPersonas');
+        run(`setUILanguage('${language}')`);
+        run(run('onboardingPersonaCode()'));
+        run(`
+            const picks = Array.from({ length: 10 }, (_, index) => pickOnboardingPersona([], () => (index + 0.5) / 10));
+            assert.deepEqual(picks.map(item => item.name), ['Rita', 'Maya', 'Nora', 'Leila', 'Sofia', 'Leo', 'Omar', 'Theo', 'Ravi', 'Mateo']);
+            assert.equal(new Set(picks.map(item => item.color)).size, 10);
+            assert.equal(picks.filter(item => item.pronouns === 'she/her').length, 5);
+            assert.equal(picks.filter(item => item.pronouns === 'he/him').length, 5);
+            assert.equal(new Set(picks.map(item => item.backstory)).size, 10);
+            assert.equal(picks[0].backstory, catalog['${language}'].mobile_onboard_persona_rita);
+            assert.equal(pickOnboardingPersona([{ name: 'rItA' }], () => 0).name, 'Maya');
+            assert.equal(pickOnboardingPersona(picks, () => 0).name, '');
+            const cachedAgents = [];
+            function syncRGBPicker() {}
+        `);
+        run(formCode
+            .replace(/\$\{scriptText\((['"])([^'"]+)\1\)\}/g, (_, quote, key) => JSON.stringify(catalog[language][key]))
+            .replace(/\$\{htmlText\("([^"]+)"\)\}/g, (_, key) => catalog[language][key]));
+        run(`
+            Math.random = () => 0;
+            showOnboardingModal();
+            assert.equal(document.getElementById('onboard-name').value, 'Rita');
+            assert.equal(document.getElementById('onboard-color').value, '#BD93F9');
+            assert.equal(document.getElementById('onboard-pronouns').value, 'she/her');
+            assert.equal(document.getElementById('onboard-backstory').value, catalog['${language}'].mobile_onboard_persona_rita);
+            document.getElementById('onboard-name').value = 'Edited name';
+            showOnboardingModal();
+            assert.equal(document.getElementById('onboard-name').value, 'Edited name');
+        `);
+    }
 });
 
 test('device keyring requires a screen lock and uses Android authentication before touching the secret', async () => {
     const evaluate = surface('deviceKeyring', 'liteBridge');
     evaluate(`
-        let secure = false, result = { success: true }, allowPIN = true, requirePIN = false;
+        let secure = false, result = 'success', requirePIN = false, stalls = false;
         const calls = [];
         const native = {
             hasDeviceScreenLock: async () => secure,
-            confirmDeviceCredential: async title => { calls.push('pin'); return allowPIN; },
+            authenticateDevice: async (title, credentialLabel, pinOnly) => {
+                calls.push(pinOnly ? 'pin' : 'authenticate');
+                assert.equal(credentialLabel, 'Use screen lock');
+                if (stalls) return new Promise(() => {});
+                return result;
+            },
+            cancelDeviceAuthentication: async () => { calls.push('cancel'); },
         };
-        const auth = { authenticateAsync: async opts => {
-            calls.push('authenticate');
-            assert.equal(opts.disableDeviceFallback, false);
-            assert.equal(opts.biometricsSecurityLevel, 'strong');
-            return result;
-        } };
         const operation = async () => {
             calls.push('keystore');
             if (requirePIN && !calls.includes('pin')) {
@@ -1524,17 +1564,23 @@ test('device keyring requires a screen lock and uses Android authentication befo
             return 'fixture';
         };
     `);
-    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).status, 'screen_lock_required');
+    const authorize = "authorizeDeviceKeyring(native, 'Confirm', 'Use screen lock', operation)";
+    assert.equal((await evaluate(authorize)).status, 'screen_lock_required');
     evaluate(`assert.deepEqual(calls, []); secure = true;`);
-    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).value, 'fixture');
-    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate', 'keystore']); result = { success: false, error: 'user_cancel' };`);
-    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).status, 'cancelled');
-    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate']); result = { success: false, error: 'not_enrolled' };`);
-    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).value, 'fixture');
-    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate', 'pin', 'keystore']); result = { success: true }; requirePIN = true;`);
-    assert.equal((await evaluate("authorizeDeviceKeyring(native, auth, 'Confirm', operation)")).value, 'fixture');
+    assert.equal((await evaluate(authorize)).value, 'fixture');
+    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate', 'keystore']); result = 'cancelled';`);
+    assert.equal((await evaluate(authorize)).status, 'cancelled');
+    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate']); stalls = true;`);
+    const stuck = evaluate("authenticateDevice(native, 'Confirm', 'Use screen lock')");
+    evaluate(`for (const callback of timers.values()) callback();`);
+    assert.equal(await stuck, 'timed_out');
+    evaluate(`assert.deepEqual(calls.splice(0), ['authenticate', 'cancel']); stalls = false; result = 'success'; requirePIN = true;`);
+    assert.equal((await evaluate(authorize)).value, 'fixture');
     evaluate(`
         assert.deepEqual(calls, ['authenticate', 'keystore', 'pin', 'keystore']);
+        assert.equal(requestForWebView({ action: 'set_mode', mode: 'EXECUTE', operation: 'device_authorized' }), null);
+        assert.deepEqual(requestForWebView({ action: 'set_mode', mode: 'INTERMEDIATE' }),
+            { action: 'set_mode', mode: 'INTERMEDIATE' });
         assert.equal(requestForWebView({ action: 'keyring_initialize' }), null);
         assert.equal(requestForWebView({ action: 'keyring_unlock', operation: 'resume' }), null);
         assert.deepEqual(webEvents({ type: 'response', action: 'keyring_generate', ok: true, password: 'fixture' }), []);

@@ -105,14 +105,21 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 	}
 
 	for _, saved := range []struct {
-		dir, id  string
-		noMemory bool
+		dir, id, timestamp string
+		noMemory           bool
 	}{
-		{b.engine.Paths.SessionsDir(), "sess_123", false},
-		{b.engine.Paths.NoMemSessionsDir(), "sess_nomem_456", true},
+		{b.engine.Paths.SessionsDir(), "sess_123", "[Time: 03:42]", false},
+		{b.engine.Paths.NoMemSessionsDir(), "sess_nomem_456", "[Time: 23:59 Date: 12/13/2026]", true},
 	} {
 		path := filepath.Join(saved.dir, saved.id+"_Other.json")
-		if err := os.WriteFile(path, []byte(`[{"role":"human","content":"Saved question"},{"role":"ai","content":"Saved answer"}]`), 0600); err != nil {
+		userText := saved.timestamp + "\nSaved question"
+		carry, err := json.Marshal([]map[string]string{
+			{"role": "human", "content": userText}, {"role": "ai", "content": "Saved answer"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, carry, 0600); err != nil {
 			t.Fatal(err)
 		}
 		send(request{Action: "select_agent", Name: "Other"})
@@ -124,12 +131,27 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 			t.Fatalf("saved chat did not reset its controls: %v", status)
 		}
 		messages := result["messages"].([]event)
-		if len(messages) != 2 || messages[1]["header"] != "Other" || messages[1]["content"] != "Saved answer" {
+		if len(messages) != 2 || messages[0]["content"] != "Saved question" ||
+			messages[1]["header"] != "Other" || messages[1]["content"] != "Saved answer" {
 			t.Fatalf("saved chat lost its transcript: %v", messages)
 		}
 		history := b.engine.Sessions.GetHistory("Preferred")
-		if len(history) != 3 || history[1].Content != "Saved question" || !strings.Contains(history[2].Content, "Saved answer") {
+		if len(history) != 3 || history[1].Content != userText || !strings.Contains(history[2].Content, "Saved answer") {
 			t.Fatalf("default agent did not join the restored chat: %v", history)
+		}
+		scopedMode := request{Action: "set_mode", Mode: react.ModeFullAuto, Operation: "device_authorized",
+			Password: "test-password", Path: status["team"].(string), SessionID: "previous-chat", Text: string(react.ModeSafe)}
+		if result := b.handle(scopedMode); result["code"] != "mode_context_changed" || b.engine.Mode() != react.ModeSafe {
+			t.Fatalf("authorization for another chat changed the mode: %v", result)
+		}
+		scopedMode.SessionID = saved.id
+		scopedMode.Text = string(react.ModeSemiAuto)
+		if result := b.handle(scopedMode); result["code"] != "mode_context_changed" || b.engine.Mode() != react.ModeSafe {
+			t.Fatalf("authorization for another mode changed the mode: %v", result)
+		}
+		scopedMode.Text = string(react.ModeSafe)
+		if result := send(scopedMode); result["status"].(event)["mode"] != react.ModeFullAuto {
+			t.Fatalf("matching authorization did not set Full Auto: %v", result)
 		}
 		send(request{Action: "select_agent", Name: "Other"})
 		send(request{Action: "set_mode", Mode: react.ModeSemiAuto})

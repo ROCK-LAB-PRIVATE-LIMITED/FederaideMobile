@@ -838,7 +838,7 @@ func transcribeVoiceWAV(ctx context.Context, p voiceProfile, wav []byte) (string
 	}
 	model := installedTranscriptionModel(caps.Transcription, p.Model)
 	if model == "" {
-		return "", fedvoice.HTTPError{Status: 404}
+		return "", fmt.Errorf("no transcription model is installed: %w", fedvoice.HTTPError{Status: 404})
 	}
 	return client.TranscribeWAVLanguage(ctx, model, p.Language, wav)
 }

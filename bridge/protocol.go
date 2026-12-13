@@ -534,6 +534,10 @@ func (b *bridge) handle(req request) event {
 	case "cycle_mode":
 		engine.CycleMode()
 	case "set_mode":
+		if req.Operation == "device_authorized" &&
+			(req.Path != engine.Paths.TeamDir() || req.SessionID != engine.Sessions.CurrentSessionID() || req.Text != string(engine.Mode())) {
+			return failure("mode_context_changed", nil)
+		}
 		switch req.Mode {
 		case react.ModeSafe, react.ModeSemiAuto, react.ModeFullAuto:
 			engine.SetMode(req.Mode)

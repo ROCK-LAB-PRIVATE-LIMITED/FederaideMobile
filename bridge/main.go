@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
+	_ "time/tzdata" // The Android timezone files may live in a system module.
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
@@ -33,6 +35,13 @@ func main() {
 	if len(os.Args) != 1 {
 		os.Exit(2)
 	}
+	// Go defaults to UTC on Android. The launcher supplies the device's zone.
+	if zone := os.Getenv("TZ"); zone != "" {
+		if local, err := time.LoadLocation(zone); err == nil {
+			time.Local = local
+		}
+	}
+
 	config.SetDisableOSKeychain(true)
 	config.SetDefaultEmbeddingProvider("local")
 

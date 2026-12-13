@@ -244,7 +244,7 @@ func appendHumanReplay(messages []event, item event) []event {
 }
 
 func replayUserMessage(content string, settings config.GlobalSettings) event {
-	return event{"role": "user", "header": settings.UserName, "content": content, "color": settings.UserColor}
+	return event{"role": "user", "header": settings.UserName, "content": session.StripUserPromptTime(content), "color": settings.UserColor}
 }
 
 func (b *bridge) teams() []event {
