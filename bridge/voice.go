@@ -812,33 +812,35 @@ func transcribeVoice(ctx context.Context, p voiceProfile, recording string) even
 	if err != nil || len(wav) > voiceRecordingLimit || len(wav) <= 44 || string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
 		return failure("voice_recording", nil)
 	}
-	var text string
-	if p.Provider == elevenlabs.Provider {
-		client, connectErr := elevenlabs.NewClient(p.APIKey)
-		if connectErr != nil {
-			return voiceFailure(connectErr)
-		}
-		text, err = client.Transcribe(ctx, wav, p.Model)
-	} else {
-		client, connectErr := fedVoiceClient(p)
-		if connectErr != nil {
-			return voiceFailure(connectErr)
-		}
-		defer client.Close()
-		caps, checkErr := checkedFedVoiceCapabilities(ctx, client, p.Account)
-		if checkErr != nil {
-			return voiceFailure(checkErr)
-		}
-		model := installedTranscriptionModel(caps.Transcription, p.Model)
-		if model == "" {
-			return failure("voice_model_or_reference_missing", nil)
-		}
-		text, err = client.TranscribeWAVLanguage(ctx, model, p.Language, wav)
-	}
+	text, err := transcribeVoiceWAV(ctx, p, wav)
 	if err != nil {
 		return voiceFailure(err)
 	}
 	return event{"ok": true, "transcript": text}
+}
+
+func transcribeVoiceWAV(ctx context.Context, p voiceProfile, wav []byte) (string, error) {
+	if p.Provider == elevenlabs.Provider {
+		client, err := elevenlabs.NewClient(p.APIKey)
+		if err != nil {
+			return "", err
+		}
+		return client.Transcribe(ctx, wav, p.Model)
+	}
+	client, err := fedVoiceClient(p)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	caps, err := checkedFedVoiceCapabilities(ctx, client, p.Account)
+	if err != nil {
+		return "", err
+	}
+	model := installedTranscriptionModel(caps.Transcription, p.Model)
+	if model == "" {
+		return "", fedvoice.HTTPError{Status: 404}
+	}
+	return client.TranscribeWAVLanguage(ctx, model, p.Language, wav)
 }
 
 func installedTranscriptionModel(models []fedvoice.TranscriptionModel, preferred string) string {

@@ -230,6 +230,10 @@ export function webEvents(message) {
           { type: 'log', content: uiText('mobile_lite_agent_settings_saved') },
           ...statusEvents(message.status, true),
         ] : [{ type: 'log', content: error }];
+      case 'video_settings':
+        return [{ type: 'notice', content: ok ? uiText('mobile_video_frames_current', { count: message.frames }) :
+          uiText(message.code === 'video_frames_invalid' ? 'mobile_video_frames_usage' : 'mobile_lite_action_failed',
+            { count: message.max_frames }) }];
       case 'get_agent':
         return ok ? [{ type: 'agent_data', data: message.agent, all_tools: message.tools, tool_permissions: message.tool_permissions, mcp_tools: message.mcp_tools }] : [{ type: 'log', content: error }];
       case 'get_mcp_commands':

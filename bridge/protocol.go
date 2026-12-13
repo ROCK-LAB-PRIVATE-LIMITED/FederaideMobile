@@ -313,6 +313,8 @@ func (b *bridge) handle(req request) event {
 	}
 
 	switch req.Action {
+	case "video_settings":
+		return b.videoSettings(req.Text)
 	case "input":
 		switch strings.TrimSpace(req.Text) {
 		case "/new", "/clear", "/clear_all":

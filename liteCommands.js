@@ -31,6 +31,7 @@ export const liteCommands = () => `
                 if (arg && !agent) return false;
                 openInnerLife(agent?.name);
             }],
+            [['/video'], ${scriptText('mobile_video_description')}, arg => sendToBridge({ action: 'video_settings', text: arg })],
             [['/settings'], ${scriptText('mobile_global_settings')}, applySlashSetting],
             [['/align'], ${scriptText('mobile_lite_chat_alignment')}, arg => applySlashSetting(arg ? 'chat_alignment ' + arg : '')],
             [['/width'], ${scriptText('mobile_lite_chat_width')}, arg => applySlashSetting(arg ? 'chat_width_percent ' + arg.replace(/%$/, '') : '')],

@@ -101,6 +101,7 @@ func (b *bridge) authenticate(req request) event {
 		}
 	}
 	b.engine = engine
+	b.configureVideoDictation(engine)
 	b.hooks.paths.Store(engine.Paths)
 	b.passwordHash = sha256.Sum256([]byte(req.Password))
 	b.lock = lock
