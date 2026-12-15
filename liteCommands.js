@@ -60,6 +60,10 @@ export const liteCommands = () => `
             }],
             [['/memory'], ${scriptText('mobile_lite_memory')}, () => sendToBridge({ action: 'get_memory' })],
             [['/skills'], ${scriptText('mobile_lite_skills')}, () => sendToBridge({ action: 'get_skills' })],
+            [['/secrets'], ${scriptText('mobile_secrets_title')}, arg => {
+                if (arg) return false;
+                window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_managed_secrets_open' }));
+            }],
             [['/consolidate'], ${scriptText('mobile_lite_consolidate')}, () => sendToBridge({ action: 'consolidate' })],
             [['/compress'], ${scriptText('mobile_lite_compress')}, arg => {
                 if (arg) return false;

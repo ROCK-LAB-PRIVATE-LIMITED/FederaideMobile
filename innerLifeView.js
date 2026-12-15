@@ -133,7 +133,7 @@ export const innerLifeView = () => `
         function renderInnerLife(data) {
             const mood = data.enabled ? localMoodLabel(data) : '';
             let badge;
-            if (data.enabled && data.nsfw_enabled && !data.is_nomem) {
+            if (data.enabled && !data.is_nomem) {
                 if (data.yearning === true) badge = 'yearning';
                 else if (data.afterglow === true) badge = 'afterglow';
             }

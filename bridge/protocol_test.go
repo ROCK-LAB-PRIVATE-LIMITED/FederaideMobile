@@ -222,7 +222,7 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		}
 	})
 
-	t.Run("refreshes the affect setting from the edited profile", func(t *testing.T) {
+	t.Run("refreshes supplemental relationship axes from the team folder", func(t *testing.T) {
 		agent, _ := b.engine.Agents.GetAgent("Other")
 		agent.EnableEmotions = true
 		agent.Pronouns = "she/her"
@@ -235,30 +235,30 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		if len(relationships) == 0 || relationships[0]["is_user"] != true {
 			t.Fatal("the user should be the first relationship")
 		}
-		if data["enabled"] != true || data["nsfw_enabled"] == true || data["yearning"] != false {
+		axisIDs := func(data event) map[string]bool {
+			visible := make(map[string]bool)
+			for _, relation := range data["relationships"].([]event) {
+				for _, axis := range relation["axes"].([]innerLifeAxis) {
+					visible[axis.ID] = true
+				}
+			}
+			return visible
+		}
+		visible := axisIDs(data)
+		if data["enabled"] != true || data["yearning"] != false || visible["romance"] || visible["sexual_desire"] {
 			t.Fatalf("unexpected initial affect state: %v", data["enabled"])
 		}
-		agent.EnableNSFWAffect = true
-		raw, err := json.Marshal(agent)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(b.engine.Paths.AgentsDir(), agent.Name+".json")
-		if err := os.WriteFile(path, raw, 0600); err != nil {
+		override := filepath.Join(b.engine.Paths.TeamDir(), "affect", agent.Name+".json")
+		if err := config.AtomicWriteFile(override, []byte(`{"axes":[
+			{"id":"romance","label":"Romance","layer_group":"relational"},
+			{"id":"sexual_desire","label":"Desire","layer_group":"relational"}
+		]}`), 0600); err != nil {
 			t.Fatal(err)
 		}
 		data = b.handle(query)["data"].(event)
-		if data["nsfw_enabled"] != true {
-			t.Fatalf("the edited affect setting did not appear: %v", data["nsfw_enabled"])
-		}
-		found := false
-		for _, relation := range data["relationships"].([]event) {
-			for _, axis := range relation["axes"].([]innerLifeAxis) {
-				found = found || axis.ID == "sexual_desire"
-			}
-		}
-		if !found {
-			t.Fatal("the enabled affect axis was missing from the inspector")
+		visible = axisIDs(data)
+		if !visible["romance"] || !visible["sexual_desire"] {
+			t.Fatal("the agent's configured relationship axes were missing from the inspector")
 		}
 		sessionID := b.engine.Sessions.CurrentSessionID()
 		state := affect.LoadInnerState(b.engine.Paths, agent.Name, false, sessionID)
@@ -288,7 +288,7 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 
 		b.handle(request{Action: "clear_all", NoMemory: true, Password: "test-password"})
 		data = b.handle(query)["data"].(event)
-		if data["enabled"] != false || data["nsfw_enabled"] != false || data["yearning"] != false || data["afterglow"] != false {
+		if data["enabled"] != false || data["yearning"] != false || data["afterglow"] != false {
 			t.Fatal("no-memory chat exposed affect state")
 		}
 	})

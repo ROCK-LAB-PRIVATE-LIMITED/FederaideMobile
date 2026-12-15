@@ -4,6 +4,10 @@ export const PROTOCOL_VERSION = 1;
 export const KEYSTORE_PASSWORD_KEY = 'fedlite_mobile_keystore_password';
 export const SECURE_STORE_OPTIONS = { requireAuthentication: true };
 
+export function isManagedSecretsAction(action) {
+  return typeof action === 'string' && action.startsWith('managed_secrets_');
+}
+
 export function bridgeError(code) {
   switch (code) {
     case 'appearance_team_changed':
@@ -19,6 +23,9 @@ export function bridgeError(code) {
     case 'authentication_failed':
     case 'authentication_required':
       return uiText('mobile_lite_unlock_failed');
+    case 'managed_secrets_invalid': return uiText('mobile_secrets_invalid');
+    case 'managed_secrets_failed': return uiText('mobile_secrets_failed');
+    case 'managed_secrets_team_changed': return uiText('mobile_secrets_team_changed');
     case 'keyring_exists':
       return uiText('mobile_lite_keyring_exists');
     case 'cannot_delete_last_agent':
@@ -175,6 +182,7 @@ function describeMemory(message) {
 
 export function requestForWebView(message) {
   const { action } = message;
+  if (isManagedSecretsAction(action)) return null;
   switch (action) {
     case 'get_agent_data':
       return { action: 'get_agent', name: message.name };
@@ -199,7 +207,7 @@ export function requestForWebView(message) {
     case 'set_mode':
       return ['PLAN', 'INTERMEDIATE'].includes(message.mode) ? { action, mode: message.mode } : null;
     default: {
-      const { password, id, ...request } = message;
+      const { password, secret, id, ...request } = message;
       return typeof action === 'string' ? request : null;
     }
   }
@@ -209,7 +217,7 @@ export function webEvents(message) {
   if (message.type === 'response') {
     const { ok } = message;
     const action = message.action === 'keyring_unlock' && message.resumed_chat ? 'load_session' : message.action;
-    if (action === 'keyring_generate') return [];
+    if (action === 'keyring_generate' || isManagedSecretsAction(action)) return [];
     const error = ok ? '' : bridgeError(message.code);
     if (['appearance_download_font', 'ide_git'].includes(action) && message.pending) return [];
     if (action?.startsWith('appearance_')) return [{ ...message, type: 'appearance_reply', error }];
@@ -238,7 +246,7 @@ export function webEvents(message) {
           uiText(message.code === 'video_frames_invalid' ? 'mobile_video_frames_usage' : 'mobile_lite_action_failed',
             { count: message.max_frames }) }];
       case 'get_agent':
-        return ok ? [{ type: 'agent_data', data: message.agent, all_tools: message.tools, tool_permissions: message.tool_permissions, mcp_tools: message.mcp_tools }] : [{ type: 'log', content: error }];
+        return ok ? [{ type: 'agent_data', data: message.agent, all_tools: message.tools, tool_permissions: message.tool_permissions, mcp_tools: message.mcp_tools, active_skills: message.active_skills }] : [{ type: 'log', content: error }];
       case 'get_mcp_commands':
         return ok ? [{ type: 'mcp_commands', tools: message.tools, servers: message.servers }] : [];
       case 'mcp_command':
@@ -254,10 +262,16 @@ export function webEvents(message) {
       case 'get_memory':
         return ok ? [{ type: 'command_output', title: uiText('mobile_lite_memory'), content: describeMemory(message) }]
           : [{ type: 'notice', content: error }];
-      case 'get_skills':
-        return ok ? [{ type: 'command_output', title: uiText('mobile_lite_skill_library', { agent: message.agent }),
-          content: message.skills?.join('\n') || uiText('mobile_lite_no_skills') }]
-          : [{ type: 'notice', content: error }];
+      case 'get_skills': {
+        if (!ok) return [{ type: 'notice', content: error }];
+        const sections = [
+          ['mobile_skills_active', message.active_skills],
+          ['mobile_skills_passive', message.skills],
+        ].filter(([, names]) => names?.length)
+          .map(([heading, names]) => [uiText(heading), ...names].join('\n'));
+        return [{ type: 'command_output', title: uiText('mobile_lite_skill_library', { agent: message.agent }),
+          content: sections.join('\n\n') || uiText('mobile_lite_no_skills') }];
+      }
       case 'list_mcp_tools':
       case 'reload_mcp':
         return ok ? [{ type: 'command_output', title: uiText('mobile_lite_mcp'), content: message.content }]

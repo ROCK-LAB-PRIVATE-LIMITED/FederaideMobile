@@ -34,6 +34,7 @@ import { chatActivity } from './chatActivity';
 import { chatMediaView } from './chatMedia';
 import { innerLifeView } from './innerLifeView';
 import { useVoice, VoicePanel } from './voice';
+import { useManagedSecrets, ManagedSecretsPanel } from './managedSecrets';
 import { ideMarkup, ideStyles, ideView } from './ideView';
 import { appearanceMarkup, appearanceStyles, appearanceView, defaultNativeColors } from './appearanceView';
 import rendererScripts from './rendererBundle.generated';
@@ -4572,6 +4573,7 @@ const createClientHTML = () => `
         let requestedAgentName = '';
         let lastAllTools = [];
         let lastMCPTools = {};
+        let lastActiveSkills = [];
         function openGlobalSettings() {
             globalSave.disabled = true;
             sendToBridge({ action: "get_global_settings" });
@@ -4593,7 +4595,7 @@ const createClientHTML = () => `
             const cached = requestedAgentName && lastAgentData?.name === requestedAgentName
                 ? lastAgentData : template || { name: requestedAgentName };
             const agent = mode === 'add' ? { ...cached, ...pickOnboardingPersona(cachedAgents) } : cached;
-            populateAgentModal(agent, lastAllTools);
+            populateAgentModal(agent, lastAllTools.filter(tool => !lastActiveSkills.includes(tool)), {}, lastMCPTools, []);
             document.getElementById('btn-save-agent').disabled = !!requestedAgentName;
             document.getElementById('btn-delete-agent').disabled = !!requestedAgentName;
             document.getElementById('agent-config-modal').style.display = 'flex';
@@ -4610,7 +4612,7 @@ const createClientHTML = () => `
                     agent[field] = document.getElementById('cfg-agent-' + field).value;
                 }
             }
-            populateAgentModal(agent, msg.all_tools, msg.tool_permissions, msg.mcp_tools);
+            populateAgentModal(agent, msg.all_tools, msg.tool_permissions, msg.mcp_tools, msg.active_skills);
             document.getElementById('btn-save-agent').disabled = false;
             document.getElementById('btn-delete-agent').disabled = false;
         }
@@ -4778,11 +4780,12 @@ const createClientHTML = () => `
 
         ${rgbPickerCode}
 
-        function populateAgentModal(agent, allTools, toolPermissions = {}, mcpTools) {
+        function populateAgentModal(agent, allTools, toolPermissions = {}, mcpTools, activeSkills) {
             if (!agent) return;
             lastAgentData = agent;
             if (allTools) lastAllTools = allTools;
             if (mcpTools) lastMCPTools = mcpTools;
+            if (activeSkills) lastActiveSkills = activeSkills;
 
             const agentColor = agent.color || "#3ddbd9";
             document.getElementById('cfg-agent-name').value = agent.name || "";
@@ -4867,8 +4870,10 @@ const createClientHTML = () => `
                     ['default', ${scriptText('mobile_lite_tool_default')}],
                     ['safe', ${scriptText('mobile_lite_tool_safe')}],
                     ['disabled', ${scriptText('mobile_lite_tool_disabled')}],
-                ]) permission.add(new Option(label, value));
-                permission.value = toolPermissions[tool] || 'default';
+                ]) {
+                    if (value !== 'safe' || !lastActiveSkills.includes(tool)) permission.add(new Option(label, value));
+                }
+                permission.value = toolPermissions[tool] === 'safe' && lastActiveSkills.includes(tool) ? 'default' : toolPermissions[tool] || 'default';
                 permission.dataset.original = permission.value;
                 row.insertCell().appendChild(permission);
                 return { row, permission };
@@ -4881,6 +4886,7 @@ const createClientHTML = () => `
             section(${scriptText('mobile_tools_builtin')});
             const servers = new Map();
             for (const tool of lastAllTools) {
+                if (lastActiveSkills.includes(tool)) continue;
                 const info = lastMCPTools[tool];
                 if (!info) {
                     appendPermission(tool, toolDisplayName(tool));
@@ -4888,6 +4894,10 @@ const createClientHTML = () => `
                 }
                 if (!servers.has(info.server)) servers.set(info.server, []);
                 servers.get(info.server).push({ tool, name: info.name });
+            }
+            if (lastActiveSkills.length) {
+                section(${scriptText('mobile_skills_active')});
+                lastActiveSkills.forEach(tool => appendPermission(tool, tool));
             }
             if (servers.size) section(${scriptText('mobile_mcp_servers')});
             for (const [server, tools] of [...servers].sort(([a], [b]) => a.localeCompare(b))) {
@@ -5366,6 +5376,10 @@ export default function App() {
     if (!password) return;
     await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
   }, []);
+  const nextSecretRequest = useCallback(() => String(++requestSequence.current), []);
+  const secrets = useManagedSecrets(sendRequest, nextSecretRequest);
+  const { close: closeSecrets, receive: receiveSecrets, open: openSecrets } = secrets;
+  useEffect(() => { if (isLocked) closeSecrets(); }, [closeSecrets, isLocked]);
   const voiceEnabledRef = useRef(false);
   const voice = useVoice(TermuxNative, sendRequest, relayToWeb);
   const { receive: receiveVoice, speak: speakVoice, queueParagraphs: queueVoiceParagraphs, open: openVoice, dictate: dictateVoice, setEnabled: setVoiceEnabled, reset: resetVoice } = voice;
@@ -5554,6 +5568,7 @@ export default function App() {
       try {
         const message = JSON.parse(raw);
         if (message.type === 'ready') return;
+        if (receiveSecrets(message)) return;
         if (message.type === 'response' && message.action?.startsWith('voice_')) {
           receiveVoice(message);
           return;
@@ -5867,7 +5882,7 @@ export default function App() {
       passwordRef.current = '';
       resetDeviceAuth();
     };
-  }, [clearPendingUnlock, resetDeviceAuth, addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveVoice, speakVoice, queueVoiceParagraphs, resetVoice]);
+  }, [clearPendingUnlock, resetDeviceAuth, addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveSecrets, receiveVoice, speakVoice, queueVoiceParagraphs, resetVoice]);
 
   function dismissGitRemote() {
     if (!gitRemoteForm) return;
@@ -5927,6 +5942,10 @@ export default function App() {
         webViewRef.current?.injectJavaScript('closeChatViewer(); true;');
         return true;
       }
+      if (secrets.panel) {
+        closeSecrets();
+        return true;
+      }
       if (voice.form) {
         if (!voice.busy) voice.close();
         return true;
@@ -5963,7 +5982,7 @@ export default function App() {
       return false;
     });
     return () => backHandler.remove();
-  }, [embeddingKeyForm, gitRemoteForm, mcpEditor, closeMCPEditor, relayToWeb, voice.form, voice.busy, voice.close]);
+  }, [embeddingKeyForm, gitRemoteForm, mcpEditor, closeMCPEditor, closeSecrets, secrets.panel, relayToWeb, voice.form, voice.busy, voice.close]);
 
   useEffect(() => {
     if (!hasShareIntent || isInitializing || isLocked || !shareIntent) return;
@@ -6041,6 +6060,7 @@ export default function App() {
       }
       if (!passwordRef.current) return;
 
+      if (parsed.type === '_managed_secrets_open') { openSecrets(); return; }
       if (parsed.type === '_voice_open') { openVoice(); return; }
       if (parsed.type === '_voice_hold') {
         if (['start', 'release', 'cancel'].includes(parsed.phase)) await dictateVoice(parsed.phase);
@@ -6137,7 +6157,7 @@ export default function App() {
     } catch (_) {
       addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }
-  }, [addTermuxLog, relayToWeb, sendRequest, requestMCP, requestFullAuto, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
+  }, [addTermuxLog, relayToWeb, sendRequest, requestMCP, requestFullAuto, openSecrets, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
 
   const authColors = appearanceSurface.colors;
   const nativeRadius = { borderRadius: appearanceSurface.radius ?? 6 };
@@ -6220,6 +6240,10 @@ export default function App() {
           showsHorizontalScrollIndicator={false}
         />
       </View>
+
+      <NativeModalMotion visible={!!secrets.panel && !isLocked}>
+        {!!secrets.panel && !isLocked && <ManagedSecretsPanel state={secrets} colors={authColors} radius={nativeRadius} haptic={tapHaptic} />}
+      </NativeModalMotion>
 
       <NativeModalMotion visible={!!voice.form && !isLocked}>
         <VoicePanel voice={voice} colors={authColors} radius={nativeRadius} haptic={tapHaptic} />

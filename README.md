@@ -62,3 +62,10 @@ Tap the sun or moon to switch between light and dark. Hold it to open **Appearan
 The app starts in `~/FedLiteWorkspace`. You can browse an existing `~/FederateWorkspace` in the IDE. The keyring stores credentials locally. When you use a remote chat or voice provider, that provider receives the content needed for the request.
 
 [Build and maintenance guide](docs/DEVELOPMENT.md)
+
+
+### Active skills and team secrets
+
+Use **/skills** to list the selected agent’s executable skills and passive playbooks. The agent can stage, test, register, and maintain active skills through Fedlite in SEMI-AUTO or FULL-AUTO mode.
+
+Use **/secrets** to add or replace a value by mnemonic, delete one entry, or purge the current team’s entries. Use **%mnemonic%** in skill arguments. Fedlite stores the values in the keyring and redacts them from model requests.

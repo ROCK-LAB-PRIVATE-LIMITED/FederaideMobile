@@ -16,7 +16,6 @@ import (
 
 	"github.com/rock-lab/fedlite"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/react"
 )
@@ -37,6 +36,7 @@ type request struct {
 	Args       []string            `json:"args"`
 	Name       string              `json:"name"`
 	Path       string              `json:"path"`
+	Secret     config.SecretBytes  `json:"secret,omitempty"`
 	Mode       react.OperatingMode `json:"mode"`
 	Password   string              `json:"password"`
 	NoMemory   bool                `json:"no_memory"`
@@ -134,9 +134,12 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 		defer func() { scanErr <- scanner.Err() }()
 		scanner.Buffer(make([]byte, 4096), 24<<20)
 		for scanner.Scan() {
+			line := append([]byte(nil), scanner.Bytes()...)
+			clear(scanner.Bytes())
 			select {
-			case lines <- append([]byte(nil), scanner.Bytes()...):
+			case lines <- line:
 			case <-ctx.Done():
+				clear(line)
 				return
 			}
 		}
@@ -158,11 +161,15 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 				return err
 			}
 			var req request
-			if err := json.Unmarshal(line, &req); err != nil {
+			err := json.Unmarshal(line, &req)
+			clear(line)
+			if err != nil {
+				clear(req.Secret)
 				emit(event{"type": "response", "ok": false, "code": "invalid_json"})
 				continue
 			}
 			result := backend.handle(req)
+			clear(req.Secret)
 			result["type"] = "response"
 			result["id"] = req.ID
 			result["action"] = req.Action
@@ -354,6 +361,7 @@ func (b *bridge) handle(req request) event {
 			names = append(names, tool.Name)
 			mcpTools[tool.Name] = event{"server": tool.ServerName, "name": tool.RemoteName}
 		}
+		names, activeSkills := b.activeSkillTools(agent.Name, names)
 		permissions := make(map[string]string, len(names))
 		for _, name := range names {
 			switch agent.ConfiguredToolPermission(name) {
@@ -366,7 +374,7 @@ func (b *bridge) handle(req request) event {
 			}
 		}
 		agent.SubagentMaxTokens = agent.SubagentContextLimit()
-		return event{"ok": true, "agent": agent, "tools": names, "tool_permissions": permissions, "mcp_tools": mcpTools}
+		return event{"ok": true, "agent": agent, "tools": names, "tool_permissions": permissions, "mcp_tools": mcpTools, "active_skills": activeSkills}
 	case "save_agent_data", "patch_agent_settings":
 		return b.saveAgent(req)
 	case "delete_agent":
@@ -429,8 +437,9 @@ func (b *bridge) handle(req request) event {
 	case "get_tool_output":
 		return b.toolOutput(req)
 	case "get_skills":
-		name := engine.ActiveAgent().Name
-		return event{"ok": true, "agent": name, "skills": memory.ListPassiveSkillNames(engine.Paths, name)}
+		return b.skillList()
+	case "managed_secrets_list", "managed_secrets_save", "managed_secrets_delete", "managed_secrets_purge":
+		return b.managedSecrets(req)
 	case "get_memory":
 		return b.memorySnapshot()
 	case "compress":

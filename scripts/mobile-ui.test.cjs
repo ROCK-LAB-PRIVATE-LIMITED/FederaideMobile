@@ -400,13 +400,13 @@ test('the masthead only shows the active agent mood while idle', () => {
         refreshHeaderMood();
         timers.get(headerMoodRequest)();
         assert.equal(requests.at(-1).name, 'Rita');
-        renderInnerLife({ agent_name: 'Rita', enabled: true, mood_label: 'curious', yearning: true });
+        renderInnerLife({ agent_name: 'Rita', enabled: true, mood_label: 'curious', yearning: false });
         assert.equal(mood.hidden, false);
         assert.equal(badge.hidden, true);
-        renderInnerLife({ agent_name: 'Rita', enabled: true, mood_label: 'curious', yearning: true, nsfw_enabled: true });
+        renderInnerLife({ agent_name: 'Rita', enabled: true, mood_label: 'curious', yearning: true });
         assert.equal(badge.hidden, false);
         assert.equal(badge.textContent, catalog.en.release_ready);
-        const recent = { agent_name: 'Rita', enabled: true, nsfw_enabled: true, mood_label: 'curious', afterglow: true };
+        const recent = { agent_name: 'Rita', enabled: true, mood_label: 'curious', afterglow: true };
         renderInnerLife(recent);
         assert.equal(badge.textContent, catalog.en.release_afterglow);
         const expirationCheck = headerAfterglowRefresh;
@@ -445,12 +445,10 @@ test('the masthead only shows the active agent mood while idle', () => {
         assert.equal(requests.at(-1).value, 'inspector_refresh');
         const profile = { agent_name: 'Rita', enabled: true, mood_label: 'curious', salience: 0.5,
             sensitivity: 1, resilience: 1, expressiveness: 'balanced' };
-        for (const enabled of [false, true]) {
-            renderInnerLife({ ...profile, nsfw_enabled: enabled });
-            const overview = innerLifeBody.children[0];
-            assert.equal(overview.children[0].textContent, 'curious');
-            assert.equal(overview.children.length, 2);
-        }
+        renderInnerLife(profile);
+        const overview = innerLifeBody.children[0];
+        assert.equal(overview.children[0].textContent, 'curious');
+        assert.equal(overview.children.length, 2);
     `);
 });
 
@@ -1309,7 +1307,7 @@ test('agent editor clears save status on reply and reopen in add and manage mode
     assert.match(app, /btnManageAgentsDropdown\.onclick[\s\S]*?openAgentConfig\(undefined, 'add'\)/);
     assert.doesNotMatch(app, /id="btn-save-as-new"/);
     evaluate(`let requestedAgentName = '', lastAgentData = {name:'Rita'}, activeAgentName = 'Rita';
-        const cachedAgents = [lastAgentData], lastAllTools = [];
+        const cachedAgents = [lastAgentData], lastAllTools = [], lastMCPTools = {}, lastActiveSkills = [];
         function populateAgentModal(agent) {
             lastAgentData = agent;
             for (const field of ['name', 'color', 'backstory', 'pronouns']) {
@@ -1655,4 +1653,26 @@ test('paragraph speech requests the next clip while native audio is still playin
         assert.equal(sent.at(-1).operation, 'manual_paragraph');
         assert.equal(sent.at(-1).text, 'Manual');
     `, runtime);
+});
+
+test('skills show active and passive groups and managed secrets stay off the WebView bridge', () => {
+    const evaluate = surface('liteCommands', 'liteBridge');
+    evaluate('const setAppearanceTheme = () => {};');
+    evaluate(evaluate('liteCommands()'));
+    evaluate('const run = (name, arg = "") => slashCommands.find(([names]) => names.includes(name))[2](arg);');
+    evaluate("run('/secrets'); assert.deepEqual(notifications, [{type: '_managed_secrets_open'}]);");
+    evaluate("assert.equal(run('/secrets', 'unexpected-value'), false);");
+    evaluate("run('/skills'); assert.deepEqual(requests, [{action: 'get_skills'}]);");
+    evaluate([
+        "const names = ['managed_secrets_list', 'managed_secrets_save', 'managed_secrets_delete', 'managed_secrets_purge'];",
+        "for (const action of names) {",
+        "  assert.equal(requestForWebView({ action, secret: 'private' }), null);",
+        "  assert.deepEqual(webEvents({ type: 'response', action, ok: true, names: ['token'], secret: 'private' }), []);",
+        "}",
+        "assert.equal(requestForWebView({action: 'input', text: 'hello', secret: 'private'}).secret, undefined);",
+        "const [skills] = webEvents({type: 'response', action: 'get_skills', agent: 'Rita', ok: true, skills: ['playbook'], active_skills: ['action']});",
+        "assert.equal(skills.content, 'Active skills\\naction\\n\\nPassive playbooks\\nplaybook');",
+        "const [agent] = webEvents({type: 'response', action: 'get_agent', ok: true, active_skills: ['action']});",
+        "assert.deepEqual(agent.active_skills, ['action']);",
+    ].join('\n'));
 });
