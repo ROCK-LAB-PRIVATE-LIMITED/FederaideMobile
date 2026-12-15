@@ -78,11 +78,7 @@ func (b *bridge) authenticate(req request) event {
 			return failure("authentication_failed", nil)
 		}
 	}
-	workspace := filepath.Join(config.HomeDir(), "FedLiteWorkspace")
-	if err := os.MkdirAll(workspace, 0o755); err != nil {
-		return failure("initialization_failed", err)
-	}
-	engine, err := orchestrator.New(workspace, b.hooks)
+	engine, err := orchestrator.New("", b.hooks)
 	if err != nil {
 		return failure("initialization_failed", err)
 	}

@@ -532,6 +532,7 @@ func (b *bridge) voice(req request) event {
 		}
 	}
 	if req.Action == "voice_speak" {
+		req.Text = engine.RedactChatText(req.Text)
 		if req.Operation == "prepare_paragraphs" {
 			if profile.Provider == "" || profile.Disabled || !profile.Sentences {
 				return event{"ok": true, "ignored": true}
@@ -595,7 +596,7 @@ func (b *bridge) voice(req request) event {
 		switch req.Action {
 		case "voice_speak":
 			if profile.Provider == "fedvoice" {
-				result = speakFedVoice(ctx, profile, agent, text, snapshot, engine.LLMClient, engine.Pacer)
+				result = speakFedVoice(ctx, profile, agent, text, snapshot, engine.LLMClient, engine.Pacer, engine.Keystore, team)
 			} else {
 				result = speakElevenLabs(ctx, profile, agent, text, snapshot, team, sessionID)
 			}
@@ -603,6 +604,9 @@ func (b *bridge) voice(req request) event {
 			result = fedVoiceCatalog(ctx, profile)
 		default:
 			result = transcribeVoice(ctx, profile, req.SourcePath)
+			if transcript, ok := result["transcript"].(string); ok {
+				result["transcript"] = engine.Keystore.RedactManagedText(team, transcript)
+			}
 		}
 		result["type"], result["action"], result["id"], result["session_id"], result["team"] =
 			"response", req.Action, req.ID, sessionID, team
@@ -694,7 +698,7 @@ func fedVoiceCatalog(ctx context.Context, profile voiceProfile) event {
 }
 
 func speakFedVoice(ctx context.Context, p voiceProfile, agent config.AgentConfig, text string, snapshot *affect.AffectSnapshot,
-	modelClient *llm.Client, pacer *llm.Pacer) event {
+	modelClient *llm.Client, pacer *llm.Pacer, keys *config.Keystore, team string) event {
 	client, err := fedVoiceClient(p)
 	if err != nil {
 		return voiceFailure(err)
@@ -710,7 +714,7 @@ func speakFedVoice(ctx context.Context, p voiceProfile, agent config.AgentConfig
 	}
 	direction := ""
 	if p.Affect && capabilities.Speech.Directions && capabilities.Speech.Model == "voxcpm2" {
-		direction = fedvoice.Vocalisation(ctx, modelClient, pacer, agent, text, snapshot)
+		direction = keys.RedactManagedText(team, fedvoice.Vocalisation(ctx, modelClient, pacer, agent, text, snapshot))
 	}
 	return writeVoiceClips(text, p.Sentences, ".wav", func(chunk string) ([]byte, error) {
 		audio, err := client.Synthesize(ctx, fedvoice.Speech{Voice: id, Input: chunk, Lang: p.Language, Instructions: direction})

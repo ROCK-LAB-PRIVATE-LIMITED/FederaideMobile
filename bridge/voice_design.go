@@ -115,12 +115,12 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 	if err := profile.loadCA(b.engine.Paths.WorkspaceDir()); err != nil {
 		return failure("voice_cert_invalid", nil)
 	}
-	sample := strings.TrimSpace(req.Text)
+	sample := strings.TrimSpace(b.engine.RedactChatText(req.Text))
 	if utf8.RuneCountInString(sample) > 1000 {
 		return failure("voice_invalid", nil)
 	}
 	if req.Action == "voice_preview" {
-		delivery := strings.TrimSpace(req.Config)
+		delivery := strings.TrimSpace(b.engine.RedactChatText(req.Config))
 		if sample == "" || utf8.RuneCountInString(delivery) > 300 {
 			return failure("voice_invalid", nil)
 		}
@@ -129,7 +129,7 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 		})
 	}
 
-	name, directions := fedvoice.AgentVoiceID(agent.Name), strings.TrimSpace(req.Config)
+	name, directions := fedvoice.AgentVoiceID(agent.Name), strings.TrimSpace(b.engine.RedactChatText(req.Config))
 	if req.Operation == "design" && (sample == "" || directions == "" || utf8.RuneCountInString(directions) > 1000) ||
 		req.Operation != "design" && req.Operation != "reference" && req.Operation != "elevenlabs_reference" {
 		return failure("voice_invalid", nil)

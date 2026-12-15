@@ -207,7 +207,7 @@ func TestFedVoiceCatalogSpeechAndDictation(t *testing.T) {
 	if catalog["ok"] != true || len(catalog["models"].([]fedvoice.TranscriptionModel)) != 1 {
 		t.Fatalf("catalog did not restrict choices to enabled models: %v", catalog)
 	}
-	result := speakFedVoice(t.Context(), profile, config.AgentConfig{Name: "Rita"}, fedvoice.SpokenText("Check-in—now."), nil, nil, nil)
+	result := speakFedVoice(t.Context(), profile, config.AgentConfig{Name: "Rita"}, fedvoice.SpokenText("Check-in—now."), nil, nil, nil, nil, "")
 	if result["ok"] != true {
 		t.Fatalf("speech failed: %v", result)
 	}

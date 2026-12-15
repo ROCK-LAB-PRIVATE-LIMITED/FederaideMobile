@@ -151,11 +151,18 @@ func (b *bridge) ideGit(req request) event {
 		return ideGitFailure("ide_git_open_failed", err)
 	}
 	root, err := ideWorkspacePath(workspace, repoRoot)
-	if err != nil {
+	prefix, teamRepo := b.engine.Paths.TeamRepository(repoRoot)
+	if teamRepo {
+		root = "."
+	}
+	if err != nil && !teamRepo {
 		return failure("ide_git_outside_workspace", nil)
 	}
+	if teamRepo {
+		repo.TeamPaths = b.engine.Paths
+	}
 	keys := b.engine.Keystore
-	result := event{"ok": true, "repository": true, "root": root}
+	result := event{"ok": true, "repository": true, "root": root, "workspace_prefix": prefix}
 	if req.Operation == "set_author" {
 		name, email := strings.TrimSpace(input.AuthorName), strings.TrimSpace(input.AuthorEmail)
 		at := strings.IndexByte(email, '@')
@@ -298,12 +305,12 @@ func (b *bridge) ideGit(req request) event {
 		if text == "" {
 			return failure("ide_git_failed", nil)
 		}
-		err = repo.Do(ctx, "commit", "-m", text)
+		err = repo.Commit(ctx, keys, text, false)
 	case "amend":
 		if !req.Approved || text == "" || snapshot.Head == "" {
 			return failure("ide_git_failed", nil)
 		}
-		err = repo.Do(ctx, "commit", "--amend", "-m", text)
+		err = repo.Commit(ctx, keys, text, true)
 	case "branch", "tag":
 		if text == "" || strings.HasPrefix(text, "-") {
 			return failure("ide_git_failed", nil)

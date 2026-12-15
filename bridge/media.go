@@ -127,7 +127,11 @@ func (b *bridge) chatMedia(req request) event {
 			return fail(err)
 		}
 		defer root.Close()
-		export := stageWorkspaceFile(root, filepath.Base(path), os.Getenv("CACHE_DIR"))
+		secrets, err := b.engine.Keystore.ManagedSecretFilter(b.engine.Paths.TeamDir())
+		if err != nil {
+			return fail(err)
+		}
+		export := stageWorkspaceFile(root, filepath.Base(path), os.Getenv("CACHE_DIR"), secrets)
 		export["value"] = req.Value
 		if export["ok"] == true {
 			export["share_path"] = export["path"]

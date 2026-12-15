@@ -248,7 +248,11 @@ func (b *bridge) ide(req request) event {
 	switch req.Action {
 	case "ide_share":
 		if len(req.Args) > 0 {
-			return shareIDESelection(workspace, req.Args)
+			secrets, err := b.engine.Keystore.ManagedSecretFilter(b.engine.Paths.TeamDir())
+			if err != nil {
+				return failure("share_file_failed", nil)
+			}
+			return shareIDESelection(workspace, req.Args, secrets)
 		}
 		req.Action, req.Path = "prepare_share", path
 		return b.workspace(req)

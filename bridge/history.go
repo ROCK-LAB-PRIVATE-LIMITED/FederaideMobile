@@ -149,8 +149,13 @@ func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 	history := b.engine.Sessions.GetHistory(agent.Name)
 	settings := config.LoadGlobalSettings()
 	messages := make([]event, 0, len(history))
+	secrets, err := b.engine.Keystore.ManagedSecretFilter(b.engine.Paths.TeamDir())
+	if err != nil {
+		return event{"ok": true, "status": b.status(), "messages": messages}
+	}
 	for i := 0; i < len(history); i++ {
 		message := history[i]
+		message.Content = secrets.Redact(message.Content)
 		switch message.Role {
 		case "ai":
 			calls := make(map[string]map[string]any)
@@ -167,15 +172,15 @@ func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 							safe[key] = value
 						}
 					}
-					messages = append(messages, event{"type": "tool_call", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "arguments": safe})
+					messages = append(messages, event{"type": "tool_call", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "arguments": secrets.RedactArguments(safe)})
 					content := output.Content
 					if content == "" {
 						content = output.CompressedContent
 					}
-					messages = append(messages, hideSearchResult(event{"type": "tool_result", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "summary": content}))
+					messages = append(messages, hideSearchResult(event{"type": "tool_result", "agent": agent.Name, "color": agent.Color, "tool_name": output.Name, "summary": secrets.Redact(content)}))
 				}
 				for _, remark := range output.UserRemarks {
-					messages = append(messages, replayUserMessage(remark, settings))
+					messages = append(messages, replayUserMessage(secrets.Redact(remark), settings))
 				}
 			}
 			if content := affect.StripAffectTags(message.Content); strings.TrimSpace(content) != "" {
@@ -187,7 +192,7 @@ func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 				// Fedlite puts shared tool results immediately after the sender's reply in storage.
 				// Replay them first, as they appeared during the turn.
 				for i+1 < len(history) && history[i+1].Role == "human" {
-					tool := humanReplayMessage(history[i+1].Content, settings, b.engine)
+					tool := humanReplayMessage(secrets.Redact(history[i+1].Content), settings, b.engine)
 					if tool["type"] != "tool_result" || tool["agent"] != item["header"] {
 						break
 					}

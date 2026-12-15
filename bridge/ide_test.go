@@ -30,7 +30,7 @@ func TestIDEMixedSelectionShareCopyAndCut(t *testing.T) {
 		}
 	}
 	selection := []string{"src/folder", "src/folder/child/notes.txt", "src/run.sh"}
-	share := shareIDESelection(workspace, selection)
+	share := shareIDESelection(workspace, selection, config.SecretFilter{})
 	if share["ok"] != true {
 		t.Fatalf("share selection: %v", share)
 	}

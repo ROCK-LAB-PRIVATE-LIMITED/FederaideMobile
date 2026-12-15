@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/rock-lab/fedlite/internal/config"
 )
 
 func ideSelectionPaths(workspace string, args []string) ([]string, error) {
@@ -41,7 +43,7 @@ func ideSelectionPaths(workspace string, args []string) ([]string, error) {
 	return paths, nil
 }
 
-func shareIDESelection(workspace string, args []string) event {
+func shareIDESelection(workspace string, args []string, secrets config.SecretFilter) event {
 	paths, err := ideSelectionPaths(workspace, args)
 	if err != nil {
 		return failure("share_file_failed", err)
@@ -51,7 +53,7 @@ func shareIDESelection(workspace string, args []string) event {
 		return failure("share_file_failed", err)
 	}
 	defer root.Close()
-	return zipWorkspaceSelection(root, paths, ".", "selection.zip")
+	return zipWorkspaceSelection(root, paths, ".", "selection.zip", secrets)
 }
 
 func compressIDESelection(workspace, path string, args []string) event {
@@ -89,7 +91,7 @@ func compressIDESelection(workspace, path string, args []string) event {
 		return failure("ide_zip_failed", err)
 	}
 	defer root.Remove(temporary)
-	if err := errors.Join(writeWorkspaceZip(root, paths, base, output), output.Close()); err != nil {
+	if err := errors.Join(writeWorkspaceZip(root, paths, base, output, config.SecretFilter{}), output.Close()); err != nil {
 		return failure("ide_zip_failed", err)
 	}
 	source, err := root.Open(".")

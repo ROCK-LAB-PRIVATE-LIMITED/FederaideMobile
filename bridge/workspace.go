@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/rock-lab/fedlite/internal/config"
 )
 
 func (b *bridge) workspace(req request) event {
@@ -82,17 +84,21 @@ func (b *bridge) workspace(req request) event {
 			return failure("workspace_failed", err)
 		}
 	case "prepare_share":
+		secrets, err := b.engine.Keystore.ManagedSecretFilter(b.engine.Paths.TeamDir())
+		if err != nil {
+			return failure("share_file_failed", nil)
+		}
 		info, err := root.Stat(path)
 		if err != nil {
 			return failure("share_file_failed", err)
 		}
 		if info.IsDir() {
-			return zipWorkspaceFolder(root, path)
+			return zipWorkspaceFolder(root, path, secrets)
 		}
 		if !info.Mode().IsRegular() {
 			return failure("share_file_failed", nil)
 		}
-		return stageWorkspaceFile(root, path, os.Getenv("CACHE_DIR"))
+		return stageWorkspaceFile(root, path, os.Getenv("CACHE_DIR"), secrets)
 	case "save_attachment", "import_shared_file":
 		name := req.Filename
 		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.ContainsAny(name, "\\\r\n") {
@@ -143,7 +149,7 @@ func (b *bridge) workspace(req request) event {
 	return event{"ok": true}
 }
 
-func stageWorkspaceFile(root *os.Root, path, cache string) event {
+func stageWorkspaceFile(root *os.Root, path, cache string, secrets config.SecretFilter) event {
 	if cache == "" {
 		return failure("share_file_failed", nil)
 	}
@@ -159,14 +165,14 @@ func stageWorkspaceFile(root *os.Root, path, cache string) event {
 	if err != nil {
 		return failure("share_file_failed", err)
 	}
-	name := filepath.Base(path)
+	name := safeExportPath(secrets, filepath.Base(path))
 	destination := filepath.Join(dir, name)
 	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return failure("share_file_failed", err)
 	}
-	_, copyErr := io.Copy(output, input)
+	copyErr := secrets.CopyRedactedFile(output, input, strings.EqualFold(filepath.Ext(path), ".json"))
 	closeErr := output.Close()
 	if copyErr != nil || closeErr != nil {
 		_ = os.RemoveAll(dir)
@@ -175,11 +181,11 @@ func stageWorkspaceFile(root *os.Root, path, cache string) event {
 	return event{"ok": true, "path": destination, "filename": name, "mime_type": mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))}
 }
 
-func zipWorkspaceFolder(root *os.Root, path string) event {
+func zipWorkspaceFolder(root *os.Root, path string, secrets config.SecretFilter) event {
 	if filepath.Clean(path) == "." {
-		return zipWorkspaceSelection(root, []string{"."}, ".", "workspace.zip")
+		return zipWorkspaceSelection(root, []string{"."}, ".", "workspace.zip", secrets)
 	}
-	return zipWorkspaceSelection(root, []string{path}, filepath.Dir(path), filepath.Base(path)+".zip")
+	return zipWorkspaceSelection(root, []string{path}, filepath.Dir(path), filepath.Base(path)+".zip", secrets)
 }
 
 func newShareDirectory(cache string) (string, error) {
@@ -193,15 +199,16 @@ func newShareDirectory(cache string) (string, error) {
 	return os.MkdirTemp(directory, "export-")
 }
 
-func zipWorkspaceSelection(root *os.Root, paths []string, base, filename string) event {
+func zipWorkspaceSelection(root *os.Root, paths []string, base, filename string, secrets config.SecretFilter) event {
 	directory, err := newShareDirectory(os.Getenv("CACHE_DIR"))
 	if err != nil {
 		return failure("share_file_failed", err)
 	}
+	filename = safeExportPath(secrets, filename)
 	path := filepath.Join(directory, filename)
 	output, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err == nil {
-		err = errors.Join(writeWorkspaceZip(root, paths, base, output), output.Close())
+		err = errors.Join(writeWorkspaceZip(root, paths, base, output, secrets), output.Close())
 	}
 	if err != nil {
 		_ = os.RemoveAll(directory)
@@ -210,8 +217,9 @@ func zipWorkspaceSelection(root *os.Root, paths []string, base, filename string)
 	return event{"ok": true, "path": path, "filename": filename, "mime_type": "application/zip"}
 }
 
-func writeWorkspaceZip(root *os.Root, paths []string, base string, archive io.Writer) error {
+func writeWorkspaceZip(root *os.Root, paths []string, base string, archive io.Writer, secrets config.SecretFilter) error {
 	writer := zip.NewWriter(archive)
+	seen := make(map[string]bool)
 	add := func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -226,7 +234,11 @@ func writeWorkspaceZip(root *os.Root, paths []string, base string, archive io.Wr
 		if err != nil {
 			return err
 		}
-		zipName := filepath.ToSlash(relative)
+		zipName := safeExportPath(secrets, filepath.ToSlash(relative))
+		if seen[zipName] {
+			return os.ErrInvalid
+		}
+		seen[zipName] = true
 		if entry.IsDir() {
 			if zipName == "." {
 				return nil
@@ -246,8 +258,7 @@ func writeWorkspaceZip(root *os.Root, paths []string, base string, archive io.Wr
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(destination, source)
-		return err
+		return secrets.CopyRedactedFile(destination, source, strings.EqualFold(filepath.Ext(name), ".json"))
 	}
 	for _, path := range paths {
 		if err := fs.WalkDir(root.FS(), filepath.ToSlash(path), add); err != nil {
@@ -255,4 +266,12 @@ func writeWorkspaceZip(root *os.Root, paths []string, base string, archive io.Wr
 		}
 	}
 	return writer.Close()
+}
+
+func safeExportPath(secrets config.SecretFilter, path string) string {
+	clean := secrets.Redact(path)
+	if clean != "." && !filepath.IsLocal(filepath.FromSlash(clean)) {
+		return "redacted"
+	}
+	return clean
 }

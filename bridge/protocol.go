@@ -336,6 +336,10 @@ func (b *bridge) handle(req request) event {
 		case "/new_nomem", "/clear_nomem":
 			return b.startFreshChat(true)
 		default:
+			user := replayUserMessage(engine.RedactChatText(req.Text), config.LoadGlobalSettings())
+			user["type"] = "message_block"
+			user["is_markdown"] = true
+			b.hooks.emit(user)
 			if err := engine.SubmitPrompt(req.Text); err != nil {
 				return failure("prompt_failed", err)
 			}

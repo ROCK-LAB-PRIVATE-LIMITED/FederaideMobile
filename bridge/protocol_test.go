@@ -481,7 +481,7 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	encoder, decoder, stop = start()
 	send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement"}, "authentication_required")
 	reset := send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement", Approved: true}, "")
-	if got := reset["status"].(map[string]any)["workspace"]; got != filepath.Join(home, "FedLiteWorkspace") {
+	if got := reset["status"].(map[string]any)["workspace"]; got != filepath.Join(home, ".fedlite", "teams", "default", "workspace") {
 		t.Fatalf("fresh bridge opened workspace %v", got)
 	}
 	stop()
