@@ -133,6 +133,15 @@ func validTerminalSize(req request) bool {
 	return req.Cols >= 2 && req.Cols <= 500 && req.Rows >= 2 && req.Rows <= 300
 }
 
+func (b *bridge) stopWorkspaceTerminals() {
+	stopTerminal(b.terminal)
+	b.terminal = nil
+	for _, run := range b.ideRuns {
+		stopTerminal(run)
+	}
+	clear(b.ideRuns)
+}
+
 func stopTerminal(shell *mobileTerminal) {
 	if shell == nil {
 		return

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mcp"
 	"github.com/rock-lab/fedlite/internal/mesh"
@@ -332,7 +333,7 @@ func (b *bridge) manageTeam(req request) event {
 		} else {
 			settings.RegisteredTeams = append(settings.RegisteredTeams, entry)
 		}
-		if !publicGitURL(req.TeamForm.Remote) || !publicGitURL(req.TeamForm.Relay) {
+		if !publicGitURL(req.TeamForm.Remote) || !publicGitURL(req.TeamForm.Relay) || !publicGitURL(req.TeamForm.WorkspaceRemote) {
 			return failure("team_invalid_url", nil)
 		}
 		if req.Action == "restore_team" {
@@ -368,6 +369,20 @@ func (b *bridge) manageTeam(req request) event {
 				return failure("save_team_failed", nil)
 			}
 		}
+		if f := req.TeamForm; f.WorkspaceRemote != "" || f.WorkspaceUser != "" || f.WorkspacePAT != "" {
+			url := f.WorkspaceRemote
+			if url == "" {
+				url = paths.LoadTeamSettingsAt(dir).WorkspaceRemote
+			}
+			if url == "" || !termuxGitAvailable() {
+				return failure("workspace_git_failed", nil)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			if err := gitrepo.SaveWorkspaceRemote(ctx, paths, b.engine.Keystore, dir, url, f.WorkspaceUser, []byte(f.WorkspacePAT)); err != nil {
+				return failure("workspace_git_failed", nil)
+			}
+		}
 	} else {
 		if dir == "" || req.Purge {
 			return failure("invalid_team", nil)
@@ -386,6 +401,7 @@ func (b *bridge) manageTeam(req request) event {
 			return failure("switch_team_failed", err)
 		}
 		settings.ActiveTeamDir = dir
+		b.stopWorkspaceTerminals()
 		b.resetChatControls()
 	}
 	if err := config.SaveGlobalSettings(settings); err != nil {

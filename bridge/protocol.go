@@ -16,6 +16,7 @@ import (
 
 	"github.com/rock-lab/fedlite"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/react"
 )
@@ -392,7 +393,9 @@ func (b *bridge) handle(req request) event {
 		if len(engine.Agents.AllAgents()) == 1 {
 			return failure("cannot_delete_last_agent", nil)
 		}
-		engine.Agents.DeleteAgent(agent.Name)
+		if err := engine.Agents.DeleteAgent(agent.Name); err != nil {
+			return failure("delete_agent_failed", err)
+		}
 		if engine.ActiveAgent().Name == agent.Name {
 			engine.SelectAgent(engine.Agents.AllAgents()[0].Name)
 		}
@@ -417,6 +420,17 @@ func (b *bridge) handle(req request) event {
 		return event{"ok": true, "teams": teams, "value": req.Value}
 	case "team_operation":
 		return b.teamOperation(req)
+	case "workspace_allowlist":
+		if args := strings.Fields(req.Text); len(args) != 0 {
+			if len(args) == 1 && strings.EqualFold(args[0], "reset") {
+				args = nil
+			}
+			if err := gitrepo.SetWorkspaceAllowlist(engine.Paths, engine.Paths.TeamDir(), args); err != nil {
+				return failure("workspace_allowlist_invalid", nil)
+			}
+		}
+		return event{"ok": true, "rules": strings.Join(gitrepo.WorkspaceAllowlist(engine.Paths.LoadTeamSettings()), " ")}
+
 	case "save_team", "restore_team", "delete_team":
 		return b.manageTeam(req)
 	case "get_suggestions":
@@ -428,6 +442,7 @@ func (b *bridge) handle(req request) event {
 				if err := engine.SwitchTeam(req.Path, ""); err != nil {
 					return failure("switch_team_failed", err)
 				}
+				b.stopWorkspaceTerminals()
 				b.resetChatControls()
 				b.initializeMCP()
 				return event{"ok": true, "status": b.status(), "cleared": true}

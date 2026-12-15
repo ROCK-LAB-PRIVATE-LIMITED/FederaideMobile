@@ -18,14 +18,17 @@ import (
 
 // The WebView sends replacements only. A blank credential retains its keystore entry.
 type teamForm struct {
-	Remote    string
-	Relay     string
-	GitUser   string
-	GitPAT    string
-	RelayUser string
-	RelayPAT  string
-	Seed      string
-	Identity  *string
+	WorkspaceRemote string
+	WorkspaceUser   string
+	WorkspacePAT    string
+	Remote          string
+	Relay           string
+	GitUser         string
+	GitPAT          string
+	RelayUser       string
+	RelayPAT        string
+	Seed            string
+	Identity        *string
 }
 
 func publicGitURL(value string) bool {
@@ -122,6 +125,14 @@ func (b *bridge) teamDetails(team event) event {
 		set[prefix] = marker == "1"
 	}
 	team["git_missing"] = !termuxGitAvailable()
+	team["workspace_configured"] = ts.WorkspaceRemote != ""
+	team["workspace_path"] = config.WorkspaceForTeam(dir)
+	if ts.WorkspaceRemote != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		remote := gitrepo.WorkspaceRemoteSettings(ctx, b.engine.Paths, b.engine.Keystore, dir)
+		cancel()
+		set["WorkspaceRemote"], set["WorkspaceUser"], set["WorkspacePAT"] = true, remote.Username != "", remote.HasPAT
+	}
 	team["configured"] = set
 	paths := config.NewPaths(b.engine.Paths.WorkspaceDir())
 	paths.SetTeamDir(dir)
@@ -211,6 +222,20 @@ func (b *bridge) teamOperation(req request) event {
 		}
 		var ok bool
 		switch req.Operation {
+		case "workspace_off", "workspace_pull", "workspace_push", "workspace_sync":
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			op := strings.TrimPrefix(req.Operation, "workspace_")
+			var err error
+			if op == "off" {
+				err = gitrepo.SaveWorkspaceRemote(ctx, e.Paths, e.Keystore, req.Path, "", "", nil)
+			} else {
+				err = gitrepo.WorkspaceOperation(ctx, e.Paths, e.Keystore, req.Path, op, e.RedactChatText(config.LoadGlobalSettings().UserName+" workspace checkpoint"), func() { onAlert("") })
+			}
+			if err != nil {
+				return failure("workspace_git_failed", nil)
+			}
+			ok = true
 		case "peers":
 			ok = mesh.SyncRelayRepo(e.Paths, e.Keystore, req.Path, onAlert)
 		case "publish":

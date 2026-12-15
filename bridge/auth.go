@@ -86,6 +86,7 @@ func (b *bridge) authenticate(req request) event {
 		_ = engine.Close()
 		return failure("authentication_failed", nil)
 	}
+	engine.Agents.LoadAgents()
 	// Earlier mobile releases discarded the marker required by Fedlite's runner.
 	for _, agent := range engine.Agents.AllAgents() {
 		agent.UseBackup = false
