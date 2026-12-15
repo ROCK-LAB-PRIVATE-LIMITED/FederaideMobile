@@ -193,6 +193,7 @@ export function requestForWebView(message) {
     case 'keyring_reset':
     case 'get_embedding_key_status':
     case 'save_embedding_key':
+    case 'voice_set_enabled':
     case 'cycle_mode':
       return null;
     case 'set_mode':

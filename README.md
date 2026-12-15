@@ -48,6 +48,7 @@ the composer. If an older install has embeddings turned off, run
 Open **Voice** just above **Global Settings**. The switch beside it pauses speech and dictation and keeps your settings.
 
 - **Speak a draft.** In **Dictation**, choose **FedVoice** or **ElevenLabs**, configure the provider, and save. Hold **Send** until the second pulse, speak, and release. Review the text in the composer and tap **Send**.
+- **Attach video and audio.** Mobile samples video into PNG frames for vision-capable agents, including when Voice is off. Audio from attachments is transcribed through FedVoice only when Voice is on and the agent uses FedVoice for dictation.
 - **Listen to an agent.** In **Agent speech**, select an agent and a speech provider, then save. Tap the play button beside the agent’s name to hear a reply. You can also enable automatic playback per agent. Generated audio can be replayed from the device’s cache for up to 24 hours.
 - **Use ElevenLabs.** Enter the team API key from either Voice tab. Speech and dictation share the key. Leave **Voice ID** blank for automatic selection, or enter the ID of a voice you saved in ElevenLabs. Check the provider’s pricing and usage terms for your account. [ElevenLabs plans](https://elevenlabs.io/pricing)
 - **Use a voice server on your network.** Choose FedVoice, enter its server URL and account token, and select an existing server voice or transcription model. VoxCPM2 can use the agent’s current affect to guide delivery. [Voice server setup](docs/VOICE_SERVERS.md)

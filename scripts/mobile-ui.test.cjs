@@ -786,6 +786,10 @@ test('The drawer Voice switch persists independently and keeps Voice settings ac
     assert.match(app, /class="sidebar-footer">\s*<div class="drawer-voice-row">[\s\S]*?id="btn-tray-voice-switch"[\s\S]*?<\/div>\s*<button class="tray-action-btn" id="btn-tray-settings">/);
     assert.doesNotMatch(app, /id="btn-tray-termux"/);
     assert.match(app, /id="btn-header-termux"/);
+    assert.match(app, /await sendRequest\(\{ action: 'voice_set_enabled', enabled: parsed.enabled \}\)/);
+    assert.match(app, /passwordRef.current = unlockAttempt.password;\s+sendRequest\(\{ action: 'voice_set_enabled', enabled: voiceEnabledRef.current \}\)/);
+    const evaluate = surface('liteBridge');
+    assert.equal(evaluate("requestForWebView({ action: 'voice_set_enabled', enabled: true })"), null);
     const snippet = app.slice(app.indexOf('        const voiceSwitch ='), app.indexOf('        function refreshAgentBubbleColors()'));
     const storage = new Map();
     const messages = [];

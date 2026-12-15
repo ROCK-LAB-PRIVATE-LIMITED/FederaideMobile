@@ -5366,6 +5366,7 @@ export default function App() {
     if (!password) return;
     await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
   }, []);
+  const voiceEnabledRef = useRef(false);
   const voice = useVoice(TermuxNative, sendRequest, relayToWeb);
   const { receive: receiveVoice, speak: speakVoice, queueParagraphs: queueVoiceParagraphs, open: openVoice, dictate: dictateVoice, setEnabled: setVoiceEnabled, reset: resetVoice } = voice;
 
@@ -5706,6 +5707,8 @@ export default function App() {
             clearPendingUnlock();
             setAuthPending(false);
             passwordRef.current = unlockAttempt.password;
+            sendRequest({ action: 'voice_set_enabled', enabled: voiceEnabledRef.current })
+              .catch(() => addTermuxLog(uiText('mobile_lite_action_failed'), 'error'));
             setPasswordInput('');
             setLegacyResume(null);
             setCredentialResume(null);
@@ -6029,7 +6032,11 @@ export default function App() {
         return;
       }
       if (parsed.type === '_voice_enabled') {
-        if (typeof parsed.enabled === 'boolean') setVoiceEnabled(parsed.enabled);
+        if (typeof parsed.enabled === 'boolean') {
+          voiceEnabledRef.current = parsed.enabled;
+          setVoiceEnabled(parsed.enabled);
+          await sendRequest({ action: 'voice_set_enabled', enabled: parsed.enabled });
+        }
         return;
       }
       if (!passwordRef.current) return;

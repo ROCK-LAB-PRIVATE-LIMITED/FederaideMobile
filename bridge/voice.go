@@ -827,6 +827,10 @@ func transcribeVoiceWAV(ctx context.Context, p voiceProfile, wav []byte) (string
 		}
 		return client.Transcribe(ctx, wav, p.Model)
 	}
+	return transcribeFedVoiceWAV(ctx, p, wav)
+}
+
+func transcribeFedVoiceWAV(ctx context.Context, p voiceProfile, wav []byte) (string, error) {
 	client, err := fedVoiceClient(p)
 	if err != nil {
 		return "", err

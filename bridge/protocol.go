@@ -40,6 +40,7 @@ type request struct {
 	Mode       react.OperatingMode `json:"mode"`
 	Password   string              `json:"password"`
 	NoMemory   bool                `json:"no_memory"`
+	Enabled    bool                `json:"enabled"`
 	CallID     string              `json:"call_id"`
 	Approved   bool                `json:"approved"`
 	Operation  string              `json:"operation"`
@@ -189,6 +190,9 @@ type bridge struct {
 	reindexPending           atomic.Bool
 	reindexCancel            context.CancelFunc
 	reindexDone              chan struct{}
+	videoVoiceMu             sync.Mutex
+	videoVoiceContext        context.Context
+	videoVoiceCancel         context.CancelFunc
 	voiceJobs                chan struct{}
 	voiceDrafts              voiceDraftStore
 	voiceTranscriptionID     string
@@ -245,6 +249,9 @@ func (b *bridge) handle(req request) event {
 	}
 	engine := b.engine
 	switch req.Action {
+	case "voice_set_enabled":
+		b.setVideoVoiceEnabled(req.Enabled)
+		return event{"ok": true}
 	case "voice_get", "voice_save", "voice_speak", "voice_models", "voice_transcribe", "voice_transcribe_cancel",
 		"voice_preview", "voice_draft", "voice_draft_replay", "voice_draft_accept", "voice_draft_discard":
 		return b.voice(req)
