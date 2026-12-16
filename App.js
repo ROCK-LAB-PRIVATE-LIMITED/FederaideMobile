@@ -150,7 +150,7 @@ const createClientHTML = () => `
 <html lang="${uiLanguage}" data-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data:; media-src https: data: blob:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
     <title>${htmlText("mobile_federaide_mobile")}</title>
     <!-- KaTeX Stylesheet for Mathematical Equations -->
@@ -164,6 +164,7 @@ const createClientHTML = () => `
     <style>
         ${ideStyles}
         :root {
+            font-size: var(--ui-font-scale, 100%);
             --chat-canvas: #060709;
             --bg-base: #1a1b26;
             --bg-surface: #1f2335;
@@ -454,6 +455,19 @@ const createClientHTML = () => `
             overscroll-behavior: none;
             -webkit-overscroll-behavior: none;
         }
+        #app-main[data-background-image]::before {
+            content: '';
+            position: absolute;
+            inset: calc(-2 * var(--app-background-blur));
+            z-index: -1;
+            pointer-events: none;
+            background: var(--app-background-image) center / cover no-repeat;
+            filter: blur(var(--app-background-blur));
+            opacity: var(--app-background-opacity);
+        }
+        #app-main[data-background-image] { isolation: isolate; }
+        #cfg-background-file { max-width: 100%; }
+        #cfg-background-status { overflow-wrap: anywhere; }
 
         header {
             flex-shrink: 0;
@@ -1911,6 +1925,23 @@ const createClientHTML = () => `
             <h2>${htmlText("global_harness_settings")}</h2>
             <div class="modal-body">
                 <button type="button" class="modal-btn btn-secondary" onclick="openAppearance()">${htmlText('mobile_appearance_title')}</button>
+                <div class="section-header">${htmlText('mobile_appearance_background')}</div>
+                <div class="form-group">
+                    <label for="cfg-background-file">${htmlText('mobile_appearance_background_png')}</label>
+                    <input id="cfg-background-file" type="file" accept="image/png,.png">
+                    <p id="cfg-background-status" class="appearance-hint" role="status" hidden></p>
+                    <div><button type="button" id="cfg-background-remove" class="modal-btn btn-secondary" disabled>${htmlText('mobile_appearance_background_remove')}</button></div>
+                </div>
+                <div class="form-row">
+                    <label class="form-group" for="cfg-background-blur">
+                        <span>${htmlText('mobile_appearance_background_blur')} · <output id="cfg-background-blur-value" for="cfg-background-blur"></output></span>
+                        <input id="cfg-background-blur" type="range" min="0" max="40" value="12">
+                    </label>
+                    <label class="form-group" for="cfg-background-transparency">
+                        <span>${htmlText('mobile_appearance_background_transparency')} · <output id="cfg-background-transparency-value" for="cfg-background-transparency"></output></span>
+                        <input id="cfg-background-transparency" type="range" min="0" max="100" value="65">
+                    </label>
+                </div>
                 <div class="section-header">${htmlText("mobile_user_identity")}</div>
                 <div class="form-row">
                     <div class="form-group">

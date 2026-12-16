@@ -84,7 +84,7 @@ function surface(...modules) {
     return (script) => vm.runInContext(script, context);
 }
 
-test('the original header toggle preserves team accent and reveals brightness in a circle', async () => {
+test('the header toggle switches saved light and dark palettes with a circular reveal', async () => {
     const evaluate = surface('chatMedia', 'appearanceView');
     evaluate('let shell; const terminalPanel = { hidden: true }, ideExecutions = new Map(), ideRoot = { hidden: true }, ideActive = null;');
     evaluate(evaluate('chatMediaView()'));
@@ -96,13 +96,14 @@ test('the original header toggle preserves team accent and reveals brightness in
             fonts: { header: 'Inter', body: 'fonts/readable.woff2', code: 'JetBrains Mono' } });
         assert.equal(root.dataset.theme, 'dark');
         assert.equal(document.getElementById('theme-moon-icon').style.display, 'none');
-        const accent = root.style['--brand-teal'], canvas = root.style['--chat-canvas'], terminalColors = appearanceTerminalTheme();
-        document.getElementById('btn-theme-toggle').onclick({ currentTarget: document.getElementById('btn-theme-toggle') });
+        const canvas = root.style['--chat-canvas'];
+        const toggle = document.getElementById('btn-theme-toggle');
+        toggle.onclick({ currentTarget: toggle });
         assert.equal(root.dataset.theme, 'light');
         assert.notEqual(root.style['--chat-canvas'], canvas);
-        assert.deepEqual(appearanceTerminalTheme(), terminalColors);
         assert.deepEqual(activeAppearancePalette, appearanceCatalog['default-light']);
-        assert.equal(root.style['--brand-teal'], accent);
+        assert.equal(appearanceTerminalTheme().background, appearanceCatalog['default-light'][0]);
+        assert.equal(root.style['--brand-teal'], appearanceCatalog['default-light'][8]);
         assert.equal(appearanceOpen(), false);
         assert.equal(animations.at(-1), 'circle');
         assert.equal(document.getElementById('theme-sun-icon').style.display, 'none');
@@ -111,8 +112,42 @@ test('the original header toggle preserves team accent and reveals brightness in
         assert.equal(font.path, 'fonts/readable.woff2');
         assert.equal(font.workspace, '/workspace');
         receiveChatMedia({ value: font.value, ok: true, data: 'data:font/woff2;base64,d09GMg==' });
-        openAppearance('fonts');
-        assert.equal(appearanceTab, 'fonts');
+
+        openAppearance();
+        const fonts = savedAppearanceFonts;
+        scrollBody.scrollTop = 90;
+        appearanceFilter.value = 'TOKYO  night-light';
+        appearanceFilter.oninput();
+        assert.equal(scrollBody.scrollTop, 0);
+        assert.deepEqual(appearanceList.children.map(button => button.children[0]?.textContent), ['tokyo-night-light']);
+        const savePalette = name => {
+            const option = appearanceList.children.find(button => button.children[0]?.textContent === name);
+            assert.ok(option);
+            option.onclick();
+            appearanceApplyButton.onclick();
+            const request = requests.at(-1);
+            assert.equal(request.action, 'appearance_set_theme');
+            assert.equal(request.name, name);
+            receiveAppearance({ value: request.value, ok: true, theme: name, fonts });
+        };
+        assert.equal(document.getElementById('appearance-tone-light').attributes['aria-pressed'], 'true');
+        assert.equal(appearanceList.children.some(button => button.children[0]?.textContent === 'tokyo-night'), false);
+        savePalette('tokyo-night-light');
+        document.getElementById('appearance-tone-dark').onclick();
+        assert.deepEqual(activeAppearancePalette, appearanceCatalog['tokyo-night']);
+        assert.equal(appearanceFilter.value, 'TOKYO  night-light');
+        appearanceFilter.value = '';
+        appearanceFilter.oninput();
+        savePalette('catppuccin-mocha');
+        toggle.onclick({ currentTarget: toggle });
+        assert.deepEqual(activeAppearancePalette, appearanceCatalog['tokyo-night-light']);
+        toggle.onclick({ currentTarget: toggle });
+        assert.deepEqual(activeAppearancePalette, appearanceCatalog['catppuccin-mocha']);
+        assert.equal(localStorage.getItem('federaide-palette-light:/team'), 'tokyo-night-light');
+        assert.equal(localStorage.getItem('federaide-palette-dark:/team'), 'catppuccin-mocha');
+
+        openAppearance('ui');
+        assert.equal(appearanceTab, 'ui');
         assert.equal(document.getElementById('appearance-header').value, 'Inter');
         assert.equal(document.getElementById('appearance-body').value, 'fonts/readable.woff2');
         assert.equal(document.getElementById('appearance-code').value, 'JetBrains Mono');
@@ -121,6 +156,70 @@ test('the original header toggle preserves team accent and reveals brightness in
     evaluate(`assert.equal(notifications.includes('FederaideFont1'), true)`);
     assert.match(read('appearanceView.js'), /grid-template-rows:\s*auto auto minmax\(0, 1fr\)/);
     assert.match(read('App.js'), /vt-circle-reveal 900ms cubic-bezier/);
+});
+
+test('the app background saves PNGs, restores their controls, and removes the image', async () => {
+    const evaluate = surface('chatMedia', 'appearanceView');
+    evaluate('let shell; const terminalPanel = { hidden: true }, ideExecutions = new Map(), ideRoot = { hidden: true }, ideActive = null;');
+    evaluate(evaluate('chatMediaView()'));
+    evaluate(`
+        let storedBackground;
+        const indexedDB = {
+            open() {
+                const request = { result: {
+                    transaction() {
+                        const transaction = { objectStore: () => ({
+                            get: () => ({ result: storedBackground }),
+                            put: value => { storedBackground = value; return {}; },
+                            delete: () => { storedBackground = undefined; return {}; },
+                        }) };
+                        Promise.resolve().then(() => transaction.oncomplete());
+                        return transaction;
+                    },
+                } };
+                Promise.resolve().then(() => request.onsuccess());
+                return request;
+            },
+        };
+        const URL = { createObjectURL: () => 'blob:background', revokeObjectURL() {} };
+        const Image = class { decode() { return Promise.resolve(); } };
+        const appSurface = document.getElementById('app-main');
+        appSurface.toggleAttribute = (name, value) => { appSurface.attributes[name] = value; };
+    `);
+    evaluate(evaluate('appearanceView()'));
+    await tick();
+    await evaluate(`(async () => {
+        const picker = document.getElementById('cfg-background-file');
+        assert.equal(picker.disabled, false);
+        const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer;
+        picker.files = [{ name: 'background.png', size: 8, slice: () => ({ arrayBuffer: async () => png }) }];
+        await picker.onchange();
+        assert.equal(storedBackground.name, 'background.png');
+        assert.equal(appSurface.attributes['data-background-image'], true);
+        picker.files = [{ name: 'invalid.png', size: 8, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(8) }) }];
+        await picker.onchange();
+        assert.equal(storedBackground.name, 'background.png');
+        assert.equal(document.getElementById('cfg-background-status').textContent, 'Choose a valid PNG image.');
+
+        const blur = document.getElementById('cfg-background-blur');
+        const transparency = document.getElementById('cfg-background-transparency');
+        blur.value = '0';
+        blur.oninput();
+        transparency.value = '100';
+        transparency.oninput();
+        initializeAppBackground();
+        assert.equal(blur.value, '0');
+        assert.equal(transparency.value, '100');
+        assert.equal(appSurface.style['--app-background-blur'], '0px');
+        assert.equal(appSurface.style['--app-background-opacity'], '0');
+    })()`);
+    await tick();
+    await evaluate(`(async () => {
+        assert.equal(document.getElementById('cfg-background-status').textContent, 'background.png');
+        await document.getElementById('cfg-background-remove').onclick();
+        assert.equal(storedBackground, undefined);
+        assert.equal(appSurface.attributes['data-background-image'], false);
+    })()`);
 });
 
 test('image and PDF previews replace their references without hiding other files', async () => {
@@ -295,7 +394,7 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(notifications.some(value => value.hold === true), true);
         tone.onclick({ currentTarget: tone, detail: 1 });
         assert.equal(document.documentElement.dataset.theme, 'dark');
-        selectAppearanceTab('fonts');
+        selectAppearanceTab('ui');
 
         const chatMargin = document.getElementById('appearance-chat-margin');
         const composerMargin = document.getElementById('appearance-composer-margin');
@@ -369,6 +468,12 @@ test('appearance loads workspace and Google search results and saves a square ra
         radius.value = '0';
         radius.oninput();
         assert.equal(document.documentElement.style['--ui-radius'], '0px');
+        const scale = document.getElementById('appearance-font_scale');
+        assert.equal(scale.value, 100);
+        assert.equal(document.documentElement.style['--ui-font-scale'], '100%');
+        scale.value = '125';
+        scale.oninput();
+        assert.equal(document.documentElement.style['--ui-font-scale'], '125%');
         document.getElementById('appearance-apply').onclick();
         const save = requests.at(-1);
         assert.equal(save.action, 'appearance_set_fonts');
@@ -378,6 +483,11 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(save.settings.feather_top, -11);
         assert.equal(save.settings.feather_bottom, -512);
         assert.equal(save.settings.code, 'assets/NovaNerdFont.ttf');
+        assert.equal(save.settings.font_scale, 125);
+        receiveAppearance({ value: save.value, ok: true, fonts: save.settings });
+        closeAppearance();
+        assert.equal(document.documentElement.style['--ui-font-scale'], '125%');
+        assert.equal(localStorage.getItem('federaide-appearance-font_scale'), '125');
     `);
     await tick();
     evaluate(`
@@ -394,8 +504,10 @@ test('appearance loads workspace and Google search results and saves a square ra
     assert.match(read('App.js'), /--top-offset: max\(-1 \* var\(--chat-header-height\), var\(--panel-feather-top, 0px\)\)/);
     assert.match(read('App.js'), /--bottom-offset: max\(-1 \* var\(--chat-dock-height, 0px\), var\(--panel-feather-bottom, 0px\)\)/);
     const markup = evaluate('appearanceMarkup()');
+    assert.match(markup, /<label for="appearance-filter">Search themes<\/label>[\s\S]*?<div class="modal-body">\s*<div id="appearance-list"/);
     assert.doesNotMatch(markup, /<datalist/);
     assert.match(markup, /id="appearance-feather_top" type="number" inputmode="text"\s+min="-512"/);
+    assert.match(markup, /data-appearance-tab="ui" aria-pressed="false">UI<\/button>/);
     for (const locale of ['en', 'bn', 'hi']) {
         for (const key of ['mobile_appearance_feather', 'mobile_appearance_feather_base', 'mobile_appearance_feather_top', 'mobile_appearance_feather_bottom', 'mobile_appearance_radius', 'mobile_appearance_tone_hint', 'mobile_startup_loading']) {
             assert.ok(catalog[locale][key]);
@@ -1423,6 +1535,8 @@ test('embedding and memory commands expose settings, report progress, and keep t
     const evaluate = surface('liteCommands', 'liteBridge');
     evaluate(`
         const setAppearanceTheme = () => {};
+        const openedTabs = [];
+        const openAppearance = tab => openedTabs.push(tab);
         const globalSettingFields = { embedding_provider: 'cfg-embedding-provider', embedding_model: 'cfg-embedding-model',
             embedding_base_url: 'cfg-embedding-url' };
         const card = document.getElementById('embedding-progress');
@@ -1433,6 +1547,10 @@ test('embedding and memory commands expose settings, report progress, and keep t
     evaluate(evaluate('liteCommands()'));
     evaluate(`
         const run = (name, arg = '') => slashCommands.find(([names]) => names.includes(name))[2](arg);
+        assert.ok(slashSuggestions('/settings u').matches.some(item => item.match === 'ui '));
+        run('/settings', 'ui');
+        run('/settings', 'fonts');
+        assert.deepEqual(openedTabs, ['ui', 'ui']);
         assert.ok(slashSuggestions('/settings embedding_model sentence').matches.some(
             item => item.match === 'sentence-transformers/all-MiniLM-L6-v2 '));
         assert.ok(slashSuggestions('/reindex_memory ').matches.some(item => item.match === 'fresh '));

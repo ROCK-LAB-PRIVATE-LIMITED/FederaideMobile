@@ -38,6 +38,7 @@ type appearanceFonts struct {
 	Header        string   `json:"header"`
 	Body          string   `json:"body"`
 	Code          string   `json:"code"`
+	FontScale     *int     `json:"font_scale,omitempty"`
 	Feather       *int     `json:"feather,omitempty"`
 	FeatherBase   *float64 `json:"feather_base,omitempty"`
 	FeatherTop    *int     `json:"feather_top,omitempty"`
@@ -123,6 +124,10 @@ func readAppearanceFonts() (fonts appearanceFonts) {
 
 func (fonts *appearanceFonts) normalize() bool {
 	valid := true
+	if fonts.FontScale != nil && (*fonts.FontScale < 75 || *fonts.FontScale > 150) {
+		fonts.FontScale = nil
+		valid = false
+	}
 	if fonts.Feather != nil && (*fonts.Feather < 0 || *fonts.Feather > 64) {
 		fonts.Feather = nil
 		valid = false

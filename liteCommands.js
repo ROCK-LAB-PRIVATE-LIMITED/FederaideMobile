@@ -364,7 +364,7 @@ export const liteCommands = () => `
                 case '/settings':
                     return settingsSuggestions(prefix, arg, globalSettingFields, [
                         ['appearance', ${scriptText('mobile_appearance_title')}],
-                        ['fonts', ${scriptText('mobile_appearance_fonts')}],
+                        ['ui', ${scriptText('mobile_appearance_ui')}],
                         ['embedding_api_key', ${scriptText('embedding_api_key_online_models')}],
                         ['language', ${scriptText('mobile_lite_language')}],
                         ['languages', ${scriptText('mobile_lite_language')}],
@@ -522,8 +522,8 @@ export const liteCommands = () => `
         }
 
         function applySlashSetting(arg) {
-            if (arg === 'appearance' || arg === 'fonts') {
-                openAppearance(arg === 'fonts' ? 'fonts' : 'themes');
+            if (arg === 'appearance' || arg === 'ui' || arg === 'fonts') {
+                openAppearance(arg === 'appearance' ? 'themes' : 'ui');
                 return;
             }
             if (!arg || arg === 'list') {
