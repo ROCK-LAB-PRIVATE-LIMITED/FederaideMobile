@@ -5,11 +5,11 @@ output="$1"
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
 urls=(
-    'https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js'
-    'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js'
-    'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js'
+    'https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js'
+    'https://cdn.jsdelivr.net/npm/katex@0.18.10/dist/katex.min.js'
+    'https://cdn.jsdelivr.net/npm/katex@0.18.10/dist/contrib/auto-render.min.js'
     'https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js'
-    'https://cdn.jsdelivr.net/npm/marked-katex-extension@5.1.2/lib/index.umd.js'
+    'https://cdn.jsdelivr.net/npm/marked-katex-extension@5.1.11/lib/index.umd.js'
     'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js'
     'https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js'
 )

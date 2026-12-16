@@ -297,6 +297,20 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(document.documentElement.dataset.theme, 'dark');
         selectAppearanceTab('fonts');
 
+        const chatMargin = document.getElementById('appearance-chat-margin');
+        const composerMargin = document.getElementById('appearance-composer-margin');
+        const marginChatPanel = document.getElementById('chat-container');
+        assert.equal(marginChatPanel.style.paddingInline, '6%');
+        assert.equal(chatDock.style.paddingInline, '8%');
+        chatMargin.value = '12';
+        chatMargin.oninput();
+        composerMargin.value = '0';
+        composerMargin.oninput();
+        assert.equal(marginChatPanel.style.paddingInline, '12%');
+        assert.equal(chatDock.style.paddingInline, '0%');
+        assert.equal(localStorage.getItem('federaide-side-margin-chat'), '12');
+        assert.equal(localStorage.getItem('federaide-side-margin-composer'), '0');
+
         const workspaceReply = requests.find(request => request.action === 'appearance_list_fonts');
         receiveAppearance({ value: workspaceReply.value, ok: true, workspace_fonts: ['assets/NovaNerdFont.ttf'] });
         receiveGoogleAppearanceFonts([['Nova Mono', true], ['Roboto', false]]);

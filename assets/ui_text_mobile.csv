@@ -2317,6 +2317,8 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_appearance_feather_base","Fade logarithm base","ফেডের লগারিদমের ভিত্তি","फ़ेड का लघुगणक आधार"
 "mobile_appearance_feather_top","Top fade offset (px)","উপরের ফেডের সরণ (px)","ऊपरी फ़ेड ऑफ़सेट (px)"
 "mobile_appearance_feather_bottom","Bottom fade offset (px)","নিচের ফেডের সরণ (px)","निचला फ़ेड ऑफ़सेट (px)"
+"mobile_appearance_chat_side_margin","Chat side margins","চ্যাটের পাশের মার্জিন","चैट के किनारों का मार्जिन"
+"mobile_appearance_composer_side_margin","Composer side margins","বার্তা লেখার বক্সের পাশের মার্জিন","संदेश बॉक्स के किनारों का मार्जिन"
 "mobile_git_open_failed","Git could not open the selected folder as a repository.","Git নির্বাচিত ফোল্ডারটি রিপোজিটরি হিসেবে খুলতে পারেনি।","Git चुने गए फ़ोल्डर को रिपॉज़िटरी के रूप में नहीं खोल सका।"
 "mobile_git_init_failed","Git could not initialize a repository in this folder.","Git এই ফোল্ডারে রিপোজিটরি চালু করতে পারেনি।","Git इस फ़ोल्डर में रिपॉज़िटरी शुरू नहीं कर सका।"
 "mobile_git_status_failed","Git opened the repository but could not read its status or history.","Git রিপোজিটরিটি খুলেছে, কিন্তু এর অবস্থা বা ইতিহাস পড়তে পারেনি।","Git ने रिपॉज़िटरी खोली, लेकिन उसकी स्थिति या इतिहास नहीं पढ़ सका।"
