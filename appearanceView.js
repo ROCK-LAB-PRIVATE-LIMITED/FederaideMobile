@@ -293,29 +293,56 @@ export const appearanceView = () => String.raw`
         initializeAppBackground();
         const appearanceFields = ['header', 'body', 'code'];
         const appearanceNumberFields = ${JSON.stringify(appearanceNumbers)};
-        for (const { key, panel, initial } of ${JSON.stringify(appearanceSideMargins)}) {
+        function sideMarginControl({ key, panel, initial }) {
             const storage = 'federaide-side-margin-' + key;
             const target = document.getElementById(panel);
             const slider = document.getElementById('appearance-' + key + '-margin');
             const output = document.getElementById('appearance-' + key + '-margin-value');
-            let inset = initial;
+            let saved;
             try {
-                const raw = localStorage.getItem(storage) ?? localStorage.getItem('federaide-desktop-side-margin-' + panel);
-                if (raw !== null && /^\d+$/.test(raw) && Number(raw) <= 30) inset = Number(raw);
+                saved = localStorage.getItem(storage) ?? localStorage.getItem('federaide-desktop-side-margin-' + panel);
             } catch (_) {}
+            const inset = /^\d+$/.test(saved ?? '') && Number(saved) <= 30 ? Number(saved) : initial;
             slider.value = String(inset);
-            const apply = () => {
-                const value = slider.value + '%';
-                output.textContent = value;
-                target.style.paddingInline = value;
+            return {
+                slider, inset, saved,
+                apply(value) {
+                    const percent = value + '%';
+                    output.textContent = target.style.paddingInline = percent;
+                    slider.setAttribute('aria-valuetext', percent);
+                },
+                store(value) { try { localStorage.setItem(storage, String(value)); } catch (_) {} },
             };
-            slider.oninput = () => {
-                apply();
-                try { localStorage.setItem(storage, slider.value); } catch (_) {}
-            };
-            if (key === 'chat') target.style.scrollbarGutter = 'stable both-edges';
-            apply();
         }
+        const [chatMargin, composerMargin] = ${JSON.stringify(appearanceSideMargins)}.map(sideMarginControl);
+        document.getElementById('chat-container').style.scrollbarGutter = 'stable both-edges';
+        const marginsClose = () => Math.abs(Number(composerMargin.slider.value) - Number(chatMargin.slider.value)) <= 2;
+        let composerMarginLinked = composerMargin.saved === 'linked' || marginsClose();
+        function applyLinkedComposerMargin() {
+            composerMargin.slider.value = chatMargin.slider.value;
+            composerMargin.apply(Number(chatMargin.slider.value));
+        }
+        chatMargin.apply(chatMargin.inset);
+        if (composerMarginLinked) applyLinkedComposerMargin();
+        else composerMargin.apply(composerMargin.inset);
+        chatMargin.slider.oninput = () => {
+            chatMargin.apply(Number(chatMargin.slider.value));
+            chatMargin.store(chatMargin.slider.value);
+            if (composerMarginLinked) {
+                applyLinkedComposerMargin();
+                composerMargin.store('linked');
+            }
+        };
+        composerMargin.slider.oninput = () => {
+            composerMarginLinked = marginsClose();
+            composerMargin.apply(Number(composerMarginLinked ? chatMargin.slider.value : composerMargin.slider.value));
+            composerMargin.store(composerMarginLinked ? 'linked' : composerMargin.slider.value);
+        };
+        const finishComposerMargin = () => {
+            if (composerMarginLinked) applyLinkedComposerMargin();
+        };
+        composerMargin.slider.onblur = finishComposerMargin;
+        composerMargin.slider.addEventListener('pointerup', finishComposerMargin);
         const appearanceNumberStorage = (key, field) => field.storage || 'federaide-appearance-' + key;
         const appearanceDefaultFonts = { header: 'Michroma', body: 'Space Grotesk', code: 'Space Mono' };
         const appearanceFontVariables = ['--font-display', '--font-sans', '--font-mono'];
@@ -575,7 +602,7 @@ export const appearanceView = () => String.raw`
             activeCodeFont = stacks[2];
             if (typeof refreshIDEFileIcons === 'function') refreshIDEFileIcons();
             updateAppearanceTerminals();
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: canvas, light, radius: fonts.radius ?? 6,
+            appWebView?.postMessage(JSON.stringify({ type: '_appearance_surface', background: canvas, light, radius: fonts.radius ?? 6,
                 colors: { surface, card, border, fg, muted, primary, onPrimary, error } }));
         }
 
@@ -775,7 +802,7 @@ export const appearanceView = () => String.raw`
             closeModals();
             chatInput.blur();
             appearanceForm.style.display = 'flex';
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_visibility', visible: true }));
+            appWebView?.postMessage(JSON.stringify({ type: '_appearance_visibility', visible: true }));
             appearanceFilter.value = '';
             selectAppearanceTab(tab);
             if (tab !== 'ui') refreshAppearance();
@@ -786,7 +813,7 @@ export const appearanceView = () => String.raw`
             closeFontPicker();
             appearanceForm.style.display = 'none';
             if (typeof advanceInteraction === 'function') queueMicrotask(advanceInteraction);
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_visibility', visible: false }));
+            appWebView?.postMessage(JSON.stringify({ type: '_appearance_visibility', visible: false }));
             restoreAppearance();
         }
 
@@ -887,7 +914,7 @@ export const appearanceView = () => String.raw`
         function requestAppearanceFontLists() {
             if (!googleFontsRequested) {
                 googleFontsRequested = true;
-                window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_appearance_google_fonts' }));
+                appWebView?.postMessage(JSON.stringify({ type: '_appearance_google_fonts' }));
             }
             workspaceAppearanceFonts = [];
             requestAppearance('list_fonts', { workspace: appearanceWorkspace }, message => {

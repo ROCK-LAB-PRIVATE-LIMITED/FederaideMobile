@@ -145,12 +145,12 @@ try {
 }
 
 // --- EMBEDDED COMPLETE REFERENCE UI (HTML5 + CSS3 + KATEX + HIGHLIGHT.JS + MODALS) ---
-const createClientHTML = () => `
+const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToken)) => `
 <!DOCTYPE html>
 <html lang="${uiLanguage}" data-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; base-uri 'none'; form-action 'none'; frame-src ${enableYouTube ? 'https://www.youtube-nocookie.com/embed/' : "'none'"}; object-src 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
     <title>${htmlText("mobile_federaide_mobile")}</title>
     <!-- KaTeX Stylesheet for Mathematical Equations -->
@@ -1024,6 +1024,7 @@ const createClientHTML = () => `
             border-color: var(--active-agent-color, var(--brand-primary));
             box-shadow: 0 4px 24px var(--active-agent-glow-strong, rgba(61, 219, 217, 0.25));
         }
+        .input-capsule.drag-over { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 
         .input-text-row {
             width: 100%;
@@ -2324,6 +2325,11 @@ const createClientHTML = () => `
             });
         }
     // --- REACT NATIVE IPC RELAY LAYER ---
+    const canEmbedYouTube = ${enableYouTube};
+    const appWebView = window.ReactNativeWebView && {
+        // Authenticate top-page messages even on Android's legacy JavaScript interface.
+        postMessage: message => window.ReactNativeWebView?.postMessage(${JSON.stringify(webViewToken)} + message),
+    };
     let bridgeListeners = [];
 
     // --- ZERO-DEPENDENCY SYNTH SOUND EFFECTS & HAPTICS ---
@@ -2344,7 +2350,7 @@ const createClientHTML = () => `
     function vibrateSend(hold = false) {
         const duration = hold ? 160 : 65;
         if (navigator.vibrate?.(duration)) return;
-        window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_send_vibration', hold }));
+        appWebView?.postMessage(JSON.stringify({ type: '_send_vibration', hold }));
     }
 
     const soundFX = {
@@ -2427,8 +2433,8 @@ const createClientHTML = () => `
                 if (path) window.electronAPI.sendToBridge({ action: "set_directory", path: path.trim() });
             },
             openExternal: (url) => {
-                if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                    window.ReactNativeWebView.postMessage(JSON.stringify({ type: "_open_url", url: url }));
+                if (appWebView && appWebView.postMessage) {
+                    appWebView.postMessage(JSON.stringify({ type: "_open_url", url: url }));
                 } else {
                     window.open(url, '_blank');
                 }
@@ -2444,8 +2450,8 @@ const createClientHTML = () => `
                 };
             },
             sendToBridge: (payload) => {
-                if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                    window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+                if (appWebView && appWebView.postMessage) {
+                    appWebView.postMessage(JSON.stringify(payload));
                 }
             }
         };
@@ -2869,7 +2875,7 @@ const createClientHTML = () => `
         }
 
         function sendUIHaptic(hold = false) {
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_ui_haptic', hold }));
+            appWebView?.postMessage(JSON.stringify({ type: '_ui_haptic', hold }));
         }
         function pressFeedback(event) {
             if (!event.isTrusted || event.isPrimary === false || event.button > 0) return;
@@ -3268,7 +3274,7 @@ const createClientHTML = () => `
         }
 
         function openMcpModal() {
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_mcp_editor' }));
+            appWebView?.postMessage(JSON.stringify({ type: '_mcp_editor' }));
         }
 
         // Header Agent Dropdown with Long-Press Default Setting
@@ -3756,7 +3762,7 @@ const createClientHTML = () => `
 
                     case "log":
                         if (!routeTerminalLog(msg) && msg.content) {
-                            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_engine_log', text: msg.content }));
+                            appWebView?.postMessage(JSON.stringify({ type: '_engine_log', text: msg.content }));
                         }
                         break;
 
@@ -4156,7 +4162,7 @@ const createClientHTML = () => `
         try { voiceEnabled = localStorage.getItem(voicePreference) === 'on'; } catch (_) {}
         function syncVoiceEnabled() {
             voiceSwitch.setAttribute('aria-checked', String(voiceEnabled));
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_enabled', enabled: voiceEnabled }));
+            appWebView?.postMessage(JSON.stringify({ type: '_voice_enabled', enabled: voiceEnabled }));
         }
         voiceSwitch.onclick = () => {
             voiceEnabled = !voiceEnabled;
@@ -4166,7 +4172,7 @@ const createClientHTML = () => `
         syncVoiceEnabled();
         document.getElementById('btn-tray-voice').onclick = () => {
             toggleDrawer(false);
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_open' }));
+            appWebView?.postMessage(JSON.stringify({ type: '_voice_open' }));
         };
 
         function refreshAgentBubbleColors() {
@@ -4231,7 +4237,7 @@ const createClientHTML = () => `
                 play.setAttribute('aria-label', play.title);
                 play.onclick = () => {
                     if (play.getAttribute('aria-busy') === 'true') return;
-                    window.ReactNativeWebView?.postMessage(JSON.stringify({
+                    appWebView?.postMessage(JSON.stringify({
                         type: '_voice_play', agent: sender, text: body.voiceText, bubble: play.dataset.voiceBubble,
                     }));
                 };
@@ -4368,6 +4374,7 @@ const createClientHTML = () => `
 
         // --- ATTACHMENT SYSTEM ---
         let pendingAttachments = [];
+        let attachmentSequence = 0;
 
         const filePickerInput = document.getElementById('file-picker-input');
         const pendingAttachmentsBar = document.getElementById('pending-attachments-bar');
@@ -4376,20 +4383,21 @@ const createClientHTML = () => `
             defaultExt = defaultExt || '.jpg';
             let name = originalName || 'file';
             let clean = name.replace(/[^a-zA-Z0-9._-]/g, '_');
-            const timestamp = Date.now();
+            const suffix = '_' + Date.now() + '_' + (++attachmentSequence);
             const dotIdx = clean.lastIndexOf('.');
             if (dotIdx !== -1 && dotIdx < clean.length - 1) {
                 const baseName = clean.substring(0, dotIdx);
                 const ext = clean.substring(dotIdx);
-                return baseName + '_' + timestamp + ext;
+                return baseName + suffix + ext;
             }
-            return clean + '_' + timestamp + defaultExt;
+            return clean + suffix + defaultExt;
         }
 
         function handleSelectedFiles(files) {
             if (!files || files.length === 0) return;
             Array.from(files).forEach(file => {
                 const reader = new FileReader();
+                reader.onerror = () => showNotice(${scriptText("mobile_lite_attachment_failed")}, true);
                 reader.onload = (e) => {
                     let fallbackExt = '.jpg';
                     if (file.type) {
@@ -4498,7 +4506,7 @@ const createClientHTML = () => `
         let sendPress = null;
         let suppressSendClick = false;
         function voiceHold(phase) {
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_voice_hold', phase }));
+            appWebView?.postMessage(JSON.stringify({ type: '_voice_hold', phase }));
         }
         sendButton.addEventListener('pointerdown', event => {
             if (event.isPrimary === false || event.button !== 0 || sendPress) return;
@@ -4584,8 +4592,8 @@ const createClientHTML = () => `
                 sendToBridge({ action: "set_mode", mode: "INTERMEDIATE" });
             } else if (currentAgentMode === "INTERMEDIATE") {
                 // Step 2: SEMI-AUTO -> FULL-AUTO (Biometrics strictly required!)
-                if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                    window.ReactNativeWebView.postMessage(JSON.stringify({ type: "_request_full_auto_auth" }));
+                if (appWebView && appWebView.postMessage) {
+                    appWebView.postMessage(JSON.stringify({ type: "_request_full_auto_auth" }));
                 }
             } else {
                 // Step 3: FULL-AUTO -> SAFE (Drop permissions immediately, no biometrics required)
@@ -5316,7 +5324,8 @@ export default function App() {
     }).catch(() => {});
     return () => { active = false; };
   }, [width, height]);
-  const [clientHTML, setClientHTML] = useState(createClientHTML);
+  const [webViewToken] = useState(() => TermuxNative?.createWebViewToken?.() || '');
+  const [clientHTML, setClientHTML] = useState(() => createClientHTML(webViewToken));
   const refreshChatForLocale = useRef(false);
   const webViewRef = useRef(null);
 
@@ -5573,6 +5582,9 @@ export default function App() {
     }
     const visibility = AppState.addEventListener('change', state => {
       if (state === 'active') showSessionBanner();
+      if (webViewToken) webViewRef.current?.injectJavaScript(`
+        window.setYouTubeForeground?.(${state === 'active'}); true;
+      `);
     });
     showSessionBanner();
     let draftTimer;
@@ -5627,7 +5639,7 @@ export default function App() {
           }
           if (setUILanguage(message.ui_language)) {
             webViewReady.current = false;
-            setClientHTML(createClientHTML());
+            setClientHTML(createClientHTML(webViewToken));
             configureAgentNotifications().catch(() => {});
           }
           setInitError('');
@@ -5790,7 +5802,7 @@ export default function App() {
             ideVisible.current = false;
             appearanceVisible.current = false;
             terminalVisible.current = false;
-            setClientHTML(createClientHTML());
+            setClientHTML(createClientHTML(webViewToken));
             configureAgentNotifications().catch(() => {});
             showSessionBanner();
           }
@@ -5906,7 +5918,7 @@ export default function App() {
       passwordRef.current = '';
       resetDeviceAuth();
     };
-  }, [clearPendingUnlock, resetDeviceAuth, addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveSecrets, receiveVoice, speakVoice, queueVoiceParagraphs, resetVoice]);
+  }, [webViewToken, clearPendingUnlock, resetDeviceAuth, addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveSecrets, receiveVoice, speakVoice, queueVoiceParagraphs, resetVoice]);
 
   function dismissGitRemote() {
     if (!gitRemoteForm) return;
@@ -6050,7 +6062,8 @@ export default function App() {
   const handleWebViewMessage = useCallback(async (event) => {
     try {
       const rawData = event.nativeEvent.data;
-      const parsed = JSON.parse(rawData);
+      if (typeof rawData !== 'string' || !rawData.startsWith(webViewToken)) return;
+      const parsed = JSON.parse(rawData.slice(webViewToken.length));
       if (parsed.type === '_mcp_editor') {
         requestMCP('get_mcp_config');
         return;
@@ -6181,7 +6194,7 @@ export default function App() {
     } catch (_) {
       addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }
-  }, [addTermuxLog, relayToWeb, sendRequest, requestMCP, requestFullAuto, openSecrets, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
+  }, [webViewToken, addTermuxLog, relayToWeb, sendRequest, requestMCP, requestFullAuto, openSecrets, openVoice, dictateVoice, setVoiceEnabled, speakVoice]);
 
   const authColors = appearanceSurface.colors;
   const nativeRadius = { borderRadius: appearanceSurface.radius ?? 6 };
@@ -6241,6 +6254,9 @@ export default function App() {
           onLoadStart={() => { webViewReady.current = false; chatMediaViewerVisible.current = false; }}
           onLoadEnd={() => {
             webViewReady.current = true;
+            if (webViewToken) webViewRef.current?.injectJavaScript(`
+              window.setYouTubeForeground?.(${AppState.currentState === 'active'}); true;
+            `);
             const queued = webQueue.current.splice(0);
             queued.forEach(relayToWeb);
             voice.publish();
@@ -6251,7 +6267,14 @@ export default function App() {
               sendRequest({ action: 'get_status' }).catch(() => {});
             }
           }}
-          onShouldStartLoadWithRequest={({ url }) => url === 'about:blank' || url === 'https://federaide-mobile.invalid/'}
+          onShouldStartLoadWithRequest={({ url, isTopFrame }) => url === 'about:blank' || url === 'https://federaide-mobile.invalid/' ||
+            (!!webViewToken && isTopFrame === false && /^https:\/\//i.test(url))}
+          onOpenWindow={({ nativeEvent }) => {
+            if (webViewToken && /^https:\/\//i.test(nativeEvent.targetUrl)) {
+              Linking.openURL(nativeEvent.targetUrl).catch(() => {});
+            }
+          }}
+          allowsFullscreenVideo={!!webViewToken}
           javaScriptEnabled={true}
           domStorageEnabled={true}
           allowFileAccess={false}

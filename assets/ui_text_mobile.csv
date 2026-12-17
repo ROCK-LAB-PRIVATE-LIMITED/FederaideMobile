@@ -2158,6 +2158,8 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_media_pdf_basic_renderer","Using Android’s PDF renderer for this page. Some fonts may look different.","এই পৃষ্ঠার জন্য Android-এর PDF রেন্ডারার ব্যবহার হচ্ছে। কিছু ফন্ট দেখতে আলাদা হতে পারে।","इस पृष्ठ के लिए Android का PDF रेंडरर इस्तेमाल हो रहा है। कुछ फ़ॉन्ट अलग दिख सकते हैं।"
 "mobile_lite_diff_content_unavailable","Line-by-line changes were not captured for this file.","এই ফাইলের লাইন ধরে পরিবর্তনগুলো সংরক্ষণ করা হয়নি।","इस फ़ाइल के पंक्ति-दर-पंक्ति बदलाव दर्ज नहीं हुए।"
 "mobile_lite_tool_label_show_image","Show image","ছবি দেখান","छवि दिखाएँ"
+"mobile_lite_tool_label_show_youtube","YouTube video","YouTube ভিডিও","YouTube वीडियो"
+"mobile_lite_tool_youtube_watch","Watch on YouTube","YouTube-এ দেখুন","YouTube पर देखें"
 "mobile_media_loading_image","Loading image…","ছবি লোড হচ্ছে…","छवि लोड हो रही है…"
 "mobile_media_image_failed","Could not display the image.","ছবিটি দেখানো যায়নি।","छवि दिखाई नहीं जा सकी।"
 "mobile_media_share_pdf","Share PDF","PDF শেয়ার করুন","PDF शेयर करें"

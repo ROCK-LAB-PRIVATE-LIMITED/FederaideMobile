@@ -49,19 +49,27 @@ func displayToolArguments(args map[string]any) map[string]any {
 }
 
 func mobileDisplayToolName() string {
+	return mobileDisplayToolScopedName(mobileDisplayTool)
+}
+
+func mobileDisplayToolScopedName(tool string) string {
 	// Fedlite scopes MCP functions by server and remote name.
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s%s", len(mobileDisplayServer), mobileDisplayServer, mobileDisplayTool)))
-	return fmt.Sprintf("mcp_%s_%s_%x", mobileDisplayServer, mobileDisplayTool, sum[:12])
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s%s", len(mobileDisplayServer), mobileDisplayServer, tool)))
+	return fmt.Sprintf("mcp_%s_%s_%x", mobileDisplayServer, tool, sum[:12])
 }
 
 func enableMobileDisplayByDefault(agent *config.AgentConfig) bool {
-	name := mobileDisplayToolName()
-	if slices.Contains(agent.DisabledTools, name) || slices.Contains(agent.EnabledTools, name) ||
-		slices.Contains(agent.AllowedMCPTools, name) {
-		return false
+	changed := false
+	for _, tool := range []string{mobileDisplayTool, mobileYouTubeTool} {
+		name := mobileDisplayToolScopedName(tool)
+		if slices.Contains(agent.DisabledTools, name) || slices.Contains(agent.EnabledTools, name) ||
+			slices.Contains(agent.AllowedMCPTools, name) {
+			continue
+		}
+		agent.SetToolPermission(name, config.ToolSafe)
+		changed = true
 	}
-	agent.SetToolPermission(name, config.ToolSafe)
-	return true
+	return changed
 }
 
 func displayWorkspaceFile() string {
@@ -159,6 +167,7 @@ func runMobileDisplayMCP(ctx context.Context) error {
 		}
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "[Mobile Display: " + id + "]"}}}, nil, nil
 	})
+	registerMobileYouTubeTool(server)
 	return server.Run(ctx, &sdk.StdioTransport{})
 }
 

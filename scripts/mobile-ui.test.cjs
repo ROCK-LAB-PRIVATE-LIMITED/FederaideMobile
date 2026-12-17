@@ -62,6 +62,7 @@ function surface(...modules) {
         const window = { innerWidth: 360, innerHeight: 760, ReactNativeWebView: {
             postMessage(raw) { notifications.push(JSON.parse(raw)); },
         }};
+        const appWebView = window.ReactNativeWebView;
         const localStorage = new Map();
         localStorage.getItem = localStorage.get.bind(localStorage);
         localStorage.setItem = localStorage.set.bind(localStorage);
@@ -396,15 +397,22 @@ test('appearance loads workspace and Google search results and saves a square ra
         assert.equal(document.documentElement.dataset.theme, 'dark');
         selectAppearanceTab('ui');
 
-        const chatMargin = document.getElementById('appearance-chat-margin');
-        const composerMargin = document.getElementById('appearance-composer-margin');
+        const chatMarginSlider = document.getElementById('appearance-chat-margin');
+        const composerMarginSlider = document.getElementById('appearance-composer-margin');
         const marginChatPanel = document.getElementById('chat-container');
         assert.equal(marginChatPanel.style.paddingInline, '6%');
-        assert.equal(chatDock.style.paddingInline, '8%');
-        chatMargin.value = '12';
-        chatMargin.oninput();
-        composerMargin.value = '0';
-        composerMargin.oninput();
+        assert.equal(chatDock.style.paddingInline, '6%');
+        chatMarginSlider.value = '12';
+        chatMarginSlider.oninput();
+        assert.equal(chatDock.style.paddingInline, '12%');
+        composerMarginSlider.value = '14';
+        composerMarginSlider.oninput();
+        assert.equal(chatDock.style.paddingInline, '12%');
+        assert.equal(localStorage.getItem('federaide-side-margin-composer'), 'linked');
+        composerMarginSlider.onblur();
+        assert.equal(composerMarginSlider.value, '12');
+        composerMarginSlider.value = '0';
+        composerMarginSlider.oninput();
         assert.equal(marginChatPanel.style.paddingInline, '12%');
         assert.equal(chatDock.style.paddingInline, '0%');
         assert.equal(localStorage.getItem('federaide-side-margin-chat'), '12');
@@ -876,7 +884,7 @@ test('Send taps submit while a completed or cancelled hold controls dictation on
     vm.runInNewContext('const sendButton = button;' + script, {
         button,
         document: { elementFromPoint: () => button },
-        window: { ReactNativeWebView: { postMessage: content => { const message = JSON.parse(content); phases.push(message.phase || message.type); } } },
+        appWebView: { postMessage: content => { const message = JSON.parse(content); phases.push(message.phase || message.type); } },
         setTimeout: fn => { timeout = fn; },
         clearTimeout: () => { timeout = undefined; },
         vibrateSend: () => phases.push('tap'),
@@ -922,7 +930,7 @@ test('The drawer Voice switch persists independently and keeps Voice settings ac
     const runtime = {
         document: { getElementById: id => id === 'btn-tray-voice-switch' ? switchButton : settingsButton },
         localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-        window: { ReactNativeWebView: { postMessage: payload => { messages.push(JSON.parse(payload)); } } },
+        appWebView: { postMessage: payload => { messages.push(JSON.parse(payload)); } },
         toggleDrawer: () => {},
     };
     vm.runInNewContext(snippet, { ...runtime });
@@ -946,7 +954,7 @@ test('Send vibration uses the WebView actuator and falls back when it rejects th
     let allowed = true;
     vm.runInNewContext('function vibrateSend' + script + 'vibrateSend(); vibrateSend(true); reject(); vibrateSend(true);', {
         navigator: { vibrate: duration => { pulses.push(duration); return allowed; } },
-        window: { ReactNativeWebView: { postMessage: raw => fallback.push(JSON.parse(raw)) } },
+        appWebView: { postMessage: raw => fallback.push(JSON.parse(raw)) },
         reject: () => { allowed = false; },
     });
     assert.deepEqual(pulses, [65, 160, 160]);
@@ -1268,7 +1276,7 @@ test('response summaries attach to the finishing agent and worker activity stays
     `);
 });
 
-test('adjacent tool calls group live and on replay and open or close one level at a time', () => {
+test('adjacent tool calls group on replay and YouTube follows chat visibility', () => {
     const evaluate = surface('chatActivity', 'liteBridge');
     evaluate(`
         Object.defineProperty(Element.prototype, 'lastElementChild', { get() { return this.children.at(-1); } });
@@ -1302,6 +1310,17 @@ test('adjacent tool calls group live and on replay and open or close one level a
         };
         Element.prototype.hasChildNodes = function () { return !!this.children.length; };
         const isChatFollowing = () => false, getAgentColor = () => '#123456';
+        const canEmbedYouTube = true;
+        const documentEvents = {};
+        document.addEventListener = (name, fn) => { documentEvents[name] = fn; };
+        Element.prototype.scrollIntoView = () => {};
+        let youtubeIntersections;
+        const IntersectionObserver = class {
+            constructor(notify) { youtubeIntersections = notify; }
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        };
         const imagePath = { test: () => false };
         const toolPDFPath = () => '', appendChatImages = () => {}, hideTerminal = () => {};
         const extractChatImages = text => ({ text, images: [] });
@@ -1420,6 +1439,31 @@ test('adjacent tool calls group live and on replay and open or close one level a
         assert.equal(saved.entries[1].output.textContent, 'Search results sent to agent');
         touch(saved.heading, saved.heading, false);
         assert.equal(saved.row.dataset.level, 'preview');
+
+        const youtube = 'mcp_federaide_app_show_youtube_1234567890abcdef12345678';
+        const video = result('[YouTube Video: 7MFKy7DJsCY]', 'Rita', youtube);
+        finishToolRow(video);
+        const live = toolRowEntries.get(chatContainer.lastElementChild);
+        setToolLevel(live, 'compact');
+        const player = live.media.children.at(-1);
+        player.clientWidth = 320;
+        assert.equal(live.media.children[0].href, 'https://www.youtube.com/watch?v=7MFKy7DJsCY');
+        youtubeIntersections([{ target: player, intersectionRatio: .4 }]);
+        assert.equal(player.children.length, 0);
+        youtubeIntersections([{ target: player, intersectionRatio: .8 }]);
+        assert.equal(player.children[0].src, 'https://www.youtube-nocookie.com/embed/7MFKy7DJsCY?playsinline=1&autoplay=1');
+        document.visibilityState = 'hidden';
+        documentEvents.visibilitychange();
+        assert.equal(player.children.length, 0);
+        document.visibilityState = 'visible';
+        finishToolRow({ ...video, silent: true });
+        const replay = toolRowEntries.get(chatContainer.lastElementChild);
+        setToolLevel(replay, 'compact');
+        const replayViewport = replay.media.children.at(-1);
+        replayViewport.clientWidth = 320;
+        youtubeIntersections([{ target: replayViewport, intersectionRatio: .8 }]);
+        assert.match(replayViewport.children[0].src, /autoplay=0$/);
+        assert.equal(replay.group, undefined);
     `);
 });
 

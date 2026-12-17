@@ -67,6 +67,7 @@ class TermuxNativeModule : Module() {
 
     override fun definition() = ModuleDefinition {
         Name("TermuxNative")
+        Function("createWebViewToken") { UUID.randomUUID().toString() }
 
         Events("onTermuxLog", "onLiteMessage", "onLiteExit")
 

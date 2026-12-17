@@ -70,7 +70,7 @@ export const liteCommands = () => `
             [['/skills'], ${scriptText('mobile_lite_skills')}, () => sendToBridge({ action: 'get_skills' })],
             [['/secrets'], ${scriptText('mobile_secrets_title')}, arg => {
                 if (arg) return false;
-                window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_managed_secrets_open' }));
+                appWebView?.postMessage(JSON.stringify({ type: '_managed_secrets_open' }));
             }],
             [['/consolidate'], ${scriptText('mobile_lite_consolidate')}, () => sendToBridge({ action: 'consolidate' })],
             [['/compress'], ${scriptText('mobile_lite_compress')}, arg => {
@@ -294,7 +294,7 @@ export const liteCommands = () => `
         ];
 
         function openEmbeddingKey() {
-            window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_embedding_key_form' }));
+            appWebView?.postMessage(JSON.stringify({ type: '_embedding_key_form' }));
         }
 
         let embeddingPreparing = false;
@@ -576,7 +576,7 @@ export const liteCommands = () => `
             if (!arg) {
                 showNotice(statusMode.textContent, false);
             } else if (modes[mode] === 'EXECUTE') {
-                window.ReactNativeWebView?.postMessage(JSON.stringify({ type: '_request_full_auto_auth' }));
+                appWebView?.postMessage(JSON.stringify({ type: '_request_full_auto_auth' }));
             } else if (Object.hasOwn(modes, mode)) {
                 sendToBridge({ action: 'set_mode', mode: modes[mode] });
             } else {

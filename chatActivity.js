@@ -290,8 +290,13 @@ export const chatActivity = () => `
             return name === 'show_image' || /^mcp_federaide_app_show_image_[a-f0-9]{24}$/.test(name);
         }
 
+        function isYouTubeTool(name) {
+            return name === 'show_youtube' || /^mcp_federaide_app_show_youtube_[a-f0-9]{24}$/.test(name);
+        }
+
         function toolDisplayName(name) {
             if (isMobileDisplayTool(name)) return ${scriptText('mobile_lite_tool_label_show_image')};
+            if (isYouTubeTool(name)) return ${scriptText('mobile_lite_tool_label_show_youtube')};
             return Object.hasOwn(toolLabels, name) ? toolLabels[name] : name;
         }
 
@@ -532,7 +537,7 @@ export const chatActivity = () => `
         }
 
         function collectCompletedTool(entry) {
-            if (!entry.key || !isCompletedTool(entry)) return;
+            if (!entry.key || isYouTubeTool(entry.name) || !isCompletedTool(entry)) return;
             const before = completedToolNeighbor(entry.row.previousElementSibling, entry.key);
             const after = completedToolNeighbor(entry.row.nextElementSibling, entry.key);
             if (!before && !after) return;
@@ -940,8 +945,86 @@ export const chatActivity = () => `
             if (!entry.pdfPath) appendChatImages(entry.media, msg.media || []);
         }
 
+        const youtubePlayers = new Map();
+        let youtubeForeground = true;
+        let youtubeVisibility;
+        let autoplayingYouTube;
+
+        function youtubeLink(parent, label, url) {
+            const link = activityText(parent, label, 'a');
+            link.href = url;
+            link.onclick = event => {
+                event.preventDefault();
+                window.electronAPI.openExternal(url);
+            };
+        }
+
+        function unloadYouTubePlayer(state) {
+            state.frame?.remove();
+            state.frame = null;
+            if (autoplayingYouTube === state) autoplayingYouTube = undefined;
+        }
+
+        function refreshYouTubePlayer(state) {
+            if (!youtubeForeground || document.visibilityState === 'hidden' ||
+                (!state.visible && document.fullscreenElement !== state.frame)) {
+                unloadYouTubePlayer(state);
+                return;
+            }
+            if (!state.visible || state.frame) return;
+            const frame = document.createElement('iframe');
+            frame.className = 'tool-youtube-player';
+            frame.title = ${scriptText('mobile_lite_tool_label_show_youtube')};
+            frame.referrerPolicy = 'strict-origin-when-cross-origin';
+            frame.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
+            frame.setAttribute('allowfullscreen', '');
+            frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation allow-popups allow-popups-to-escape-sandbox');
+            const autoplay = state.autoplay && !autoplayingYouTube;
+            state.autoplay = false;
+            state.frame = frame;
+            if (autoplay) autoplayingYouTube = state;
+            frame.src = 'https://www.youtube-nocookie.com/embed/' + state.id + '?playsinline=1&autoplay=' + (autoplay ? '1' : '0');
+            state.viewport.appendChild(frame);
+        }
+
+        function updateYouTubeVisibility() {
+            for (const state of youtubePlayers.values()) {
+                if (!youtubeForeground || document.visibilityState === 'hidden') state.autoplay = false;
+                refreshYouTubePlayer(state);
+            }
+        }
+        document.addEventListener('visibilitychange', updateYouTubeVisibility);
+        window.setYouTubeForeground = active => {
+            youtubeForeground = active === true;
+            updateYouTubeVisibility();
+        };
+
+        function appendYouTubeVideo(entry, id, replay) {
+            if (entry.youtubeVideo === id) return;
+            entry.youtubeVideo = id;
+            const follow = isChatFollowing();
+            const watchURL = 'https://www.youtube.com/watch?v=' + id;
+            youtubeLink(entry.media, ${scriptText('mobile_lite_tool_youtube_watch')}, watchURL);
+            if (canEmbedYouTube && typeof IntersectionObserver === 'function') {
+                const viewport = activityText(entry.media, '', 'div');
+                viewport.className = 'tool-youtube-viewport';
+                const state = { id, viewport, autoplay: !replay, frame: null };
+                youtubePlayers.set(viewport, state);
+                youtubeVisibility ??= new IntersectionObserver(changes => {
+                    for (const { target, intersectionRatio } of changes) {
+                        const player = youtubePlayers.get(target);
+                        if (!player) continue;
+                        player.visible = intersectionRatio > .5 && target.clientWidth >= 200;
+                        refreshYouTubePlayer(player);
+                    }
+                }, { threshold: [0, .51] });
+                youtubeVisibility.observe(viewport);
+            }
+            if (follow) chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
         function renderToolResult(entry, output) {
-            const { name, paused, truncated, failed } = entry.result;
+            const { name, paused, truncated, failed, silent } = entry.result;
             const file = entry.args.filepath || entry.args.path || '';
             const path = !failed && (toolPDFPath(name, output) || (name === 'read' && /\\.pdf$/i.test(file) ? file : ''));
             if (path) {
@@ -954,6 +1037,12 @@ export const chatActivity = () => `
                         appendMobileDisplay(entry.media, id, chatWorkspace);
                         return '';
                     });
+            }
+            if (isYouTubeTool(name) && !failed) {
+                output = output.replace(/\\[YouTube Video: ([A-Za-z0-9_-]{11})\\]/, (_, id) => {
+                    appendYouTubeVideo(entry, id, silent === true);
+                    return '';
+                });
             }
             const extracted = extractChatImages(output, true);
             if (!entry.pdfPath) appendChatImages(entry.media, extracted.images);
@@ -1035,7 +1124,7 @@ export const chatActivity = () => `
             const truncated = bytes >= 4003 && bytes <= 4005;
             const needsMedia = !msg.silent && (output.includes('<data_transmitted>') || output.includes('<base64_data_omitted>') ||
                 (truncated && (name === 'read' || name === 'fetch_url' || name.startsWith('mcp'))));
-            entry.result = { name, paused, failed: failed || rejected, agent: msg.agent, session: chatSessionID, truncated, needsMedia,
+            entry.result = { name, paused, failed: failed || rejected, agent: msg.agent, session: chatSessionID, truncated, needsMedia, silent: msg.silent,
                 prefix: truncated ? output.slice(0, -3).replace(/\uFFFD$/, '') : output };
             renderToolResult(entry, output);
             requestFullToolOutput(entry);
@@ -1105,6 +1194,9 @@ export const chatActivity = () => `
 
         function clearLiteActivity() {
             responseTurns.clear();
+            youtubeVisibility?.disconnect();
+            for (const state of youtubePlayers.values()) unloadYouTubePlayer(state);
+            youtubePlayers.clear();
             hideTerminal();
             for (const row of chatContainer.querySelectorAll('.tool-activity')) {
                 toolRowEntries.get(row)?.scrollAnimation?.cancel();
