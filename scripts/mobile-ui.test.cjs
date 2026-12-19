@@ -36,6 +36,11 @@ function surface(...modules) {
             }
             setAttribute(key, value) { this.attributes[key] = value; }
             appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
+            insertBefore(node, reference) {
+                this.children = this.children.filter(child => child !== node);
+                this.children.splice(this.children.indexOf(reference), 0, node);
+                node.parentElement = this;
+            }
             get childElementCount() { return this.children.length; }
             replaceChildren(...children) { this.children = children; }
             querySelector(selector) {
@@ -1872,8 +1877,11 @@ test('the shared automation UI tests a guest contractor and protects schedule wr
         receiveAutomation({ type: 'automation_reply', ok: true, action: list.action, value: list.value,
             installed: ['codex'], presets: [{ format: 'codex-app-server', executable: 'codex', arguments: ['app-server'] }] });
         const body = document.getElementById('automation-body');
+        const actions = document.getElementById('automation-actions');
+        const footerButton = label => actions.children.find(node => node.textContent === label);
         body.children.find(node => node.textContent === automationText.name).children[0].value = 'codex';
-        body.children.find(node => node.textContent === automationText.test_save).onclick();
+        assert.ok(!body.children.some(node => node.textContent === automationText.test_save));
+        footerButton(automationText.test_save).onclick();
         const probe = requests.at(-1);
         assert.equal(probe.action, 'contractor_test');
         assert.equal(probe.settings.executable, 'codex');
@@ -1892,7 +1900,7 @@ test('the shared automation UI tests a guest contractor and protects schedule wr
         const replyFields = body.children.find(node => node.children.some(child => child.textContent === automationText.approval_reply));
         assert.equal(replyFields.hidden, false);
         replyFields.children[0].children[0].value = 'yes';
-        body.children.find(node => node.textContent === automationText.test_save).onclick();
+        footerButton(automationText.test_save).onclick();
         const direct = requests.at(-1).settings;
         assert.equal(direct.approval_reply, 'yes');
         assert.equal(direct.denial_reply, undefined);
@@ -1902,12 +1910,17 @@ test('the shared automation UI tests a guest contractor and protects schedule wr
         const listJobs = requests.at(-1);
         receiveAutomation({ type: 'automation_reply', action: listJobs.action, ok: true, value: listJobs.value,
             tasks: [], team: '/team', workspace: '/workspace', date: '2099-01-01', time: '10:00' });
-        body.children.find(node => node.textContent === automationText.add_schedule).onclick();
+        footerButton(automationText.add_schedule).onclick();
         const tools = requests.at(-1);
         receiveAutomation({ type: 'automation_reply', action: 'schedule_tools', value: tools.value, agent: 'Rita', ok: true,
             tools: [{ ID: 'search_web', Label: 'Search' }, { ID: 'save_file', Label: 'Write' }] });
-        body.children.find(node => node.textContent === uiText('mobile_task_prompt')).children[0].value = 'Look up the forecast';
-        body.children.find(node => node.textContent === uiText('mobile_ide_save')).onclick();
+        assert.equal(document.getElementById('automation-close').textContent, automationText.back);
+        assert.equal(body.children[0].textContent, uiText('mobile_task_prompt'));
+        assert.ok(!body.children.some(node => node.textContent === uiText('mobile_ide_save')));
+        footerButton(uiText('mobile_ide_save')).onclick();
+        assert.equal(document.getElementById('automation-feedback').textContent, uiText('mobile_automation_prompt_required'));
+        body.children[0].children[0].value = 'Look up the forecast';
+        footerButton(uiText('mobile_ide_save')).onclick();
         const review = notifications.at(-1);
         assert.equal(review.type, '_schedule_authorize');
         assert.deepEqual(review.settings.tools, ['search_web']);
@@ -1938,7 +1951,7 @@ test('contractors can be deleted directly from the shared list with an in-app co
             assert.equal(row.children[1].attributes['aria-label'], 'Delete contractor codex');
             row.children[1].onclick();
             assert.equal(body.children[0].textContent, 'Delete contractor codex?');
-            return body.children.at(-1).children;
+            return [document.getElementById('automation-close'), document.getElementById('automation-actions').children[0]];
         }
         openContractors();
         receiveList();
@@ -1954,7 +1967,7 @@ test('contractors can be deleted directly from the shared list with an in-app co
         assert.equal(deletion.revision, 'revision-1');
         assert.equal(confirmDelete.disabled, true);
         receiveAutomation({ type: 'automation_reply', ok: false, action: deletion.action, value: deletion.value, error: 'Could not delete' });
-        assert.equal(body.children[1].textContent, 'Could not delete');
+        assert.equal(document.getElementById('automation-feedback').textContent, 'Could not delete');
         assert.equal(confirmDelete.disabled, false);
         confirmDelete.onclick();
         const retry = requests.at(-1);
@@ -1989,9 +2002,12 @@ test('background chats switch on the main surface while preserving foreground an
         }
         function finishSearchRow(entry, failed) { entry.row.textContent = failed ? 'failed' : 'successful'; }
         function flushBackgroundRequest() {
-            const queued = [...timers.values()];
-            timers.clear();
-            queued.forEach(callback => callback());
+            const id = backgroundTimer;
+            if (id) {
+                const callback = timers.get(id);
+                timers.delete(id);
+                callback();
+            }
             return requests.at(-1);
         }
         chatContainer.style.getPropertyValue = () => '';
@@ -2021,10 +2037,36 @@ test('background chats switch on the main surface while preserving foreground an
         const replyBubble = backgroundTranscript.children[1];
         assert.equal(replyBubble.children[0].children[0].textContent, 'Ready');
         assert.equal(backgroundTranscript.children[2].textContent, 'successful');
-        assert.equal(backgroundInput.hidden, true);
-        document.getElementById('background-pending').children[0].onclick();
+        assert.equal(backgroundComposer.hidden, true);
+        document.getElementById('background-pending').children[0].children[0].onclick();
         assert.equal(approval[0].call_id, 'question');
         assert.equal(approval[0].background, true);
+        backgroundTranscript.scrollHeight = 1300;
+        backgroundTranscript.clientHeight = 350;
+        backgroundTranscript.scrollTop = 100;
+        receiveAutomation({ type: 'background_changed', team: '/team' });
+        const stream = flushBackgroundRequest();
+        receiveAutomation({ type: 'background_changed', team: '/team' });
+        assert.equal(flushBackgroundRequest(), stream, 'updates can wait behind one in-flight snapshot');
+        const live = { ...first, items: [{ ...first.items[0], content: 'Updated live' }, ...first.items.slice(1)] };
+        reply(stream, [dispatch, live]);
+        assert.equal(replyBubble.children[0].children[0].textContent, 'Updated live');
+        assert.equal(backgroundTranscript.scrollTop, 100);
+        assert.equal(backgroundLatest.hidden, false);
+        backgroundLatest.onclick();
+        assert.equal(backgroundTranscript.scrollTop, 1300);
+        assert.equal(backgroundLatest.hidden, true);
+        const trailing = flushBackgroundRequest();
+        assert.notEqual(trailing.value, stream.value);
+        const terminal = { type: 'terminal_input', call_id: 'terminal', command: 'test prompt', prompt: 'Continue?', secret: true };
+        reply(trailing, [dispatch, { ...live, pending: [terminal] }]);
+        const terminalForm = document.getElementById('background-pending').children[0];
+        const terminalInput = terminalForm.children[2].children[0];
+        assert.equal(terminalInput.type, 'password');
+        terminalInput.value = 'yes';
+        terminalForm.onsubmit({ preventDefault() {} });
+        assert.equal(requests.at(-1).call_id, 'terminal');
+        assert.equal(requests.at(-1).response, 'yes');
         backgroundToggle.onclick();
         backgroundInput.value = 'background draft';
         backgroundSelection.value = dispatch.id;
@@ -2034,7 +2076,7 @@ test('background chats switch on the main surface while preserving foreground an
         reply(loading, [first]);
         assert.equal(backgroundSelected, dispatch.id);
         reply(other, [running, { ...dispatch, items: [], pending: [] }]);
-        assert.equal(backgroundInput.hidden, true);
+        assert.equal(backgroundComposer.hidden, true);
         backgroundSelection.value = running.id;
         backgroundSelection.onchange();
         reply(flushBackgroundRequest(), [dispatch, first]);
@@ -2054,6 +2096,29 @@ test('background chats switch on the main surface while preserving foreground an
         assert.equal(chatContainer.scrollTop, 40);
         assert.ok(!requests.some(request => ['get_current_chat', 'load_session', 'new_session'].includes(request.action)));
     `);
+});
+
+test('the document touch guard allows scroll gestures in the background transcript and input area', () => {
+    const app = read('App.js');
+    const start = app.indexOf("document.addEventListener('touchmove', (e) =>");
+    const end = app.indexOf('}, { passive: false });', start) + '}, { passive: false });'.length;
+    assert.ok(start >= 0 && end > start);
+    let touchMove;
+    vm.runInNewContext(app.slice(start, end), { document: {
+        addEventListener: (event, listener, options) => {
+            assert.equal(event, 'touchmove');
+            assert.equal(options.passive, false);
+            touchMove = listener;
+        },
+    } });
+    for (const id of ['#background-transcript', '#background-pending', '#background-interject', '#chat-container', null]) {
+        let blocked = false;
+        touchMove({
+            target: { closest: selector => id && selector.split(', ').includes(id) },
+            preventDefault() { blocked = true; },
+        });
+        assert.equal(blocked, id === null);
+    }
 });
 
 test('schedule review submits only after biometrics or an explicitly entered master password', async () => {

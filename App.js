@@ -676,22 +676,28 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             position: relative;
         }
 
-        #background-chat { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+        #background-chat { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
         #background-chat[hidden], #background-chat [hidden] { display: none; }
         .background-chat-open > :is(#chat-container, #input-dock, #terminal-panel),
         .background-chat-open :is(#btn-header-new-chat, #btn-header-abort, #btn-header-termux) { display: none; }
         #background-transcript { margin: 0; padding-block: .75rem; mask-image: none; -webkit-mask-image: none; }
         #background-chat-nav, #background-actions {
-            padding: .4rem 1rem;
-            display: flex; flex-wrap: wrap; gap: .45rem; align-items: center;
+            flex-shrink: 0; display: grid; gap: .45rem; background: var(--bg-surface);
+            padding: .5rem clamp(.65rem, 3vw, 1rem);
         }
-        #background-selection { width: auto; flex: 1; min-width: 9rem; text-overflow: ellipsis; }
-        #background-chat-state { color: var(--text-muted); font-size: .85em; }
+        #background-chat-nav { grid-template-columns: auto minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--border-subtle); }
+        #background-selection { width: 100%; min-width: 0; text-overflow: ellipsis; }
+        #background-chat-state { grid-column: 2; color: var(--text-muted); font-size: .85em; }
         #btn-background-sessions[data-waiting="true"] { color: var(--brand-orange); }
-        #background-pending { display: flex; flex-wrap: wrap; gap: .45rem; max-height: 28vh; overflow-y: auto; }
-        #background-pending fieldset { flex: 1 0 100%; min-width: 0; }
-        #background-actions { padding-bottom: max(.65rem, env(safe-area-inset-bottom)); }
-        #background-interject { flex: 1 1 10rem; font: inherit; padding: .6rem; resize: none; }
+        #background-pending { flex: 0 1 auto; display: grid; gap: .5rem; min-height: 0; max-height: 30%; overflow-y: auto; }
+        #background-pending:not(:empty) { padding: .55rem clamp(.65rem, 3vw, 1rem); border-top: 1px solid var(--border-subtle); }
+        .background-prompt { display: grid; gap: .45rem; min-width: 0; }
+        .background-prompt p { white-space: pre-wrap; overflow-wrap: anywhere; }
+        #background-actions { border-top: 1px solid var(--border-subtle); padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
+        .background-controls { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+        #background-latest { margin-inline-start: auto; }
+        #background-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem; }
+        #background-interject { min-width: 0; min-height: 44px; max-height: 24vh; font: inherit; padding: .6rem; resize: none; }
         #background-transcript > .background-line { color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
         #background-transcript > .tool-activity { flex-shrink: 0; }
 
@@ -1371,12 +1377,36 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         .btn-secondary { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-subtle); }
         .btn-danger { background: var(--brand-red); color: var(--theme-on-primary); }
 
-        .contractor-profile-actions {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            margin-top: 8px;
+        #automation-modal { top: var(--automation-viewport-top, 0px); bottom: auto; height: var(--automation-viewport-height, 100dvh); }
+        #automation-modal .modal-dialog {
+            max-width: 580px; max-height: min(100%, 720px); padding: 0; overflow: hidden;
         }
+        #automation-title { flex-shrink: 0; margin: 0; padding: .85rem 1rem .65rem; }
+        #automation-body {
+            display: flex; flex-direction: column; gap: .75rem; min-height: 0;
+            padding: .8rem 1rem; overscroll-behavior: contain;
+        }
+        #automation-body :is(.form-group, p) { margin: 0; }
+        #automation-body .form-group { min-width: 0; }
+        #automation-body label.form-group { font-size: .85em; color: var(--text-muted); }
+        #automation-body label:has(> input[type=checkbox]) {
+            min-height: 44px; display: flex; flex-direction: row-reverse; align-items: center;
+            justify-content: flex-end; gap: .5rem; color: var(--text-main);
+        }
+        #automation-body :is(input:not([type=checkbox]), select, textarea) { min-height: 44px; min-width: 0; }
+        .automation-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+        .automation-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .45rem; }
+        #automation-body fieldset { padding: .65rem; border: 1px solid var(--border-subtle); border-radius: var(--ui-radius); min-width: 0; }
+        #automation-body fieldset .form-group + .form-group { margin-top: .45rem; }
+        .automation-caption { color: var(--text-muted); font-size: .85em; overflow-wrap: anywhere; white-space: pre-wrap; }
+        #automation-footer { flex-shrink: 0; padding: .6rem 1rem; border-top: 1px solid var(--border-subtle); }
+        #automation-footer .modal-actions { margin: 0; padding: 0; border: 0; justify-content: space-between; flex-wrap: wrap; }
+        #automation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; gap: 8px; }
+        #automation-actions > .btn-primary { order: 1; }
+        #automation-feedback:not(:empty) { margin: 0 0 .45rem; max-height: 4.5rem; overflow: auto; }
+        :is(#automation-modal, #background-chat) .modal-btn { min-height: 44px; padding: .45rem .8rem; border-radius: var(--ui-radius); }
+        :is(#automation-modal, #background-chat) .modal-btn:disabled { opacity: .55; cursor: default; }
+        .contractor-profile-actions { display: flex; gap: 8px; align-items: stretch; }
         .contractor-profile-actions > :first-child {
             flex: 1;
             min-width: 0;
@@ -3087,6 +3117,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             if (window.visualViewport) {
                 const vh = window.visualViewport.height;
                 const offsetTop = window.visualViewport.offsetTop || 0;
+                document.documentElement.style.setProperty('--automation-viewport-height', vh + 'px');
+                document.documentElement.style.setProperty('--automation-viewport-top', offsetTop + 'px');
                 for (const surface of document.querySelectorAll('#app-main, #mobile-ide')) {
                     surface.style.height = vh + 'px';
                     surface.style.top = offsetTop + 'px';
@@ -3112,7 +3144,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
 
         // Prevent root document bounce/pull from lifting the entry dock
         document.addEventListener('touchmove', (e) => {
-            if (!e.target.closest('#chat-container') && 
+            if (!e.target.closest('#chat-container, #background-transcript, #background-pending, #background-interject, #automation-feedback') &&
                 !e.target.closest('.modal-body') && 
                 !e.target.closest('.sidebar-scroll') && 
                 !e.target.closest('.dropdown-agents-list') && 

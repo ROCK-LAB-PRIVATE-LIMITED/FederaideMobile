@@ -5,9 +5,13 @@ export const automationPanels = (surface) => surface === 'background' ? backgrou
         <div class="modal-dialog">
             <h2 id="automation-title"></h2>
             <div id="automation-body" class="modal-body"></div>
-            <div class="modal-actions">
-                <button class="modal-btn btn-secondary" id="automation-close">${htmlText('mobile_close')}</button>
-            </div>
+            <footer id="automation-footer">
+                <p id="automation-feedback" class="automation-caption" role="status"></p>
+                <div class="modal-actions">
+                    <button type="button" class="modal-btn btn-secondary" id="automation-close">${htmlText('mobile_close')}</button>
+                    <div id="automation-actions"></div>
+                </div>
+            </footer>
         </div>
     </div>
 `;
@@ -21,12 +25,17 @@ const backgroundChatPanel = () => `
         </div>
         <div id="background-transcript"></div>
         <div id="background-pending"></div>
-        <div id="background-actions">
-            <button class="modal-btn btn-secondary" type="button" id="background-toggle" aria-controls="background-interject"
-                aria-expanded="false">${htmlText('mobile_automation_toggle_input')}</button>
-            <textarea class="form-control" id="background-interject" rows="2" maxlength="8192"
-                aria-label="${htmlText('mobile_automation_message')}" hidden></textarea>
-            <button class="modal-btn btn-primary" type="button" id="background-send" hidden>${htmlText('mobile_automation_send')}</button>
+        <div id="background-actions" hidden>
+            <div class="background-controls">
+                <button class="modal-btn btn-secondary" type="button" id="background-toggle" aria-controls="background-composer"
+                    aria-expanded="false">${htmlText('mobile_background_write_message')}</button>
+                <button class="modal-btn btn-secondary" type="button" id="background-latest" hidden>${htmlText('mobile_background_latest')}</button>
+            </div>
+            <div id="background-composer" hidden>
+                <textarea class="form-control" id="background-interject" rows="2" maxlength="8192"
+                    aria-label="${htmlText('mobile_automation_message')}"></textarea>
+                <button class="modal-btn btn-primary" type="button" id="background-send">${htmlText('mobile_automation_send')}</button>
+            </div>
         </div>
     </section>
 `;
@@ -35,6 +44,9 @@ export const automationView = () => `
     const automationText = ${scriptTextMap('mobile_automation_')};
     const automationModal = document.getElementById('automation-modal');
     const automationBody = document.getElementById('automation-body');
+    const automationActions = document.getElementById('automation-actions');
+    const automationFeedback = document.getElementById('automation-feedback');
+    const automationBack = document.getElementById('automation-close');
     const backgroundBadge = document.getElementById('btn-background-sessions');
     let automationPanel = '', automationDraft = null, scheduleProposal = null;
     let automationRequest = 0, backgroundTimer, backgroundSelected = '';
@@ -44,8 +56,11 @@ export const automationView = () => `
     const backgroundInput = document.getElementById('background-interject');
     const backgroundToggle = document.getElementById('background-toggle');
     const backgroundSend = document.getElementById('background-send');
+    const backgroundComposer = document.getElementById('background-composer');
+    const backgroundActions = document.getElementById('background-actions');
+    const backgroundLatest = document.getElementById('background-latest');
     let backgroundOpen = false, backgroundInputVisible = false, backgroundSnapshot = [], pendingBackgroundOpen = '';
-    let backgroundSequence = 0, backgroundRequest = '', backgroundLoaded = '', foregroundScroll = 0;
+    let backgroundSequence = 0, backgroundRequest = null, backgroundDirty = false, backgroundLoaded = '', foregroundScroll = 0;
     const backgroundDrafts = new Map(), backgroundScroll = new Map(), backgroundSends = new Map();
     const backgroundRows = new Map();
     let automationTeam = '', automationSession = '';
@@ -54,7 +69,8 @@ export const automationView = () => `
             closeAutomation();
             closeBackgroundChat();
             backgroundSnapshot = [];
-            backgroundSelected = pendingBackgroundOpen = backgroundRequest = backgroundLoaded = '';
+            clearBackgroundRequest();
+            backgroundSelected = pendingBackgroundOpen = backgroundLoaded = '';
             backgroundDrafts.clear();
             backgroundScroll.clear();
             backgroundSends.clear();
@@ -85,6 +101,15 @@ export const automationView = () => `
         button.onclick = handler;
         return button;
     }
+    function automationAction(text, handler, appearance = 'primary') {
+        const button = automationButton(text, handler, automationActions);
+        button.className = 'modal-btn btn-' + appearance;
+        return button;
+    }
+    function automationGoBack(handler, label = automationText.back) {
+        automationBack.textContent = label;
+        automationBack.onclick = handler;
+    }
     function automationField(parent, title, value, kind = 'text', options = []) {
         const row = automationNode('label', title, parent);
         row.className = 'form-group';
@@ -109,6 +134,10 @@ export const automationView = () => `
         automationPanel = panel;
         document.getElementById('automation-title').textContent = title;
         automationBody.replaceChildren();
+        automationBody.scrollTop = 0;
+        automationActions.replaceChildren();
+        automationFeedback.textContent = '';
+        automationGoBack(closeAutomation, ${scriptText('mobile_close')});
         automationModal.style.display = 'flex';
     }
     function resetScheduleForm() {
@@ -122,7 +151,6 @@ export const automationView = () => `
         resetScheduleForm();
         automationModal.style.display = 'none';
     }
-    document.getElementById('automation-close').onclick = closeAutomation;
     document.getElementById('btn-tray-contractors').onclick = () => { toggleDrawer(false); openContractors(); };
     document.getElementById('btn-tray-background').onclick = () => { toggleDrawer(false); openBackgroundSessions(); };
     backgroundBadge.onclick = () => openBackgroundSessions(
@@ -136,6 +164,12 @@ export const automationView = () => `
         else backgroundToggle.focus();
     };
     backgroundSend.onclick = sendBackgroundMessage;
+    backgroundLatest.onclick = () => {
+        backgroundTranscript.scrollTop = backgroundTranscript.scrollHeight;
+        updateBackgroundControls();
+    };
+    backgroundTranscript.addEventListener('scroll', updateBackgroundControls, { passive: true });
+    backgroundInput.addEventListener('input', updateBackgroundControls);
     backgroundInput.addEventListener('keydown', event => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
             event.preventDefault();
@@ -174,8 +208,9 @@ export const automationView = () => `
         automationTitle('contractors', automationText.contractors);
         contractorPresets = Object.fromEntries((message.presets || []).map(preset => [preset.format, preset]));
         const programs = message.installed || [];
-        automationNode('p', programs.length ? automationText.detected + ' ' + programs.join(', ') : automationText.none_detected);
-        automationButton(automationText.add_contractor, () => editContractor(null));
+        automationNode('p', programs.length ? automationText.detected + ' ' + programs.join(', ') : automationText.none_detected)
+            .className = 'automation-caption';
+        automationAction(automationText.add_contractor, () => editContractor(null));
         for (const row of message.profiles || []) {
             const label = row.profile.name + ' · ' + row.profile.executable;
             const actions = automationNode('div', '');
@@ -192,7 +227,7 @@ export const automationView = () => `
         }
     }
     function editContractor(row) {
-        automationTitle('contractor_edit', automationText.contractors);
+        automationTitle('contractor_edit', row ? row.profile.name : automationText.add_contractor);
         const profile = row?.profile || {};
         const preset = profile.format || 'codex-app-server';
         const initial = contractorPresets[preset] || {};
@@ -225,9 +260,8 @@ export const automationView = () => `
             executable.value = choice.executable;
             args.value = (choice.arguments || []).join('\\n');
         };
-        const feedback = automationNode('p', '');
-        feedback.setAttribute('role', 'status');
-        const test = automationButton(automationText.test_save, () => {
+        const feedback = automationFeedback;
+        const test = automationAction(automationText.test_save, () => {
             const settings = { name: name.value.trim(), format: format.value, executable: executable.value.trim(),
                 arguments: args.value ? args.value.split('\\n') : [], folder: folder.value.trim(),
                 timeout_seconds: Number(timeout.value), permission_exit_code: Number(exitCode.value),
@@ -242,24 +276,19 @@ export const automationView = () => `
             automationDraft = { settings, revision, feedback, test };
             automationSend('contractor_test', { settings, revision });
         });
-        if (row) automationButton(${scriptText('mobile_delete')}, () => confirmContractorRemoval(row));
-        automationButton(automationText.back, () => openContractors());
+        if (row) automationAction(${scriptText('mobile_delete')}, () => confirmContractorRemoval(row), 'secondary');
+        automationGoBack(() => openContractors());
     }
     function confirmContractorRemoval(row) {
         automationTitle('contractor_delete', automationText.contractors);
         automationNode('p', formatMobileText(automationText.remove_contractor, { name: row.profile.name }));
-        const feedback = automationNode('p', '');
-        feedback.setAttribute('role', 'status');
-        const actions = automationNode('div', '');
-        actions.className = 'modal-actions';
-        const cancel = automationButton(${scriptText('mobile_cancel')}, () => openContractors(), actions);
-        const remove = automationButton(${scriptText('mobile_delete')}, () => {
+        const remove = automationAction(${scriptText('mobile_delete')}, () => {
             remove.disabled = true;
             automationSend('contractor_remove', { name: row.profile.name, revision: row.revision });
-        }, actions);
-        remove.className = 'modal-btn btn-danger';
-        automationDraft = { feedback, remove };
-        cancel.focus();
+        }, 'danger');
+        automationDraft = { feedback: automationFeedback, remove };
+        automationGoBack(() => openContractors(), ${scriptText('mobile_cancel')});
+        automationBack.focus();
     }
     function openSchedulesModal(proposal = null) {
         closeAutomation();
@@ -273,33 +302,39 @@ export const automationView = () => `
             ...scheduleProposal, is_active: true, tools: scheduleProposal.contractor_resume ? [] : ['search_web'],
         });
         const tasks = message.tasks || [];
-        automationButton(automationText.add_schedule, () => editSchedule(message));
+        automationAction(automationText.add_schedule, () => editSchedule(message));
         if (!tasks.length) automationNode('p', automationText.no_schedules);
         for (const task of tasks) {
             const row = automationNode('div', '');
             row.className = 'form-group';
             automationButton(task.agent_name + ' · ' + task.date_str + ' ' + task.time_str + ' · ' + automationText[task.repeat],
                 () => editSchedule(message, task), row);
-            automationNode('p', task.prompt, row);
-            if (!task.is_active) automationNode('p', automationText.inactive, row);
+            automationNode('p', task.prompt, row).className = 'automation-caption';
+            if (!task.is_active) automationNode('p', automationText.inactive, row).className = 'automation-caption';
         }
     }
     function editSchedule(message, task = {}) {
-        automationTitle('schedule_edit', automationText.schedules);
-        const name = automationField(automationBody, ${scriptText('agent_046')}, task.agent_name || cachedAgents[0]?.name,
-            'select', cachedAgents.map(agent => [agent.name, agent.name]));
-        const date = automationField(automationBody, automationText.date, task.date_str || message.date, 'date');
-        const time = automationField(automationBody, automationText.time + ' · ' + (message.timezone || ''), task.time_str || message.time, 'time');
-        const repeat = automationField(automationBody, automationText.repeat, task.repeat || 'once', 'select',
-            scheduleRepeats.map(value => [value, automationText[value]]));
-        const folder = automationField(automationBody, automationText.folder, task.workspace || message.workspace);
+        automationTitle('schedule_edit', scheduleProposal ? automationText.review
+            : task.id ? ${scriptText('mobile_automation_edit_schedule')} : automationText.add_schedule);
         const prompt = automationField(automationBody, ${scriptText('mobile_task_prompt')}, task.prompt, 'textarea');
         prompt.maxLength = 8192;
         prompt.rows = 5;
-        const active = automationField(automationBody, automationText.enabled, task.is_active ?? true, 'checkbox');
-        const automatic = automationField(automationBody, automationText.automatic, task.automatic, 'checkbox');
-        const memory = automationField(automationBody, automationText.memory, task.state?.memory, 'checkbox');
-        const affect = automationField(automationBody, automationText.affect, task.state?.affect, 'checkbox');
+        const name = automationField(automationBody, ${scriptText('agent_046')}, task.agent_name || cachedAgents[0]?.name,
+            'select', cachedAgents.map(agent => [agent.name, agent.name]));
+        const timing = automationNode('div', '');
+        timing.className = 'automation-field-grid';
+        const date = automationField(timing, automationText.date, task.date_str || message.date, 'date');
+        const time = automationField(timing, automationText.time, task.time_str || message.time, 'time');
+        if (message.timezone) automationNode('small', message.timezone).className = 'automation-caption';
+        const repeat = automationField(automationBody, automationText.repeat, task.repeat || 'once', 'select',
+            scheduleRepeats.map(value => [value, automationText[value]]));
+        const folder = automationField(automationBody, automationText.folder, task.workspace || message.workspace);
+        const switches = automationNode('div', '');
+        switches.className = 'automation-switches';
+        const active = automationField(switches, automationText.enabled, task.is_active ?? true, 'checkbox');
+        const automatic = automationField(switches, automationText.automatic, task.automatic, 'checkbox');
+        const memory = automationField(switches, automationText.memory, task.state?.memory, 'checkbox');
+        const affect = automationField(switches, automationText.affect, task.state?.affect, 'checkbox');
         const tools = automationNode('fieldset', '');
         automationNode('legend', automationText.tools, tools);
         const resume = task.contractor_resume;
@@ -308,12 +343,17 @@ export const automationView = () => `
             tools.hidden = true;
             automationNode('p', formatMobileText(automationText.resume_target, { tool: toolDisplayName(resume.tool), reference: resume.reference }));
         }
-        const feedback = automationNode('p', '');
-        feedback.setAttribute('role', 'status');
+        const feedback = automationFeedback;
         const rows = new Map();
         const selected = new Set(task.tools ?? ['search_web']);
         const inputs = Object.fromEntries(Object.entries(task.external_tools || {}).map(([key, grant]) => [key, grant.arguments]));
-        const save = automationButton(${scriptText('mobile_ide_save')}, () => {
+        const save = automationAction(${scriptText('mobile_ide_save')}, () => {
+            if (!prompt.value.trim()) {
+                feedback.textContent = ${scriptText('mobile_automation_prompt_required')};
+                prompt.focus();
+                return;
+            }
+            feedback.textContent = '';
             const settings = { id: task.id || '', agent_name: name.value, date_str: date.value, time_str: time.value,
                 repeat: repeat.value, workspace: folder.value.trim(), prompt: prompt.value.trim(), is_active: active.checked,
                 automatic: automatic.checked, state: { memory: memory.checked, affect: affect.checked },
@@ -340,10 +380,10 @@ export const automationView = () => `
             name.onchange = loadTools;
             loadTools();
         }
-        if (task.id) automationButton(${scriptText('mobile_delete_schedule')}, () => appWebView?.postMessage(JSON.stringify({
+        if (task.id) automationAction(${scriptText('mobile_delete')}, () => appWebView?.postMessage(JSON.stringify({
             type: '_schedule_authorize', action: 'delete_schedule', path: message.team, name: task.id, summary: task.prompt,
-        })));
-        automationButton(automationText.back, () => openSchedulesModal());
+        })), 'secondary');
+        automationGoBack(() => openSchedulesModal());
     }
     function showScheduleTools(message) {
         const draft = automationDraft;
@@ -384,13 +424,13 @@ export const automationView = () => `
         automationNode('legend', automationText.tools, tools);
         const selected = new Map((message.tools || []).map(tool => [tool, automationField(tools, toolDisplayName(tool),
             message.policy.tools?.includes(tool), 'checkbox')]));
-        automationButton(${scriptText('mobile_ide_save')}, () => appWebView?.postMessage(JSON.stringify({
+        automationAction(${scriptText('mobile_ide_save')}, () => appWebView?.postMessage(JSON.stringify({
             type: '_schedule_authorize', action: 'dispatch_policy_save', path: message.team,
             name: message.peer, revision: message.revision,
             settings: { tools: [...selected].filter(([, field]) => field.checked).map(([tool]) => tool),
                 state: { memory: memory.checked, affect: affect.checked } },
         })));
-        automationButton(automationText.back, openDispatchPolicy);
+        automationGoBack(openDispatchPolicy);
     }
     function rememberBackgroundPosition() {
         if (!backgroundSelected || backgroundLoaded !== backgroundSelected) return;
@@ -408,6 +448,7 @@ export const automationView = () => `
         document.getElementById('app-main').classList.toggle('background-chat-open', false);
         chatContainer.scrollTop = foregroundScroll ?? chatContainer.scrollHeight;
         appWebView?.postMessage(JSON.stringify({ type: '_background_visibility', visible: false }));
+        requestBackground();
     }
     function openBackgroundSessions(sessionID) {
         if (!backgroundOpen) {
@@ -433,26 +474,50 @@ export const automationView = () => `
         requestBackground();
     }
     function requestBackground() {
-        if (backgroundTimer) return;
+        backgroundDirty = true;
+        if (backgroundTimer || backgroundRequest) return;
         backgroundTimer = setTimeout(() => {
             backgroundTimer = null;
+            backgroundDirty = false;
             const selection = backgroundOpen ? backgroundSelected : '';
             const value = String(++backgroundSequence);
-            backgroundRequest = value;
+            const timeout = setTimeout(() => {
+                clearBackgroundRequest();
+                if (backgroundOpen || backgroundDirty) requestBackground();
+            }, 5000);
+            backgroundRequest = { value, selection, timeout };
             sendToBridge({ action: 'background_sessions', session_id: selection, value });
-        }, 130);
+        }, 100);
+    }
+    function clearBackgroundRequest() {
+        clearTimeout(backgroundRequest?.timeout);
+        backgroundRequest = null;
+    }
+    function backgroundFollowing() {
+        return backgroundTranscript.scrollHeight - backgroundTranscript.scrollTop - backgroundTranscript.clientHeight < 32;
+    }
+    function updateBackgroundControls() {
+        const view = backgroundSnapshot.find(session => session.id === backgroundSelected);
+        const canSend = view?.state === 'running' || view?.state === 'waiting';
+        const composerVisible = canSend && backgroundInputVisible;
+        backgroundLatest.hidden = !view?.items || backgroundFollowing();
+        backgroundActions.hidden = !canSend && backgroundLatest.hidden;
+        backgroundToggle.hidden = !canSend;
+        const label = composerVisible ? ${scriptText('mobile_hide')} : ${scriptText('mobile_background_write_message')};
+        if (backgroundToggle.textContent !== label) backgroundToggle.textContent = label;
+        backgroundToggle.setAttribute('aria-expanded', String(!!composerVisible));
+        backgroundComposer.hidden = !composerVisible;
+        backgroundSend.disabled = !backgroundInput.value.trim() || backgroundSends.has(backgroundSelected);
     }
     function sendBackgroundMessage() {
         const id = backgroundSelected, draft = backgroundInput.value;
-        if (!backgroundOpen || backgroundInput.hidden || !draft.trim() || backgroundSends.has(id)) return;
+        if (!backgroundOpen || backgroundComposer.hidden || !draft.trim() || backgroundSends.has(id)) return;
         backgroundSends.set(id, draft);
         backgroundSend.disabled = true;
         sendToBridge({ action: 'background_send', session_id: id, value: id, text: draft.trim() });
     }
     function renderBackgroundMessages(view) {
         const previous = backgroundLoaded === view.id;
-        const remaining = backgroundTranscript.scrollHeight - backgroundTranscript.scrollTop - backgroundTranscript.clientHeight;
-        const scroll = previous && remaining >= 40 ? backgroundTranscript.scrollTop : previous ? null : backgroundScroll.get(view.id);
         if (!previous) {
             backgroundRows.clear();
             backgroundTranscript.replaceChildren();
@@ -482,7 +547,9 @@ export const automationView = () => `
                         if (!queue.length) tools.delete(key);
                     }
                 } else if (item.type !== 'tool_preview' || item.tool_name !== 'search_web') {
-                    rows.push({ ...item, result: item.type !== 'tool_preview' ? item : null });
+                    const row = { ...item, result: item.type !== 'tool_preview' ? item : null };
+                    rows.push(row);
+                    if (item.type === 'tool_preview') tools.set(key, [row]);
                 }
             } else if (['ai_delta', 'user', 'log', 'notice'].includes(item.type)) {
                 rows.push(item);
@@ -536,11 +603,12 @@ export const automationView = () => `
                 backgroundRows.delete(key);
             }
         }
-        backgroundTranscript.scrollTop = scroll ?? backgroundTranscript.scrollHeight;
     }
     function renderBackground() {
         if (!backgroundOpen) return;
         const view = backgroundSnapshot.find(s => s.id === backgroundSelected);
+        const previous = backgroundLoaded === view?.id;
+        const follow = previous && backgroundFollowing();
         const state = document.getElementById('background-chat-state');
         const optionsKey = JSON.stringify(backgroundSnapshot.map(s => [s.id, s.title, s.state]));
         if (backgroundSelection.dataset.key !== optionsKey) {
@@ -552,12 +620,7 @@ export const automationView = () => `
         }
         backgroundSelection.value = view?.id || '';
         state.textContent = view ? (view.items ? [view.agent, automationText[view.state]].filter(Boolean).join(' · ') : ${scriptText('mobile_background_loading')})
-            : pendingBackgroundOpen || !backgroundSnapshot.length && !backgroundRequest ? ${scriptText('mobile_background_loading')} : automationText.no_background;
-        const canSend = view?.state === 'running' || view?.state === 'waiting';
-        backgroundToggle.hidden = !canSend;
-        backgroundToggle.setAttribute('aria-expanded', String(!!canSend && backgroundInputVisible));
-        backgroundInput.hidden = backgroundSend.hidden = !canSend || !backgroundInputVisible;
-        backgroundSend.disabled = backgroundSends.has(backgroundSelected);
+            : pendingBackgroundOpen || backgroundRequest ? ${scriptText('mobile_background_loading')} : automationText.no_background;
         const pending = document.getElementById('background-pending');
         if (!view?.items && backgroundLoaded !== backgroundSelected) {
             backgroundTranscript.replaceChildren();
@@ -567,33 +630,44 @@ export const automationView = () => `
         if (!view?.items) {
             pending.replaceChildren();
             pending.dataset.key = '';
+            updateBackgroundControls();
             return;
         }
-        renderBackgroundMessages(view);
         const interactions = view.pending || [];
         const pendingKey = view.id + ':' + interactions.map(item => item.call_id).sort().join(',');
         if (pending.dataset.key !== pendingKey) {
             pending.dataset.key = pendingKey;
             pending.replaceChildren();
             for (const item of interactions) {
+                if (item.type === 'terminal_input') {
+                    const panel = automationNode('form', '', pending);
+                    panel.className = 'background-prompt';
+                    automationNode('strong', item.command || view.agent, panel);
+                    if (item.prompt) automationNode('p', item.prompt, panel);
+                    const input = automationField(panel, automationText.message, '', item.secret ? 'password' : 'text');
+                    input.autocomplete = 'off';
+                    input.autocapitalize = 'off';
+                    input.spellcheck = false;
+                    const buttons = automationNode('div', '', panel);
+                    buttons.className = 'background-controls';
+                    const answer = operation => {
+                        sendToBridge({ action: 'tool_response', call_id: item.call_id, approved: operation !== 'abort',
+                            operation, response: operation === 'input' ? input.value : '' });
+                        panel.remove();
+                        requestBackground();
+                    };
+                    panel.onsubmit = event => { event.preventDefault(); answer('input'); };
+                    const send = automationButton(automationText.send, null, buttons);
+                    send.type = 'submit';
+                    send.className = 'modal-btn btn-primary';
+                    automationButton(${scriptText('mobile_lite_terminal_delegate')}, () => answer('delegate'), buttons);
+                    automationButton(${scriptText('mobile_cancel')}, () => answer('abort'), buttons);
+                    continue;
+                }
+                const buttons = automationNode('div', '', pending);
+                buttons.className = 'background-controls';
                 automationButton(item.tool_name ? toolDisplayName(item.tool_name) : automationText.review, () => {
-                    if (item.type === 'terminal_input') {
-                        const panel = automationNode('fieldset', '', pending);
-                        automationNode('legend', item.command || view.agent, panel);
-                        if (item.prompt) automationNode('p', item.prompt, panel);
-                        const input = automationField(panel, automationText.message, '', item.secret ? 'password' : 'text');
-                        input.autocomplete = 'off';
-                        const answer = operation => {
-                            sendToBridge({ action: 'tool_response', call_id: item.call_id, approved: operation !== 'abort',
-                                operation, response: operation === 'input' ? input.value : '' });
-                            panel.remove();
-                            requestBackground();
-                        };
-                        automationButton(automationText.send, () => answer('input'), panel);
-                        automationButton(${scriptText('mobile_lite_terminal_delegate')}, () => answer('delegate'), panel);
-                        automationButton(${scriptText('mobile_cancel')}, () => answer('abort'), panel);
-                        input.focus();
-                    } else if (item.type === 'clarification') showToolModal({
+                    if (item.type === 'clarification') showToolModal({
                         ...item, background: true, agent_name: item.agent, tool_name: 'get_user_clarification',
                         arguments: { question: item.question, options: item.options },
                     });
@@ -602,12 +676,18 @@ export const automationView = () => `
                         arguments: { instruction: item.instruction, attachments: item.attachments },
                     });
                     else showToolModal({ ...item, background: true, agent_name: item.agent });
-                }, pending);
+                }, buttons);
                 if (item.tool_name === 'scheduled_run') automationButton(automationText.snooze, () => {
                     sendToBridge({ action: 'tool_response', call_id: item.call_id, approved: false, response: 'snooze' });
                     requestBackground();
-                }, pending);
+                }, buttons);
             }
+        }
+        renderBackgroundMessages(view);
+        updateBackgroundControls();
+        if (!previous || follow) {
+            backgroundTranscript.scrollTop = (previous ? null : backgroundScroll.get(view.id)) ?? backgroundTranscript.scrollHeight;
+            updateBackgroundControls();
         }
     }
     function receiveAutomation(msg) {
@@ -637,7 +717,9 @@ export const automationView = () => `
             return;
         }
         if (msg.action === 'background_sessions') {
-            if (msg.team !== automationTeam || msg.value !== backgroundRequest) return;
+            if (msg.team !== automationTeam || msg.value !== backgroundRequest?.value) return;
+            const requestedSelection = backgroundRequest.selection;
+            clearBackgroundRequest();
             const incoming = msg.sessions || [];
             const wanted = incoming.find(session => session.id === backgroundSelected);
             if (wanted && !wanted.items) {
@@ -658,7 +740,7 @@ export const automationView = () => `
                     incoming.find(session => session.state !== 'complete') || incoming[0];
                 if (next) { selectBackgroundChat(next.id); return; }
             }
-            if (backgroundOpen && wanted && !wanted.items) requestBackground();
+            if (backgroundDirty || (backgroundOpen && wanted && requestedSelection !== wanted.id)) requestBackground();
             renderBackground();
             return;
         }

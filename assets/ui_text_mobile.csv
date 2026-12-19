@@ -2685,3 +2685,7 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_background_loading","Loading background chat…","পটভূমির চ্যাট লোড হচ্ছে…","बैकग्राउंड चैट लोड हो रही है…"
 "mobile_schedule_biometric","Authorize with biometrics","বায়োমেট্রিক দিয়ে অনুমোদন করুন","बायोमेट्रिक से अनुमति दें"
 "mobile_schedule_use_password","Use master password","মাস্টার পাসওয়ার্ড ব্যবহার করুন","मास्टर पासवर्ड इस्तेमाल करें"
+"mobile_background_write_message","Write a message","বার্তা লিখুন","संदेश लिखें"
+"mobile_background_latest","Jump to latest","সর্বশেষ বার্তায় যান","नवीनतम संदेश पर जाएँ"
+"mobile_automation_edit_schedule","Edit schedule","সময়সূচি সম্পাদনা করুন","समय-सारणी संपादित करें"
+"mobile_automation_prompt_required","Enter a task prompt before saving.","সংরক্ষণের আগে কাজের নির্দেশ লিখুন।","सहेजने से पहले कार्य के निर्देश लिखें।"
