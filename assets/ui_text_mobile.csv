@@ -2689,3 +2689,5 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_background_latest","Jump to latest","সর্বশেষ বার্তায় যান","नवीनतम संदेश पर जाएँ"
 "mobile_automation_edit_schedule","Edit schedule","সময়সূচি সম্পাদনা করুন","समय-सारणी संपादित करें"
 "mobile_automation_prompt_required","Enter a task prompt before saving.","সংরক্ষণের আগে কাজের নির্দেশ লিখুন।","सहेजने से पहले कार्य के निर्देश लिखें।"
+"mobile_automation_delete_contractor","Delete contractor","কন্ট্রাক্টর মুছুন","कॉन्ट्रैक्टर हटाएँ"
+"mobile_automation_no_contractors","No saved contractors.","কোনো সংরক্ষিত কন্ট্রাক্টর নেই।","कोई सहेजा गया कॉन्ट्रैक्टर नहीं है।"

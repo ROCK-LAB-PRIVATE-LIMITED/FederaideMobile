@@ -6398,7 +6398,7 @@ export default function App() {
           <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]}
             disabled={scheduleBusy || (scheduleFallback && !schedulePassword)} onPressIn={tapHaptic}
             onPress={() => submitScheduleReview(scheduleFallback ? schedulePassword : undefined)}>
-            <Text style={[styles.btnTextBlack, { color: authColors.onPrimary }]}>
+            <Text style={[styles.btnTextBlack, { color: authColors.onPrimary, textAlign: 'center' }]}>
               {uiText(!scheduleFallback ? 'mobile_schedule_biometric' : scheduleAuth.deleting ? 'mobile_delete_schedule' : 'mobile_ide_save')}
             </Text>
           </TouchableOpacity>

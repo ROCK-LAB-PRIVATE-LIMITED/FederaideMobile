@@ -1974,6 +1974,18 @@ test('contractors can be deleted directly from the shared list with an in-app co
         receiveAutomation({ type: 'automation_reply', ok: true, action: retry.action, value: retry.value });
         assert.equal(requests.at(-1).action, 'contractors_list');
         assert.equal(notifications.at(-1), 'Contractor deleted.');
+
+        openContractors('delete codex');
+        receiveList();
+        assert.equal(body.children[0].textContent, 'Delete contractor codex?');
+        assert.equal(requests.at(-1).action, 'contractors_list');
+        document.getElementById('automation-close').onclick();
+        openContractors('delete');
+        receiveList();
+        assert.equal(document.getElementById('automation-title').textContent, automationText.delete_contractor);
+        body.children[0].onclick();
+        assert.equal(body.children[0].textContent, 'Delete contractor codex?');
+        assert.equal(requests.at(-1).action, 'contractors_list');
     `);
 });
 

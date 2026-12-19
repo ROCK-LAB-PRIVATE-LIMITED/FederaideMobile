@@ -198,7 +198,7 @@ export const automationView = () => `
         }
     });
     function openContractors(arg = '') {
-        if (arg && arg !== 'add' && !arg.startsWith('edit ')) return false;
+        if (arg && arg !== 'add' && arg !== 'delete' && !arg.startsWith('edit ') && !arg.startsWith('delete ')) return false;
         closeAutomation();
         automationTitle('contractors', automationText.contractors);
         automationDraft = { contractorCommand: arg };
@@ -207,11 +207,24 @@ export const automationView = () => `
     function showContractors(message, command = '') {
         automationTitle('contractors', automationText.contractors);
         contractorPresets = Object.fromEntries((message.presets || []).map(preset => [preset.format, preset]));
+        const profiles = message.profiles || [];
+        if (command.startsWith('delete ')) {
+            const match = profiles.find(row => row.profile.name === command.slice(7).trim());
+            if (match) { confirmContractorRemoval(match); return; }
+            automationFeedback.textContent = automationText.conflict;
+        }
+        if (command === 'delete') {
+            document.getElementById('automation-title').textContent = automationText.delete_contractor;
+            automationGoBack(() => openContractors());
+            if (!profiles.length) automationNode('p', automationText.no_contractors);
+            for (const row of profiles) automationButton(row.profile.name, () => confirmContractorRemoval(row));
+            return;
+        }
         const programs = message.installed || [];
         automationNode('p', programs.length ? automationText.detected + ' ' + programs.join(', ') : automationText.none_detected)
             .className = 'automation-caption';
         automationAction(automationText.add_contractor, () => editContractor(null));
-        for (const row of message.profiles || []) {
+        for (const row of profiles) {
             const label = row.profile.name + ' · ' + row.profile.executable;
             const actions = automationNode('div', '');
             actions.className = 'contractor-profile-actions';
@@ -221,7 +234,7 @@ export const automationView = () => `
         }
         if (command === 'add') editContractor(null);
         if (command.startsWith('edit ')) {
-            const match = (message.profiles || []).find(row => row.profile.name === command.slice(5).trim());
+            const match = profiles.find(row => row.profile.name === command.slice(5).trim());
             if (match) editContractor(match);
             else automationNode('p', automationText.conflict);
         }
