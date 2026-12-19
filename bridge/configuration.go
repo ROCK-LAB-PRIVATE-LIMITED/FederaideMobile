@@ -112,13 +112,14 @@ func (b *bridge) saveAgent(req request) event {
 func (b *bridge) mcpConfiguration(req request) event {
 	manager := b.engine.MCP
 	if req.Action == "get_mcp_config" {
-		raw, err := manager.LoadConfigRaw()
+		team := b.engine.Paths.TeamDir()
+		raw, err := manager.LoadConfigRawForTeam(team)
 		if err != nil {
 			return failure("mcp_config_failed", err)
 		}
-		return event{"ok": true, "config": raw}
+		return event{"ok": true, "config": raw, "team": team}
 	}
-	if b.engine.IsBusy() {
+	if b.engine.IsBusy() || b.mcpSetupPending() {
 		return failure("engine_busy", nil)
 	}
 	if req.Action == "save_mcp_config" {

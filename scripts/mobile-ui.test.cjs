@@ -611,7 +611,7 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
     let stateCount = 0;
     const form = {
         agent: 'Rita', team: '/team', key: 'fixture-token', profile: { provider: 'fedvoice', endpoint: 'http://fedvoice:8080' },
-        design: { name: 'rita-private', sample: 'Test sample', instructions: 'Calm and clear', reference: '' },
+        design: { name: 'rita-private', sample: 'Test sample', instructions: 'Calm and clear' },
     };
     const runtime = vm.createContext({
         assert, sent, played, removed,
@@ -625,7 +625,6 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
             playVoiceAudio: async path => { played.push(path); },
             deleteVoiceAudio: async path => { removed.push(path); },
             stopVoiceAudio: async () => {},
-            pickVoiceWav: async () => '/cache/fedlite-voice-import-fixture.wav',
         },
     });
     const controller = read('voice.js').split('export function VoicePanel')[0]
@@ -640,6 +639,8 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
         assert.equal(draft.config, 'Calm and clear');
         assert.equal(draft.name, 'Rita');
         assert.equal(draft.filename, undefined);
+        assert.equal(draft.source_path, undefined);
+        assert.equal(voice.chooseWav, undefined);
         voice.receive({ type: 'response', action: draft.action, id: draft.id, pending: true, draft_id: 'draft-a' });
         voice.receive({ type: 'response', action: draft.action, id: draft.id, ok: true, draft_id: 'draft-a', audio_path: '/cache/preview.wav' });
         assert.equal(played[0], '/cache/preview.wav');
@@ -653,17 +654,6 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
         assert.equal(removed[0], '/cache/late.wav');
         assert.equal(sent.at(-1).action, 'voice_draft_discard');
         assert.equal(sent.at(-1).call_id, 'draft-b');
-        await voice.chooseWav();
-        const imported = sent.at(-1);
-        assert.equal(imported.action, 'voice_draft');
-        assert.equal(imported.operation, 'reference');
-        assert.equal(imported.source_path, '/cache/fedlite-voice-import-fixture.wav');
-        voice.receive({ type: 'response', action: imported.action, id: imported.id, ok: true,
-            draft_id: 'draft-wav', audio_path: '/cache/import-preview.wav' });
-        assert.equal(removed.at(-1), imported.source_path);
-        assert.equal(played.at(-1), '/cache/import-preview.wav');
-        voice.runPreview('voice_draft_accept');
-        assert.equal(sent.at(-1).call_id, 'draft-wav');
     })()`, runtime);
 });
 
@@ -1346,10 +1336,19 @@ test('adjacent tool calls group on replay and YouTube follows chat visibility', 
         }
         function checkGroup(group, count, failed = 0) {
             assert.equal(group.row.dataset.level, 'compact');
-            assert.equal(group.summary.textContent, failed ? 'Search failed' : 'Search results sent to agent');
+            assert.equal(group.summary.textContent, count + ' searches attempted, ' + (count - failed) + ' succeeded');
             assert.deepEqual(group.entries.map(entry => entry.heading.children[0].textContent),
                 Array.from({ length: count }, (_, index) => String(index + 1) + '.'));
         }
+        const preview = new Element('div');
+        const lines = Array.from({ length: 24 }, (_, index) => 'line ' + (index + 1));
+        showToolOutput(preview, lines.join('\\n'));
+        assert.equal(preview.children[0].children[1].textContent, 'line 15');
+        assert.equal(preview.children[0].children.at(-1).textContent, 'line 24');
+        assert.equal(preview.children[1].textContent, lines.join('\\n'));
+        const terminal = { media:new Element('div'), output:new Element('div'), tail:new Element('div') };
+        showTerminalOutput(terminal, lines.join('\\n'));
+        assert.equal(terminal.tail.textContent, 'line 24');
         recordTurn({ agent:'Rita', show:true });
         beginToolRow(call('one'));
         finishToolRow(result('first'));
@@ -1369,7 +1368,7 @@ test('adjacent tool calls group on replay and YouTube follows chat visibility', 
         checkGroup(group, 3);
         assert.equal(chatContainer.children.length, 1);
         assert.equal(group.row.dataset.state, 'success');
-        assert.equal(group.entries[2].output.textContent, 'Search results sent to agent');
+        assert.equal(group.entries[2].output.textContent, 'Search successful');
         assert.deepEqual(group.entries[2].result, { name: "search_web" });
         beginToolRow(call('failed'));
         finishToolRow(result('Search failed: HTTP 502 with private provider details'));
@@ -1388,7 +1387,7 @@ test('adjacent tool calls group on replay and YouTube follows chat visibility', 
         touch(group.heading, group.heading, true);
         assert.equal(group.row.dataset.level, 'full');
         assert.equal(group.entries[3].output.textContent, 'Search failed');
-        assert.equal(group.entries[2].output.textContent, 'Search results sent to agent');
+        assert.equal(group.entries[2].output.textContent, 'Search successful');
         assert.equal(requests.some(request => request.action === 'get_tool_output'), false);
         touch(group.heading, group.heading, true);
         assert.equal(group.row.dataset.level, 'full');
@@ -1429,14 +1428,14 @@ test('adjacent tool calls group on replay and YouTube follows chat visibility', 
         checkGroup(saved, 2);
         assert.equal(saved.timer.textContent, '');
         assert.ok(saved.entries.every(entry => !entry.startedAt));
-        assert.ok(saved.entries.every(entry => entry.output.textContent === 'Search results sent to agent'));
+        assert.ok(saved.entries.every(entry => entry.output.textContent === 'Search successful'));
         assert.ok(chatContainer.children.slice(1, -1).every(row => !toolGroups.has(row)));
         const bashGroup = toolGroups.get(chatContainer.lastElementChild);
         assert.equal(bashGroup.summary.textContent, 'ran 13 Bash, 2 failed');
         assert.equal(bashGroup.entries.filter(entry => entry.row.dataset.state === 'error').length, 2);
         touch(saved.heading, saved.heading, true);
         touch(saved.heading, saved.heading, true);
-        assert.equal(saved.entries[1].output.textContent, 'Search results sent to agent');
+        assert.equal(saved.entries[1].output.textContent, 'Search successful');
         touch(saved.heading, saved.heading, false);
         assert.equal(saved.row.dataset.level, 'preview');
 
@@ -1491,7 +1490,7 @@ test('agent editor clears save status on reply and reopen in add and manage mode
             set(value) { this.innerHTML = value; },
         });
     `);
-    evaluate(script('let agentEditorMode', 'let currentlyEditingTaskId'));
+    evaluate(script('let agentEditorMode', 'function updateAuthButtonVisibility'));
     evaluate(script("document.getElementById('btn-save-agent').onclick", 'const globalSettingFields'));
     evaluate('function saveReply(msg) { switch (msg.type) {' +
         script('case "agent_save_status":', 'case "appearance_google_fonts":') + '} }');
@@ -1676,6 +1675,10 @@ test('MCP tool group metadata reaches the agent editor without relaying private 
         const [agent] = webEvents({ type: 'response', action: 'get_agent', ok: true, mcp_tools: tools });
         assert.deepEqual(agent.mcp_tools, tools);
         const visibility = webEvents({ type: 'response', action: 'get_mcp_config', ok: true, config: 'private-config-fixture' });
+        for (const action of ['prepare_mcp_import', 'draft_mcp_import', 'apply_mcp_import']) {
+            assert.equal(requestForWebView({ action, config: 'candidate' }), null);
+            assert.deepEqual(webEvents({ type: 'response', action, ok: true, candidate: 'private-config-fixture' }), []);
+        }
         assert.equal(JSON.stringify(visibility).includes('private-config-fixture'), false);
     `);
 });
@@ -1851,4 +1854,112 @@ test('skills show active and passive groups and managed secrets stay off the Web
         "const [agent] = webEvents({type: 'response', action: 'get_agent', ok: true, active_skills: ['action']});",
         "assert.deepEqual(agent.active_skills, ['action']);",
     ].join('\n'));
+});
+
+test('the shared automation UI tests a guest contractor and protects schedule writes', () => {
+    const evaluate = surface('automationView', 'liteBridge');
+    evaluate(`
+        document.addEventListener = () => {};
+        const cachedAgents = [{ name: 'Rita' }];
+        const activeInteraction = null;
+        function toggleDrawer() {}
+    `);
+    evaluate(evaluate('automationView()'));
+    evaluate(`
+        openContractors('add');
+        const list = requests.at(-1);
+        assert.equal(list.action, 'contractors_list');
+        receiveAutomation({ type: 'automation_reply', ok: true, action: list.action, value: list.value,
+            installed: ['codex'], presets: [{ format: 'codex-app-server', executable: 'codex', arguments: ['app-server'] }] });
+        const body = document.getElementById('automation-body');
+        body.children.find(node => node.textContent === automationText.name).children[0].value = 'codex';
+        body.children.find(node => node.textContent === automationText.test_save).onclick();
+        const probe = requests.at(-1);
+        assert.equal(probe.action, 'contractor_test');
+        assert.equal(probe.settings.executable, 'codex');
+        assert.deepEqual(probe.settings.arguments, ['app-server']);
+        receiveAutomation({ type: 'automation_reply', ok: true, action: probe.action, value: probe.value, proof: 'tested' });
+        assert.equal(requests.at(-1).action, 'contractor_save');
+        assert.equal(requests.at(-1).call_id, 'tested');
+        openContractors('add');
+        const directList = requests.at(-1);
+        receiveAutomation({ type: 'automation_reply', ok: true, action: directList.action, value: directList.value,
+            presets: [{ format: 'text', executable: 'direct-cli', arguments: ['{prompt}'] }] });
+        const format = body.children.find(node => node.textContent === automationText.format).children[0];
+        format.value = 'text';
+        format.onchange();
+        body.children.find(node => node.textContent === automationText.name).children[0].value = 'direct';
+        const replyFields = body.children.find(node => node.children.some(child => child.textContent === automationText.approval_reply));
+        assert.equal(replyFields.hidden, false);
+        replyFields.children[0].children[0].value = 'yes';
+        body.children.find(node => node.textContent === automationText.test_save).onclick();
+        const direct = requests.at(-1).settings;
+        assert.equal(direct.approval_reply, 'yes');
+        assert.equal(direct.denial_reply, undefined);
+        assert.equal(requestForWebView({ action: 'save_schedule', secret: 'keystore-password' }), null);
+        assert.equal(requestForWebView({ action: 'delete_schedule', secret: 'keystore-password' }), null);
+        openSchedulesModal();
+        const listJobs = requests.at(-1);
+        receiveAutomation({ type: 'automation_reply', action: listJobs.action, ok: true, value: listJobs.value,
+            tasks: [], team: '/team', workspace: '/workspace', date: '2099-01-01', time: '10:00' });
+        body.children.find(node => node.textContent === automationText.add_schedule).onclick();
+        const tools = requests.at(-1);
+        receiveAutomation({ type: 'automation_reply', action: 'schedule_tools', value: tools.value, agent: 'Rita', ok: true,
+            tools: [{ ID: 'search_web', Label: 'Search' }, { ID: 'save_file', Label: 'Write' }] });
+        body.children.find(node => node.textContent === uiText('mobile_task_prompt')).children[0].value = 'Look up the forecast';
+        body.children.find(node => node.textContent === uiText('mobile_ide_save')).onclick();
+        const review = notifications.at(-1);
+        assert.equal(review.type, '_schedule_authorize');
+        assert.deepEqual(review.settings.tools, ['search_web']);
+        assert.equal(review.settings.repeat, 'once');
+        assert.equal(review.secret, undefined);
+        assert.equal(scheduleAuthorization(review).request.settings.prompt, 'Look up the forecast');
+    `);
+});
+
+test('contractors can be deleted directly from the shared list with an in-app confirmation', () => {
+    const evaluate = surface('automationView', 'liteBridge');
+    evaluate(`
+        document.addEventListener = () => {};
+        const activeInteraction = null;
+        function toggleDrawer() {}
+    `);
+    evaluate(evaluate('automationView()'));
+    evaluate(`
+        const body = document.getElementById('automation-body');
+        function receiveList() {
+            const list = requests.at(-1);
+            assert.equal(list.action, 'contractors_list');
+            receiveAutomation({ type: 'automation_reply', ok: true, action: list.action, value: list.value,
+                profiles: [{ profile: { name: 'codex', executable: 'codex' }, revision: 'revision-1' }] });
+        }
+        function clickDelete() {
+            const row = body.children.find(node => node.className === 'contractor-profile-actions');
+            assert.equal(row.children[1].attributes['aria-label'], 'Delete contractor codex');
+            row.children[1].onclick();
+            assert.equal(body.children[0].textContent, 'Delete contractor codex?');
+            return body.children.at(-1).children;
+        }
+        openContractors();
+        receiveList();
+        const [cancel] = clickDelete();
+        assert.equal(requests.at(-1).action, 'contractors_list');
+        cancel.onclick();
+        receiveList();
+        const [, confirmDelete] = clickDelete();
+        confirmDelete.onclick();
+        const deletion = requests.at(-1);
+        assert.equal(deletion.action, 'contractor_remove');
+        assert.equal(deletion.name, 'codex');
+        assert.equal(deletion.revision, 'revision-1');
+        assert.equal(confirmDelete.disabled, true);
+        receiveAutomation({ type: 'automation_reply', ok: false, action: deletion.action, value: deletion.value, error: 'Could not delete' });
+        assert.equal(body.children[1].textContent, 'Could not delete');
+        assert.equal(confirmDelete.disabled, false);
+        confirmDelete.onclick();
+        const retry = requests.at(-1);
+        receiveAutomation({ type: 'automation_reply', ok: true, action: retry.action, value: retry.value });
+        assert.equal(requests.at(-1).action, 'contractors_list');
+        assert.equal(notifications.at(-1), 'Contractor deleted.');
+    `);
 });

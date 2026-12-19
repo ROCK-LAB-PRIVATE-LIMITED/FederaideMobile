@@ -57,6 +57,10 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 	if req.SessionID != session || req.Path != team {
 		return failure("voice_context_changed", nil)
 	}
+	if req.SourcePath != "" || req.Data != "" || req.Filename != "" ||
+		(req.Action == "voice_draft" && req.Operation != "design") {
+		return failure("voice_invalid", nil)
+	}
 	agent, ok := b.engine.Agents.GetAgent(req.Name)
 	if !ok {
 		return failure("voice_invalid", nil)
@@ -130,14 +134,12 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 	}
 
 	name, directions := fedvoice.AgentVoiceID(agent.Name), strings.TrimSpace(b.engine.RedactChatText(req.Config))
-	if req.Operation == "design" && (sample == "" || directions == "" || utf8.RuneCountInString(directions) > 1000) ||
-		req.Operation != "design" && req.Operation != "reference" && req.Operation != "elevenlabs_reference" {
+	if sample == "" || directions == "" || utf8.RuneCountInString(directions) > 1000 {
 		return failure("voice_invalid", nil)
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
 	draft := &voiceDraft{id: rand.Text(), team: team, session: session, agent: agent.Name, name: name,
 		sample: sample, profile: profile, cancel: cancel}
-	workspace := b.engine.Paths.WorkspaceDir()
 	drafts.Lock()
 	if previous := drafts.current; previous != nil {
 		previous.cancel()
@@ -149,35 +151,17 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 		stop := context.AfterFunc(jobCtx, cancel)
 		defer stop()
 		defer cancel()
-		var audio []byte
-		var err error
-		switch req.Operation {
-		case "reference", "elevenlabs_reference":
-			if req.Operation == "reference" {
-				audio, err = readWorkspaceVoice(workspace, req.SourcePath)
-			} else {
-				path := latestElevenLabsWAV(team, agent.Name)
-				if path == "" {
-					return failure("voice_no_elevenlabs_reference", nil)
-				}
-				audio, err = readElevenLabsReference(path)
-			}
-			if err != nil {
-				return failure("voice_reference_invalid", nil)
-			}
-		default:
-			client, connectErr := fedVoiceClient(profile)
-			if connectErr != nil {
-				return voiceFailure(connectErr)
-			}
-			defer client.Close()
-			if _, err := checkedFedVoiceCapabilities(ctx, client, profile.Account); err != nil {
-				return voiceFailure(err)
-			}
-			audio, err = client.Design(ctx, sample, directions)
-			if err != nil {
-				return voiceFailure(err)
-			}
+		client, err := fedVoiceClient(profile)
+		if err != nil {
+			return voiceFailure(err)
+		}
+		defer client.Close()
+		if _, err := checkedFedVoiceCapabilities(ctx, client, profile.Account); err != nil {
+			return voiceFailure(err)
+		}
+		audio, err := client.Design(ctx, sample, directions)
+		if err != nil {
+			return voiceFailure(err)
 		}
 		drafts.Lock()
 		defer drafts.Unlock()
@@ -245,23 +229,6 @@ func previewSavedVoice(ctx context.Context, profile voiceProfile, agent, sample,
 		return voiceFailure(err)
 	}
 	return stageVoicePreview(audio)
-}
-
-func readWorkspaceVoice(workspace, path string) ([]byte, error) {
-	if filepath.IsAbs(path) {
-		cache, name := os.Getenv("CACHE_DIR"), filepath.Base(path)
-		if cache == "" || !strings.HasPrefix(name, "fedlite-voice-import-") ||
-			filepath.Ext(name) != ".wav" || filepath.Join(cache, name) != path {
-			return nil, os.ErrInvalid
-		}
-		workspace, path = cache, name
-	}
-	file, err := openWorkspaceVoiceFile(workspace, path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	return fedvoice.ReadVoiceSample(file)
 }
 
 func (p *voiceProfile) loadCA(workspace string) error {

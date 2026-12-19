@@ -24,15 +24,21 @@ type interactionReply struct {
 }
 
 type bridgeHooks struct {
-	ctx             context.Context
-	emit            func(event)
-	nextID          atomic.Uint64
-	mu              sync.Mutex
-	active          map[string]chan interactionReply
-	paths           atomic.Pointer[config.Paths]
-	terminalWatches map[[2]string]func()
-	voiceReplies    map[string]voiceReply
-	voiceStreams    map[string]voiceStream
+	scopeSession       func() string
+	interactionOwner   *bridgeHooks
+	proposals          map[string]scheduleProposal
+	backgroundMu       sync.Mutex
+	backgroundSessions map[string]*backgroundSession
+	backgroundOrder    []string
+	ctx                context.Context
+	emit               func(event)
+	nextID             atomic.Uint64
+	mu                 sync.Mutex
+	active             map[string]chan interactionReply
+	paths              atomic.Pointer[config.Paths]
+	terminalWatches    map[[2]string]func()
+	voiceReplies       map[string]voiceReply
+	voiceStreams       map[string]voiceStream
 }
 
 type voiceStream struct {
@@ -46,6 +52,34 @@ type voiceReply struct {
 }
 
 var _ react.Hooks = (*bridgeHooks)(nil)
+
+type bridgeTurnHooks interface {
+	react.Hooks
+	OnVoiceReply(config.AgentConfig, string, *affect.AffectSnapshot)
+	OnTerminalFileChanges(string, string, string)
+	OnSubagentProgress(react.SubagentProgress)
+	OnToolPreview(string, string, string)
+}
+
+type scopedBridgeHooks struct {
+	bridgeTurnHooks
+	owner   *bridgeHooks
+	session *session.SessionManager
+}
+
+func (h *bridgeHooks) ForSession(sm *session.SessionManager) react.Hooks {
+	// Apply Fedlite's normal event guards, then expose the foreground
+	// scheduling hook, which is outside the core Hooks interface.
+	scoped := react.ScopeHooks(struct{ bridgeTurnHooks }{h}, sm)
+	if h.scopeSession == nil {
+		return scoped
+	}
+	return &scopedBridgeHooks{bridgeTurnHooks: scoped.(bridgeTurnHooks), owner: h, session: sm}
+}
+
+func (h *scopedBridgeHooks) ProposeSchedule(ctx context.Context, agent, prompt string, start time.Time, repeat string) bool {
+	return h.session.IsCurrent() && h.owner.proposeSchedule(ctx, agent, prompt, start, repeat, h.session.TeamDir(), h.session.CurrentSessionID())
+}
 
 var searchThrottle = regexp.MustCompile("Throttling search to prevent abuse \\(sleeping ([0-9]+)s\\)")
 
@@ -326,15 +360,22 @@ func (h *bridgeHooks) ask(ctx context.Context, message event) interactionReply {
 	if ctx.Err() != nil || h.ctx.Err() != nil {
 		return interactionReply{}
 	}
-	id := strconv.FormatUint(h.nextID.Add(1), 10)
+	owner := h.interactionOwner
+	if owner == nil {
+		owner = h
+	}
+	id := strconv.FormatUint(owner.nextID.Add(1), 10)
 	reply := make(chan interactionReply, 1)
-	h.mu.Lock()
-	h.active[id] = reply
-	h.mu.Unlock()
+	owner.mu.Lock()
+	owner.active[id] = reply
+	owner.mu.Unlock()
 	defer func() {
-		h.mu.Lock()
-		delete(h.active, id)
-		h.mu.Unlock()
+		owner.mu.Lock()
+		delete(owner.active, id)
+		owner.mu.Unlock()
+		if owner != h {
+			owner.clearBackgroundInteraction(id)
+		}
 	}()
 
 	message["call_id"] = id
@@ -360,4 +401,10 @@ func (h *bridgeHooks) resolve(callID string, reply interactionReply) bool {
 		waiting <- reply
 	}
 	return ok
+}
+
+func (h *bridgeHooks) OnToolPreview(agent, tool, text string) {
+	if tool != "search_web" && !session.PrivateInternalTools[tool] {
+		h.emit(event{"type": "tool_preview", "agent": agent, "tool_name": tool, "text": text})
+	}
 }

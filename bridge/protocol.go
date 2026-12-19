@@ -104,6 +104,9 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 	backend := bridge{ctx: ctx, hooks: hooks}
 	defer func() {
 		cancel()
+		if backend.mcpSetupDone != nil {
+			<-backend.mcpSetupDone
+		}
 		if backend.reindexDone != nil {
 			<-backend.reindexDone
 		}
@@ -180,6 +183,9 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 }
 
 type bridge struct {
+	mcpSetupDone             chan struct{}
+	contractorTesting        atomic.Bool
+	testedContractor         atomic.Pointer[contractorProbeProof]
 	ctx                      context.Context
 	engine                   *orchestrator.Orchestrator
 	hooks                    *bridgeHooks
@@ -257,6 +263,23 @@ func (b *bridge) handle(req request) event {
 	}
 	engine := b.engine
 	switch req.Action {
+	case "contractors_list", "contractor_test", "contractor_save", "contractor_remove":
+		result := b.contractors(req)
+		result["value"] = req.Value
+		return result
+	case "get_schedules", "schedule_tools", "save_schedule", "delete_schedule":
+		result := b.schedules(req)
+		result["value"] = req.Value
+		return result
+	case "dispatch_policy_peers", "dispatch_policy_get", "dispatch_policy_save":
+		result := b.dispatchPolicy(req)
+		result["value"] = req.Value
+		return result
+	case "decline_schedule":
+		b.hooks.declineProposal(req.CallID)
+		return event{"ok": true}
+	case "background_sessions", "background_send":
+		return b.background(req)
 	case "voice_set_enabled":
 		b.setVideoVoiceEnabled(req.Enabled)
 		return event{"ok": true}
@@ -361,6 +384,10 @@ func (b *bridge) handle(req request) event {
 			return failure("unknown_agent", nil)
 		}
 		names := []string{"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal"}
+		names = append(names, "propose_schedule")
+		for _, profile := range config.Contractors() {
+			names = append(names, profile.ToolName())
+		}
 		mcpTools := make(map[string]event)
 		for _, tool := range engine.MCP.AllTools() {
 			names = append(names, tool.Name)
@@ -542,6 +569,7 @@ func (b *bridge) handle(req request) event {
 			return failure("invalid_settings", err)
 		}
 		settings.MeshRelayURL = relay
+		settings.Contractors = previous.Contractors
 		if code := b.validateEmbeddingSettings(previous, &settings); code != "" {
 			return failure(code, nil)
 		}
@@ -554,6 +582,8 @@ func (b *bridge) handle(req request) event {
 		return b.mcpCommands(req)
 	case "get_mcp_config", "save_mcp_config", "query_mcp_tools":
 		return b.mcpConfiguration(req)
+	case "prepare_mcp_import", "draft_mcp_import", "apply_mcp_import":
+		return b.startMCPSetup(req)
 	case "list_workspace", "delete_workspace_item", "prepare_share", "save_attachment", "import_shared_file", "clear_workspace_cache":
 		if engine.IsBusy() && req.Action == "delete_workspace_item" {
 			return failure("engine_busy", nil)

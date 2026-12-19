@@ -396,16 +396,6 @@ func validFedVoiceLanguage(language string, dictation bool) bool {
 	return slices.Contains([]string{"en", "zh", "de", "it", "pt", "es", "ja", "ko", "fr", "ru"}, language)
 }
 
-func referenceAgents(team string, agents []string) []string {
-	var available []string
-	for _, agent := range agents {
-		if latestElevenLabsWAV(team, agent) != "" {
-			available = append(available, agent)
-		}
-	}
-	return available
-}
-
 func (b *bridge) voice(req request) event {
 	if req.Action == "voice_transcribe_cancel" {
 		if req.CallID != "" && req.CallID == b.voiceTranscriptionID && b.voiceTranscriptionCancel != nil {
@@ -427,6 +417,7 @@ func (b *bridge) voice(req request) event {
 	case "voice_preview", "voice_draft", "voice_draft_replay", "voice_draft_accept", "voice_draft_discard":
 		return b.voiceDesign(req, settings, team, sessionID)
 	case "voice_get":
+		maintainSpeechCache(os.Getenv("CACHE_DIR"))
 		speech := make(map[string]event)
 		dictation := make(map[string]event)
 		speechRoutes, dictationRoutes := make(map[string]map[string]event), make(map[string]map[string]event)
@@ -441,8 +432,7 @@ func (b *bridge) voice(req request) event {
 		return event{"ok": true, "team": team, "operation": req.Operation, "agents": agents, "active_agent": engine.ActiveAgent().Name,
 			"speech": speech, "elevenlabs_shared_key": settings.ElevenLabsKey != "", "fedvoice_default": fedvoice.DefaultServer,
 			"fedvoice_connection": publicVoiceProfile(settings.withTeamKey(settings.FedVoice)),
-			"dictation":           dictation, "speech_routes": speechRoutes, "dictation_routes": dictationRoutes,
-			"reference_agents": referenceAgents(team, agents)}
+			"dictation":           dictation, "speech_routes": speechRoutes, "dictation_routes": dictationRoutes}
 	case "voice_save":
 		if req.Path != team {
 			return failure("voice_invalid", nil)
@@ -595,10 +585,19 @@ func (b *bridge) voice(req request) event {
 		var result event
 		switch req.Action {
 		case "voice_speak":
-			if profile.Provider == "fedvoice" {
-				result = speakFedVoice(ctx, profile, agent, text, snapshot, engine.LLMClient, engine.Pacer, engine.Keystore, team)
+			generate := func() event {
+				if profile.Provider == "fedvoice" {
+					return speakFedVoice(ctx, profile, agent, text, snapshot, engine.LLMClient, engine.Pacer, engine.Keystore, team)
+				}
+				return speakElevenLabs(ctx, profile, agent, text, snapshot)
+			}
+			if req.Operation == "auto" || req.Operation == "manual" {
+				route := profile
+				route.APIKey = ""
+				fingerprint, _ := json.Marshal([]any{route, sha256.Sum256([]byte(profile.APIKey)), sha256.Sum256(profile.caPEM), agent.Pronouns, snapshot, text})
+				result = cachedSpeech(ctx, profile.Provider, team, sessionID, agent.Name, string(fingerprint), generate)
 			} else {
-				result = speakElevenLabs(ctx, profile, agent, text, snapshot, team, sessionID)
+				result = generate()
 			}
 		case "voice_models":
 			result = fedVoiceCatalog(ctx, profile)
@@ -726,34 +725,22 @@ func speakFedVoice(ctx context.Context, p voiceProfile, agent config.AgentConfig
 	})
 }
 
-func speakElevenLabs(ctx context.Context, p voiceProfile, agent config.AgentConfig, text string, snapshot *affect.AffectSnapshot, team, session string) event {
+func speakElevenLabs(ctx context.Context, p voiceProfile, agent config.AgentConfig, text string, snapshot *affect.AffectSnapshot) event {
 	speed := 1.0
 	if snapshot != nil {
 		speed = elevenlabs.MoodSpeed(snapshot.Label)
 	}
-	var layout any = false
-	if p.Sentences {
-		layout = "paragraph"
+	client, err := newElevenLabsSpeechClient(p)
+	if err != nil {
+		return voiceFailure(err)
 	}
-	cache, _ := json.Marshal([]any{elevenlabs.Provider, p.Endpoint, sha256.Sum256([]byte(p.APIKey)), p.Voice, p.Model, speed, text, layout, "wav"})
-	result := cachedSpeech(ctx, team, session, agent.Name, string(cache), func() event {
-		client, err := newElevenLabsSpeechClient(p)
-		if err != nil {
-			return voiceFailure(err)
-		}
-		id, err := client.ResolveVoice(ctx, p.Voice, agent.Pronouns)
-		if err != nil {
-			return voiceFailure(err)
-		}
-		return writeVoiceClips(text, p.Sentences, ".wav", func(chunk string) ([]byte, error) {
-			return client.Synthesize(ctx, chunk, id, p.Model, speed)
-		})
+	id, err := client.ResolveVoice(ctx, p.Voice, agent.Pronouns)
+	if err != nil {
+		return voiceFailure(err)
+	}
+	return writeVoiceClips(text, p.Sentences, ".wav", func(chunk string) ([]byte, error) {
+		return client.Synthesize(ctx, chunk, id, p.Model, speed)
 	})
-	if paths, ok := result["audio_paths"].([]string); result["ok"] == true && ok && len(paths) > 0 {
-		rememberElevenLabsReference(team, agent.Name, paths[0])
-		result["reference_agent"] = agent.Name
-	}
-	return result
 }
 
 func writeVoiceClips(text string, byParagraph bool, suffix string, generate func(string) ([]byte, error)) event {

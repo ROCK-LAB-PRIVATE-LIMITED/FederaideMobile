@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net"
@@ -10,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -137,28 +135,6 @@ func TestDictationProvidersRemainIndependentAcrossAgentsAndLegacySettings(t *tes
 	}
 	if profile := reloaded.dictationProfile("Gary"); profile.Provider != "elevenlabs" || profile.APIKey != "legacy-fixture" {
 		t.Fatal("agent without an override lost the legacy provider")
-	}
-}
-
-func TestFedVoiceImportedWAVFromAppCache(t *testing.T) {
-	cache := t.TempDir()
-	workspace := t.TempDir()
-	t.Setenv("CACHE_DIR", cache)
-	wav := append([]byte("RIFF0000WAVE"), make([]byte, 40)...)
-	imported := filepath.Join(cache, "fedlite-voice-import-fixture.wav")
-	if err := os.WriteFile(imported, wav, 0600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := readWorkspaceVoice(workspace, imported)
-	if err != nil || !bytes.Equal(got, wav) {
-		t.Fatalf("could not preview imported WAV: %v", err)
-	}
-	outside := filepath.Join(workspace, filepath.Base(imported))
-	if err := os.WriteFile(outside, wav, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readWorkspaceVoice(workspace, outside); err == nil {
-		t.Fatal("accepted an absolute path outside the app's import cache")
 	}
 }
 
@@ -330,26 +306,32 @@ func TestFedVoiceDesignReplayAndAccept(t *testing.T) {
 	if result := b.voice(req); result["code"] != "voice_no_draft" {
 		t.Fatalf("accepted draft is still live: %v", result)
 	}
-	req.ID, req.Action, req.Operation = "cached", "voice_draft", "elevenlabs_reference"
-	req.CallID, req.Text = "", ""
-	if result := b.voice(req); result["pending"] != true {
-		t.Fatal(result)
+}
+
+func TestVoiceDraftRejectsAudioImport(t *testing.T) {
+	var b bridge
+	for _, input := range []struct{ operation, source string }{
+		{"reference", "/workspace/sample.wav"},
+		{"elevenlabs_reference", ""},
+		{"design", "/workspace/sample.wav"},
+		{"design", "/cache/fedlite-voice-cached-latest-elevenlabs-reply.wav"},
+	} {
+		req := request{
+			Action: "voice_draft", Operation: input.operation, SourcePath: input.source,
+			Path: "team", SessionID: "chat",
+		}
+		if result := b.voiceDesign(req, voiceSettings{}, "team", "chat"); result["code"] != "voice_invalid" {
+			t.Fatalf("accepted a voice import through %s: %v", input.operation, result)
+		}
 	}
-	if result := receive(req.ID); result["code"] != "voice_no_elevenlabs_reference" {
-		t.Fatalf("missing cache should explain the error: %v", result)
-	}
-	cached := filepath.Join(os.Getenv("CACHE_DIR"), speechCachePrefix+"last-result.wav")
-	if err := os.WriteFile(cached, audio, 0600); err != nil {
-		t.Fatal(err)
-	}
-	rememberElevenLabsReference(team, agent, cached)
-	req.ID = "cached-available"
-	if result := b.voice(req); result["pending"] != true {
-		t.Fatal(result)
-	}
-	checkAudio(receive(req.ID))
-	if len(saved) != 0 {
-		t.Fatal("cached audio was uploaded before acceptance")
+	for _, req := range []request{
+		{Action: "voice_draft", Operation: "design", Data: "encoded-audio"},
+		{Action: "voice_draft_accept", Filename: "voice.wav"},
+	} {
+		req.Path, req.SessionID = "team", "chat"
+		if result := b.voiceDesign(req, voiceSettings{}, "team", "chat"); result["code"] != "voice_invalid" {
+			t.Fatalf("accepted an audio payload through %s: %v", req.Action, result)
+		}
 	}
 }
 
@@ -436,28 +418,54 @@ func TestGeneratedSpeechIsReplayedUntilExpiry(t *testing.T) {
 		}
 		return event{"ok": true, "audio_paths": []string{file.Name()}}
 	}
-	replay := func(team, session string) []string {
-		result := cachedSpeech(t.Context(), team, session, "Rita", "One reply", generate)
-		return result["audio_paths"].([]string)
+	legacy := filepath.Join(dir, speechCachePrefix+"old-reference")
+	if err := os.WriteFile(legacy, []byte("legacy"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	first := replay("/team", "one")
-	if next := replay("/team", "one"); generations != 1 || !reflect.DeepEqual(first, next) {
-		t.Fatal("playing a cached reply used the provider again")
+	replay := func(provider, team, session, reply string) string {
+		t.Helper()
+		result := cachedSpeech(t.Context(), provider, team, session, "Rita", reply, generate)
+		paths := result["audio_paths"].([]string)
+		if len(paths) != 1 {
+			t.Fatalf("unexpected clips: %v", paths)
+		}
+		return paths[0]
 	}
-	if other := replay("/team", "two"); generations != 2 || reflect.DeepEqual(first, other) {
-		t.Fatal("audio was shared across chats")
+	first := replay("elevenlabs", "/team", "one", "First reply")
+	replayed := replay("elevenlabs", "/team", "one", "First reply")
+	if generations != 1 || first == replayed {
+		t.Fatal("cache hit should use a separate playback path without calling the provider")
 	}
-	if other := replay("/other", "one"); generations != 3 || reflect.DeepEqual(first, other) {
-		t.Fatal("audio was shared across teams")
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatal("legacy reference index survived upgrade")
 	}
-	manifests, _ := filepath.Glob(filepath.Join(dir, "fedlite-voice-cached-*-index"))
+	replay("fedvoice", "/team", "one", "First reply")
+	replay("elevenlabs", "/other", "one", "First reply")
+	replay("elevenlabs", "/team", "two", "Second reply")
+	if generations != 4 {
+		t.Fatal("a different provider, team, or chat reused speech")
+	}
+	if contents, err := os.ReadFile(first); err != nil || string(contents) != "audio" {
+		t.Fatal("cache eviction interrupted existing playback")
+	}
+	manifests, _ := filepath.Glob(filepath.Join(dir, latestSpeechPrefix+"*-index"))
+	if len(manifests) != 3 {
+		t.Fatalf("expected one cache entry per provider and team, got %v", manifests)
+	}
+	replay("fedvoice", "/team", "one", "First reply")
+	replay("elevenlabs", "/team", "one", "First reply")
+	if generations != 5 {
+		t.Fatal("eviction should remove only the older reply for the same provider and team")
+	}
+	expired := time.Now().Add(-2 * speechCacheTTL)
+	manifests, _ = filepath.Glob(filepath.Join(dir, latestSpeechPrefix+"*-index"))
 	for _, path := range manifests {
-		expired := time.Now().Add(-25 * time.Hour)
 		if err := os.Chtimes(path, expired, expired); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if next := replay("/team", "one"); generations != 4 || reflect.DeepEqual(first, next) {
+	replay("elevenlabs", "/team", "one", "First reply")
+	if generations != 6 {
 		t.Fatal("expired audio was replayed")
 	}
 }
@@ -498,31 +506,6 @@ func TestSpeechProviderSwitchRestoresRoutes(t *testing.T) {
 	}
 }
 
-func TestLatestElevenLabsReferenceIsAgentScopedAndExpires(t *testing.T) {
-	cache := t.TempDir()
-	t.Setenv("CACHE_DIR", cache)
-	wav := append([]byte("RIFF0000WAVE"), make([]byte, 40)...)
-	path := filepath.Join(cache, speechCachePrefix+"example.wav")
-	if err := os.WriteFile(path, wav, 0600); err != nil {
-		t.Fatal(err)
-	}
-	rememberElevenLabsReference("team", "Rita", path)
-	if latestElevenLabsWAV("team", "Danny") != "" || latestElevenLabsWAV("other", "Rita") != "" {
-		t.Fatal("cached reference escaped its team or agent")
-	}
-	got, err := readElevenLabsReference(latestElevenLabsWAV("team", "Rita"))
-	if err != nil || !bytes.Equal(got, wav) {
-		t.Fatalf("cached reference unreadable: %v", err)
-	}
-	expired := time.Now().Add(-2 * speechCacheTTL)
-	if err := os.Chtimes(path, expired, expired); err != nil {
-		t.Fatal(err)
-	}
-	if latestElevenLabsWAV("team", "Rita") != "" {
-		t.Fatal("expired speech is still offered as a reference")
-	}
-}
-
 func TestWholeReplyMakesOneSpeechRequest(t *testing.T) {
 	t.Setenv("CACHE_DIR", t.TempDir())
 	reply := strings.Repeat("This entire reply is sent at once. ", 100)
@@ -539,34 +522,6 @@ func TestWholeReplyMakesOneSpeechRequest(t *testing.T) {
 	if result := writeVoiceClips("Dr. Rao spoke. Same paragraph.\n\nThen she left.", true, ".wav", generate); result["ok"] != true ||
 		len(requests) != 2 || requests[0] != "Dr. Rao spoke. Same paragraph." || requests[1] != "Then she left." {
 		t.Fatalf("paragraph mode sent %q", requests)
-	}
-}
-
-func TestLongCachedReferencePreservesPCMFrameAlignment(t *testing.T) {
-	const limit = 2 << 20
-	wav := make([]byte, limit+256)
-	copy(wav, "RIFF")
-	binary.LittleEndian.PutUint32(wav[4:8], uint32(len(wav)-8))
-	copy(wav[8:], "WAVEfmt ")
-	binary.LittleEndian.PutUint32(wav[16:20], 16)
-	binary.LittleEndian.PutUint16(wav[20:22], 1)
-	binary.LittleEndian.PutUint16(wav[22:24], 1)
-	binary.LittleEndian.PutUint32(wav[24:28], 24000)
-	binary.LittleEndian.PutUint32(wav[28:32], 48000)
-	binary.LittleEndian.PutUint16(wav[32:34], 2)
-	binary.LittleEndian.PutUint16(wav[34:36], 16)
-	copy(wav[36:], "data")
-	binary.LittleEndian.PutUint32(wav[40:44], uint32(len(wav)-44))
-	path := filepath.Join(t.TempDir(), "sample.wav")
-	if err := os.WriteFile(path, wav, 0600); err != nil {
-		t.Fatal(err)
-	}
-	got, err := readElevenLabsReference(path)
-	if err != nil || len(got) != limit {
-		t.Fatalf("reference has %d bytes, got %v", len(got), err)
-	}
-	if binary.LittleEndian.Uint32(got[4:8]) != limit-8 || binary.LittleEndian.Uint32(got[40:44]) != limit-44 {
-		t.Fatal("trimmed reference has incorrect WAV sizes")
 	}
 }
 

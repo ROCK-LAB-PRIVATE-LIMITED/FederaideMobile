@@ -25,6 +25,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
 import { htmlText, scriptText, uiText, uiLanguage, setUILanguage } from './uiText';
 import { liteCommands } from './liteCommands';
+import { automationPanels, automationView } from './automationView';
 import { rgbPicker, rgbPickerStyles, rgbPickerCode } from './rgbPicker';
 import { startupHTML } from './startupView';
 import { fetchGoogleFontFamilies } from './googleFonts';
@@ -40,7 +41,7 @@ import { appearanceMarkup, appearanceStyles, appearanceView, defaultNativeColors
 import rendererScripts from './rendererBundle.generated';
 import { onboardingPersonaCode } from './onboardingPersonas';
 import { authenticateDevice, authorizeDeviceKeyring, canRetryWithScreenLock, deviceAuthErrorKey } from './deviceKeyring';
-import { PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
+import { scheduleAuthorization, PROTOCOL_VERSION, KEYSTORE_PASSWORD_KEY, SECURE_STORE_OPTIONS, bridgeError, requestForWebView, webEvents } from './liteBridge';
 
 // Configure system notification presentation
 const agentNotificationChannel = 'agent-activity-v2';
@@ -93,13 +94,14 @@ function sanitizeForNotification(raw, maxLength = 140) {
   return text.length > maxLength ? text.slice(0, maxLength - 1) + '…' : text;
 }
 
-async function triggerBackgroundNotification(title, body) {
+async function triggerBackgroundNotification(title, body, data) {
   try {
     await Notifications.scheduleNotificationAsync({
       content: {
         title: title || uiText("mobile_federaide_agent_alert"),
         body: sanitizeForNotification(body) || uiText("mobile_your_agent_completed_a_task"),
         sound: 'default',
+        ...(data ? { data } : {}),
       },
       trigger: Platform.OS === 'android' ? { channelId: agentNotificationChannel } : null,
     });
@@ -1349,6 +1351,19 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         .btn-secondary { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border-subtle); }
         .btn-danger { background: var(--brand-red); color: var(--theme-on-primary); }
 
+        .contractor-profile-actions {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            margin-top: 8px;
+        }
+        .contractor-profile-actions > :first-child {
+            flex: 1;
+            min-width: 0;
+            text-align: left;
+            overflow-wrap: anywhere;
+        }
+
         /* Clear Cache Broom & Glow Animations */
         @keyframes broom-sweep {
             0% { transform: rotate(0deg) scale(1); }
@@ -1453,10 +1468,11 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l3-6 4 12 3-6h4M4.8 8A8 8 0 0 1 19 7M5 17a8 8 0 0 0 14-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span>${htmlText("mobile_lite_inner_life")}</span>
             </button>
-            <button class="tray-action-btn" id="btn-tray-schedules" style="display: none;">
+            <button class="tray-action-btn" id="btn-tray-schedules">
                 <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
                 <span>${htmlText("mobile_task_schedules")}</span>
             </button>
+            <button class="tray-action-btn" id="btn-tray-contractors">${htmlText("mobile_automation_contractors")}</button>
             <button class="tray-action-btn" id="btn-tray-teams">
                 <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
                 <span>${htmlText("mobile_team_workspaces")}</span>
@@ -1492,6 +1508,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             </div>
 
             <div class="header-right">
+                <button class="icon-btn" id="btn-background-sessions" style="display:none" hidden aria-label="${htmlText('mobile_automation_background')}"></button>
                 <button class="icon-btn btn-chat-empty" id="btn-header-new-chat" title="${htmlText("mobile_new_conversation_2")}">
                     <svg class="new-chat-glyph" viewBox="0 0 24 24"><path d="M21.99 6c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18zM17 13h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
                     <svg class="nomem-ghost" viewBox="-4 -4 32 32" aria-hidden="true">
@@ -2071,6 +2088,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         <label>${htmlText("mobile_verbatim_messages_to_keep")}</label>
                         <input type="number" id="cfg-keep-verbatim-count" class="form-control" min="1">
                     </div>
+                    <div class="form-group">
+                        <label for="cfg-tool-output-lines">${htmlText("mobile_automation_output_lines")}</label>
+                        <input type="number" id="cfg-tool-output-lines" class="form-control" min="1">
+                    </div>
                 </div>
             </div>
             <div class="modal-actions">
@@ -2124,51 +2145,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         </div>
     </div>
 
-    <!-- SCHEDULES MODAL [/schedule] -->
-    <div id="schedule-modal" class="modal-overlay">
-        <div class="modal-dialog">
-            <h2>${htmlText("mobile_automated_task_schedules")}</h2>
-            <div class="modal-body">
-                <div class="section-header">${htmlText("mobile_create_new_schedule")}</div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("agent_046")}</label>
-                        <select id="sched-agent-select" class="form-control"></select>
-                    </div>
-                    <div class="form-group">
-                        <label>${htmlText("mobile_time_24h_hh_mm")}</label>
-                        <input type="text" id="sched-time-input" class="form-control" placeholder="${htmlText('mobile_lite_schedule_time_example')}">
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>${htmlText("mobile_date_optional_yyyy_mm_dd")}</label>
-                        <input type="text" id="sched-date-input" class="form-control" placeholder="${htmlText('mobile_lite_schedule_date_example')}">
-                    </div>
-                    <div class="form-group">
-                        <label>${htmlText("mobile_repeat_cycle")}</label>
-                        <select id="sched-repeat-select" class="form-control">
-                            <option value="daily">${htmlText("mobile_daily")}</option>
-                            <option value="weekly">${htmlText("mobile_weekly")}</option>
-                            <option value="monthly">${htmlText("mobile_monthly")}</option>
-                            <option value="annually">${htmlText("mobile_annually")}</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label>${htmlText("mobile_task_prompt")}</label>
-                    <textarea id="sched-prompt-input" class="form-control" placeholder="${htmlText("mobile_e_g_research_the_morning_tech_news_and")}"></textarea>
-                </div>
-                <button class="modal-btn btn-primary" id="btn-create-schedule" style="width: 100%; margin-top: 4px;">${htmlText("mobile_add_task_routine")}</button>
-
-                <div class="section-header" style="margin-top: 1.2rem;">${htmlText("mobile_active_scheduled_routines")}</div>
-                <div id="sched-list" style="display: flex; flex-direction: column; gap: 6px; min-height: 40px;"></div>
-            </div>
-            <div class="modal-actions">
-                <button class="modal-btn btn-secondary" onclick="closeModals()">${htmlText("mobile_close")}</button>
-            </div>
-        </div>
-    </div>
+    ${automationPanels()}
 
     <!-- TEAMS MODAL [F1] -->
     <div id="teams-modal" class="modal-overlay">
@@ -3896,6 +3873,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         appendTerminalSummary(msg);
                         break;
 
+                    case "tool_preview":
+                        receiveToolPreview(msg);
+                        break;
+
                     case "tool_result":
                     case "tool_error":
                         finishToolRow(msg);
@@ -3926,6 +3907,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                             updateNewChatButtonState();
                         }
                         updateStatusBar(msg);
+                        updateAutomationScope(msg.team, msg.session_id);
                         chatWorkspace = msg.workspace || msg.cwd || chatWorkspace;
                         updateIDEWorkspace(msg.workspace || msg.cwd);
                         renderTurnQueue(msg);
@@ -4030,8 +4012,13 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         renderDrawerRecents();
                         break;
 
-                    case "schedules_data":
-                        renderSchedulesList(msg.tasks || []);
+                    case "automation_reply":
+                    case "background_changed":
+                    case "background_notice":
+                    case "background_open":
+                    case "schedule_proposal":
+                    case "schedule_proposal_cancelled":
+                        receiveAutomation(msg);
                         break;
 
                     case "team_git_install_result":
@@ -4649,143 +4636,6 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             document.getElementById('btn-delete-agent').disabled = false;
         }
 
-        let currentlyEditingTaskId = null;
-        let lastLoadedSchedules = [];
-
-        function resetScheduleForm() {
-            currentlyEditingTaskId = null;
-            const timeEl = document.getElementById('sched-time-input');
-            const dateEl = document.getElementById('sched-date-input');
-            const promptEl = document.getElementById('sched-prompt-input');
-            const btnEl = document.getElementById('btn-create-schedule');
-            if (timeEl) timeEl.value = '';
-            if (dateEl) dateEl.value = '';
-            if (promptEl) promptEl.value = '';
-            if (btnEl) btnEl.innerText = ${scriptText("mobile_add_task_routine")};
-        }
-
-        function renderSchedulesList(tasks) {
-            lastLoadedSchedules = tasks || [];
-            const listEl = document.getElementById('sched-list');
-            if (!listEl) return;
-            listEl.innerHTML = '';
-
-            const visibleTasks = lastLoadedSchedules.filter(t => t.id !== currentlyEditingTaskId);
-
-            if (!visibleTasks || visibleTasks.length === 0) {
-                listEl.innerHTML = '<div style="color: var(--text-dim); font-size: 0.8rem; padding: 6px 0;">' +
-                    (currentlyEditingTaskId ? ${scriptText('mobile_lite_schedule_editing')} : ${scriptText('mobile_lite_schedule_empty')}) +
-                    '</div>';
-                return;
-            }
-
-            visibleTasks.forEach(t => {
-                const row = document.createElement('div');
-                row.style.cssText = 'background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; transition: all 0.2s ease;';
-
-                const info = document.createElement('div');
-                info.style.cssText = 'flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 2px;';
-
-                const headerLine = document.createElement('div');
-                headerLine.style.cssText = 'display: flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; font-family: var(--font-mono);';
-                const agentCol = getAgentColor(t.agent_name);
-                const repeatLabels = {
-                    daily: ${scriptText('mobile_daily')}, weekly: ${scriptText('mobile_weekly')},
-                    monthly: ${scriptText('mobile_monthly')}, annually: ${scriptText('mobile_annually')},
-                };
-                const repeatCap = window.electronAPI.escapeHtml(repeatLabels[t.repeat] || repeatLabels.daily);
-                headerLine.innerHTML = '<span style="color:' + agentCol + ';">@' + window.electronAPI.escapeHtml(t.agent_name) + '</span>' +
-                    '<span style="color: var(--brand-yellow);">⏰ ' + window.electronAPI.escapeHtml(t.time_str) + '</span>' +
-                    '<span style="color: var(--text-dim); font-size: 0.72rem;">[' + repeatCap + (t.date_str ? ' • ' + window.electronAPI.escapeHtml(t.date_str) : '') + ']</span>' +
-                    '<span style="font-size: 0.7rem; color: var(--brand-teal); margin-left: auto;">${htmlText("mobile_edit")}</span>';
-
-                const promptLine = document.createElement('div');
-                promptLine.style.cssText = 'color: var(--text-muted); font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
-                promptLine.innerText = t.prompt;
-
-                info.appendChild(headerLine);
-                info.appendChild(promptLine);
-
-                // Tapping task row populates form and pops it from visible list
-                row.onclick = (e) => {
-                    if (e.target.closest('.sched-del-btn')) return;
-                    currentlyEditingTaskId = t.id;
-
-                    const agentSelect = document.getElementById('sched-agent-select');
-                    const timeInput = document.getElementById('sched-time-input');
-                    const dateInput = document.getElementById('sched-date-input');
-                    const repeatSelect = document.getElementById('sched-repeat-select');
-                    const promptInput = document.getElementById('sched-prompt-input');
-                    const btn = document.getElementById('btn-create-schedule');
-
-                    if (agentSelect) agentSelect.value = t.agent_name;
-                    if (timeInput) timeInput.value = t.time_str || '';
-                    if (dateInput) dateInput.value = t.date_str || '';
-                    if (repeatSelect) repeatSelect.value = t.repeat || 'daily';
-                    if (promptInput) promptInput.value = t.prompt || '';
-                    if (btn) btn.innerText = ${scriptText("mobile_save_changes_to_task")};
-
-                    renderSchedulesList(lastLoadedSchedules);
-                    if (promptInput) promptInput.focus();
-                };
-
-                const delBtn = document.createElement('button');
-                delBtn.className = 'modal-btn btn-secondary sched-del-btn';
-                delBtn.style.cssText = 'padding: 3px 6px; font-size: 0.72rem; color: var(--brand-red); flex-shrink: 0;';
-                delBtn.innerText = '🗑️';
-                delBtn.title = ${scriptText("mobile_delete_schedule")};
-                delBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    if (currentlyEditingTaskId === t.id) resetScheduleForm();
-                    sendToBridge({ action: "delete_schedule", id: t.id });
-                };
-
-                row.appendChild(info);
-                row.appendChild(delBtn);
-                listEl.appendChild(row);
-            });
-        }
-
-        function openSchedulesModal() {
-            resetScheduleForm();
-            const select = document.getElementById('sched-agent-select');
-            select.innerHTML = '';
-            cachedAgents.forEach(a => {
-                const opt = document.createElement('option');
-                opt.value = a.name;
-                opt.innerText = a.name;
-                select.appendChild(opt);
-            });
-            sendToBridge({ action: "get_schedules" });
-            document.getElementById('schedule-modal').style.display = 'flex';
-        }
-
-        document.getElementById('btn-create-schedule').onclick = () => {
-            const agent = document.getElementById('sched-agent-select').value;
-            const time_str = document.getElementById('sched-time-input').value.trim();
-            const date_str = document.getElementById('sched-date-input').value.trim();
-            const repeat = document.getElementById('sched-repeat-select').value;
-            const prompt_text = document.getElementById('sched-prompt-input').value.trim();
-
-            if (!time_str || !prompt_text) {
-                alert(${scriptText("mobile_please_provide_both_a_scheduled_time_and_a")});
-                return;
-            }
-
-            // If editing, delete original task from backend only now that user is committing changes
-            if (currentlyEditingTaskId) {
-                sendToBridge({ action: "delete_schedule", id: currentlyEditingTaskId });
-            }
-
-            const scheduleCommand = '/schedule ' + agent + ' ' + time_str + (date_str ? ' ' + date_str : '') + ' ' + repeat + ' ' + prompt_text;
-            sendToBridge({ action: "input", text: scheduleCommand });
-
-            resetScheduleForm();
-            setTimeout(() => {
-                sendToBridge({ action: "get_schedules" });
-            }, 200);
-        };
-
         function updateAuthButtonVisibility(presetValue) {
             const oauth = presetValue === 'https://chatgpt.com/backend-api/codex';
             document.getElementById('btn-chatgpt-auth').hidden = !oauth;
@@ -5051,6 +4901,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             tool_display: 'cfg-tool-display',
             tool_result_visibility: 'cfg-tool-vis',
             keep_verbatim_count: 'cfg-keep-verbatim-count',
+            tool_output_context_lines: 'cfg-tool-output-lines',
             embedding_provider: 'cfg-embedding-provider',
             embedding_model: 'cfg-embedding-model',
             embedding_base_url: 'cfg-embedding-url',
@@ -5088,6 +4939,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         let activeInteraction = null;
 
         function showToolModal(msg) {
+            if (activeInteraction?.call_id === msg.call_id || interactionQueue.some(item => item.call_id === msg.call_id)) return;
             interactionQueue.push(msg);
             advanceInteraction();
         }
@@ -5113,7 +4965,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             inputBox.style.display = clarification ? 'block' : 'none';
             details.style.display = clarification ? 'none' : 'block';
             details.replaceChildren();
-            if (!clarification && !renderEditPreview(details, msg.tool_name, msg.arguments, msg.before, true)) {
+            if (!clarification && !renderContractorApproval(details, msg.tool_name, msg.arguments || {}) &&
+                !renderEditPreview(details, msg.tool_name, msg.arguments, msg.before, true)) {
                 const args = msg.arguments || {};
                 const pertinent = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'input'));
                 activityText(details, JSON.stringify(pertinent, null, 2), 'pre');
@@ -5167,8 +5020,9 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         });
         document.getElementById('btn-reject').onclick = () => finishInteraction(false);
         document.getElementById('btn-modal-abort').onclick = () => {
+            const background = activeInteraction?.background;
             finishInteraction(false);
-            sendToBridge({ action: 'abort' });
+            if (!background) sendToBridge({ action: 'abort' });
         };
 
         // --- FIND & REPLACE CONTROLLER ---
@@ -5271,6 +5125,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         ${innerLifeView()}
         ${ideView()}
         ${appearanceView()}
+        ${automationView()}
         ${liteCommands()}
     </script>
 </body>
@@ -5334,6 +5189,14 @@ export default function App() {
   const [isInitializing, setIsInitializing] = useState(true);
   const [initError, setInitError] = useState('');
   const [gitRemoteForm, setGitRemoteForm] = useState(null);
+  const [scheduleAuth, setScheduleAuth] = useState(null);
+  const [schedulePassword, setSchedulePassword] = useState('');
+  useEffect(() => {
+    if (isLocked) {
+      setScheduleAuth(null);
+      setSchedulePassword('');
+    }
+  }, [isLocked]);
   const [embeddingKeyForm, setEmbeddingKeyForm] = useState(null);
   const [mcpEditor, setMCPEditor] = useState(null);
   const mcpEditorRequest = useRef('');
@@ -5393,6 +5256,16 @@ export default function App() {
       true;
     `);
   }, []);
+
+  useEffect(() => {
+    const listener = Notifications.addNotificationResponseReceivedListener(response => {
+      const data = response.notification.request.content.data;
+      if (data?.type === 'background_open' && typeof data.team === 'string' && typeof data.session_id === 'string') {
+        relayToWeb({ type: 'background_open', team: data.team, session_id: data.session_id });
+      }
+    });
+    return () => listener.remove();
+  }, [relayToWeb]);
 
   const relayMedia = useCallback((message) => {
     const { data, ...metadata } = message;
@@ -5806,15 +5679,21 @@ export default function App() {
             configureAgentNotifications().catch(() => {});
             showSessionBanner();
           }
-          if (['get_mcp_config', 'save_mcp_config', 'query_mcp_tools'].includes(message.action)) {
+          if (['get_mcp_config', 'save_mcp_config', 'query_mcp_tools', 'prepare_mcp_import', 'draft_mcp_import', 'apply_mcp_import'].includes(message.action)) {
             if (mcpEditorRequest.current !== message.id) return;
+            if (message.pending) return;
             mcpEditorRequest.current = '';
             setMCPEditor(current => current && ({
               ...current, pending: false,
-              ...(message.action === 'get_mcp_config' && message.ok ? { loaded: true, text: message.config } : {}),
+              ...(message.action === 'get_mcp_config' && message.ok ? { loaded: true, text: message.config, team: message.team } : {}),
+              ...(message.ok && message.candidate ? { candidate: message.candidate } : {}),
+              ...(message.action === 'apply_mcp_import' && message.ok ?
+                { setup: false, candidate: null, notes: '', text: message.config, tools: message.tools || [] } : {}),
               ...(message.action === 'query_mcp_tools' && message.ok ? { tools: message.tools || [] } : {}),
               status: message.ok
-                ? message.action === 'save_mcp_config' ? uiText('mobile_lite_mcp_updated') : ''
+                ? message.refresh_failed ? uiText('mobile_mcp_setup_refresh_failed') :
+                  ['save_mcp_config', 'apply_mcp_import'].includes(message.action) ? uiText('mobile_lite_mcp_updated') :
+                  message.candidate ? uiText('mobile_mcp_setup_review') : ''
                 : bridgeError(message.code),
             }));
             return;
@@ -5849,6 +5728,11 @@ export default function App() {
           }
         }
         receiveVoice(message);
+        if (message.type === 'background_notice' && message.team === currentModeScope.current?.team && AppState.currentState !== 'active') {
+          triggerBackgroundNotification(message.agent,
+            uiText(message.state === 'waiting' ? 'mobile_background_needs_attention' : 'mobile_background_finished'),
+            { type: 'background_open', team: message.team, session_id: message.session_id });
+        }
         if (message.type === 'ai_end') {
           if (AppState.currentState !== 'active') {
             triggerBackgroundNotification(message.agent, responsePreviews.get(message.agent)?.slice(0, 1024) || uiText('mobile_new_response_ready'));
@@ -5858,7 +5742,7 @@ export default function App() {
           const failed = message.type === 'tool_error' || message.search_failed === true;
           const label = failed ? 'mobile_notify_tool_failed' : 'mobile_notify_tool_done';
           const text = message.tool_name === 'search_web' ?
-            uiText(failed ? 'mobile_search_failed' : 'mobile_search_results_sent_to_agent') :
+            uiText(failed ? 'mobile_search_failed' : 'mobile_search_successful') :
             message.summary || uiText('mobile_tool_finished_execution');
           triggerBackgroundNotification(uiText(label, { agent: message.agent, tool: message.tool_name }), text);
         }
@@ -5955,12 +5839,12 @@ export default function App() {
     });
   };
 
-  const requestMCP = useCallback((action, config) => {
+  const requestMCP = useCallback((action, config, team) => {
     if (mcpEditorRequest.current) return;
     const id = String(++requestSequence.current);
     mcpEditorRequest.current = id;
     setMCPEditor(previous => ({ ...(previous || { text: '', loaded: false }), pending: true, status: '' }));
-    sendRequest({ action, config }, undefined, id).catch(() => {
+    sendRequest({ action, config, path: team }, undefined, id).catch(() => {
       if (mcpEditorRequest.current !== id) return;
       mcpEditorRequest.current = '';
       setMCPEditor(previous => previous && { ...previous, pending: false, status: uiText('mobile_lite_mcp_config_failed') });
@@ -6097,6 +5981,14 @@ export default function App() {
       }
       if (!passwordRef.current) return;
 
+      if (parsed.type === '_schedule_authorize') {
+        const authorization = scheduleAuthorization(parsed);
+        if (authorization) {
+          setSchedulePassword('');
+          setScheduleAuth(current => current || authorization);
+        }
+        return;
+      }
       if (parsed.type === '_managed_secrets_open') { openSecrets(); return; }
       if (parsed.type === '_voice_open') { openVoice(); return; }
       if (parsed.type === '_voice_hold') {
@@ -6302,10 +6194,13 @@ export default function App() {
           <Text accessibilityRole="header" style={[styles.debugModalTitle, { color: authColors.fg }]}>{uiText('mobile_model_context_protocol_mcp_configuration')}</Text>
           <TextInput multiline scrollEnabled textAlignVertical="top" autoCapitalize="none" autoCorrect={false}
             autoComplete="off" importantForAutofill="no" spellCheck={false} editable={mcpEditor.loaded && !mcpEditor.pending}
-            accessibilityLabel={uiText('mobile_mcp_json_editor')} value={mcpEditor.text}
-            onChangeText={text => setMCPEditor(previous => ({ ...previous, text, status: '' }))}
+            accessibilityLabel={uiText(mcpEditor.setup && mcpEditor.candidate == null ? 'mobile_mcp_setup_input' : 'mobile_mcp_json_editor')}
+            value={mcpEditor.setup ? mcpEditor.candidate ?? mcpEditor.notes ?? '' : mcpEditor.text}
+            onChangeText={text => setMCPEditor(previous => ({ ...previous,
+              [!previous.setup ? 'text' : previous.candidate !== undefined && previous.candidate !== null ? 'candidate' : 'notes']: text, status: '' }))}
             style={[styles.passwordInput, nativeRadius, { minHeight: 150, height: 240, flexShrink: 1, fontFamily: 'monospace',
               color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]} />
+          {mcpEditor.setup && <Text style={{ color: authColors.fg }}>{uiText('mobile_mcp_setup_help')}</Text>}
           {!!mcpEditor.status && <Text accessibilityLiveRegion="polite" style={{ color: authColors.fg }}>{mcpEditor.status}</Text>}
           {mcpEditor.tools && <ScrollView style={{ maxHeight: 100, flexGrow: 0 }}>
             <Text style={{ color: authColors.fg }}>
@@ -6313,17 +6208,52 @@ export default function App() {
             </Text>
           </ScrollView>}
           <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
-            {[
-              ['mobile_save_config', 'save_mcp_config'],
-              ['mobile_query_refresh_tools', 'query_mcp_tools'],
-            ].map(([label, action]) => <TouchableOpacity key={action} disabled={!mcpEditor.loaded || mcpEditor.pending}
-              onPressIn={tapHaptic} onPress={() => requestMCP(action, action === 'save_mcp_config' ? mcpEditor.text : undefined)}>
+            {(mcpEditor.setup ? mcpEditor.candidate != null ?
+              [['mobile_mcp_setup_apply', 'apply_mcp_import', mcpEditor.candidate]] :
+              [['mobile_mcp_setup_validate', 'prepare_mcp_import', mcpEditor.notes], ['mobile_mcp_setup_generate', 'draft_mcp_import', mcpEditor.notes]] :
+              [['mobile_save_config', 'save_mcp_config', mcpEditor.text], ['mobile_query_refresh_tools', 'query_mcp_tools']])
+              .map(([label, action, value]) => <TouchableOpacity key={action} disabled={!mcpEditor.loaded || mcpEditor.pending}
+                onPressIn={tapHaptic} onPress={() => requestMCP(action, value, mcpEditor.team)}>
               <Text style={[styles.authLink, { color: authColors.primary, opacity: mcpEditor.pending ? 0.55 : 1 }]}>{uiText(label)}</Text>
             </TouchableOpacity>)}
+            <TouchableOpacity disabled={!mcpEditor.loaded || mcpEditor.pending} onPressIn={tapHaptic}
+              onPress={() => setMCPEditor(previous => ({ ...previous, setup: !previous.setup, candidate: null, status: '' }))}>
+              <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText(mcpEditor.setup ? 'mobile_mcp_json_editor' : 'mobile_mcp_setup')}</Text>
+            </TouchableOpacity>
             <TouchableOpacity onPressIn={tapHaptic} onPress={closeMCPEditor}>
               <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_close')}</Text>
             </TouchableOpacity>
           </View>
+        </KeyboardAvoidingView>}
+      </NativeModalMotion>
+
+      <NativeModalMotion visible={!!scheduleAuth && !isLocked}>
+        {scheduleAuth && <KeyboardAvoidingView behavior="height"
+          style={[styles.modalCard, styles.authCard, nativeRadius, { backgroundColor: authColors.surface, borderColor: authColors.border }]}>
+          <Text accessibilityRole="header" style={[styles.debugModalTitle, { color: authColors.fg }]}>
+            {uiText(scheduleAuth.dispatch ? 'mobile_automation_dispatch' : scheduleAuth.deleting ? 'mobile_delete_schedule' : 'mobile_automation_review')}
+          </Text>
+          <ScrollView style={{ maxHeight: 210 }}>
+            <Text selectable style={{ color: authColors.fg }}>{scheduleAuth.summary}</Text>
+          </ScrollView>
+          <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]}
+            value={schedulePassword} onChangeText={setSchedulePassword} secureTextEntry autoCapitalize="none" autoCorrect={false}
+            autoComplete="off" importantForAutofill="no" accessibilityLabel={uiText('mobile_automation_keyring_password')}
+            placeholder={uiText('mobile_automation_keyring_password')} placeholderTextColor={authColors.muted} />
+          <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]}
+            disabled={!schedulePassword} onPressIn={tapHaptic} onPress={() => {
+              const request = { ...scheduleAuth.request, secret: schedulePassword };
+              setScheduleAuth(null);
+              setSchedulePassword('');
+              sendRequest(request).catch(() => addTermuxLog(uiText('mobile_automation_failed'), 'error'));
+            }}>
+            <Text style={[styles.btnTextBlack, { color: authColors.onPrimary }]}>
+              {uiText(scheduleAuth.deleting ? 'mobile_delete_schedule' : 'mobile_ide_save')}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPressIn={tapHaptic} onPress={() => { setScheduleAuth(null); setSchedulePassword(''); }}>
+            <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_cancel')}</Text>
+          </TouchableOpacity>
         </KeyboardAvoidingView>}
       </NativeModalMotion>
 

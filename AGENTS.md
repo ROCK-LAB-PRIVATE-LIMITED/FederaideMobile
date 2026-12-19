@@ -22,8 +22,7 @@ Use public Fedlite behavior and configuration as the source of truth for
 harness features. Keep display-only adaptations downstream. The existing
 `show_image` tool is a Mobile extension. Keep provider and tool metadata in
 Fedlite. Report missing metadata upstream rather than maintaining a second
-set of instructions for agents. Leave scheduler integration for a future
-Fedlite release.
+set of instructions for agents. Use Fedlite to validate scheduler grants, run background jobs, and launch contractor processes.
 
 ## Localization
 

@@ -16,8 +16,7 @@ function newForm(config, kind, agent) {
   const connection = config.fedvoice_connection?.endpoint ? config.fedvoice_connection :
     speech?.provider === 'fedvoice' ? speech : dictation?.provider === 'fedvoice' ? dictation : null;
   const shared = { kind, agent, team: config.team, agents: config.agents || [],
-    sharedKey: config.elevenlabs_shared_key, key: '', clearKey: false,
-    hasElevenLabsReference: config.reference_agents?.includes(agent) };
+    sharedKey: config.elevenlabs_shared_key, key: '', clearKey: false };
   if (kind === 'fedvoice') {
     const stored = speechRoutes.fedvoice || (speech?.provider === 'fedvoice' ? speech : null);
     const profile = { ...baseProfile, ...(stored || connection), provider: 'fedvoice',
@@ -45,9 +44,7 @@ export function useVoice(native, sendRequest, relay) {
   const [busy, setBusy] = useState(false);
   const previewRequest = useRef('');
   const pendingDrafts = useRef(new Map());
-  const pendingReferences = useRef(new Map());
   const voiceDraft = useRef(null);
-  const openingWav = useRef(false);
   const requests = useRef(0);
   const config = useRef(null);
   const enabled = useRef(false);
@@ -354,11 +351,6 @@ export function useVoice(native, sendRequest, relay) {
       return true;
     }
     pendingDrafts.current.delete(message.id);
-    const reference = pendingReferences.current.get(message.id);
-    if (reference) {
-      pendingReferences.current.delete(message.id);
-      native.deleteVoiceAudio(reference).catch(() => {});
-    }
     switch (message.action) {
       case 'voice_preview':
       case 'voice_draft':
@@ -425,11 +417,6 @@ export function useVoice(native, sendRequest, relay) {
         });
         break;
       case 'voice_speak': {
-        if (message.reference_agent && config.current?.team === message.team) {
-          const name = message.reference_agent;
-          config.current.reference_agents = [...new Set([...(config.current.reference_agents || []), name])];
-          setForm(previous => previous?.agent === name ? { ...previous, hasElevenLabsReference: true } : previous);
-        }
         const playback = finishPlayback(message.id);
         if (playback?.paragraph) paragraphPending.current = false;
         const current = playback?.epoch === playbackEpoch.current && AppState.currentState === 'active' &&
@@ -485,13 +472,12 @@ export function useVoice(native, sendRequest, relay) {
       setForm(previous => previous && { ...previous, error: 'voice_failed' });
     });
   }
-  function runPreview(action, operation, sourcePath) {
+  function runPreview(action, operation) {
     if (!form || busy) return;
     if (action === 'voice_draft') discardDraft();
     const id = nextID();
     const identity = { name: form.agent, path: form.team, session_id: context.current.session };
     if (action === 'voice_draft') pendingDrafts.current.set(id, identity);
-    if (sourcePath) pendingReferences.current.set(id, sourcePath);
     previewRequest.current = { id, ...identity };
     setBusy(true);
     setForm(previous => previous && { ...previous, error: '', accepted: false,
@@ -500,39 +486,13 @@ export function useVoice(native, sendRequest, relay) {
     stopSpeech();
     sendRequest({ action, operation, ...identity, ...(voiceDraft.current ? { call_id: voiceDraft.current.call_id } : {}),
       settings: voiceSettings(form), purge: form.clearKey,
-      text: operation === 'reference' || operation === 'elevenlabs_reference' ? '' : form.design.sample,
-      config: operation === 'design' ? form.design.instructions : '',
-      source_path: sourcePath }, undefined, id).catch(() => {
-      if (sourcePath) {
-        pendingReferences.current.delete(id);
-        native.deleteVoiceAudio(sourcePath).catch(() => {});
-      }
+      text: form.design.sample, config: operation === 'design' ? form.design.instructions : '' }, undefined, id).catch(() => {
       if (previewRequest.current?.id !== id) return;
       previewRequest.current = '';
       pendingDrafts.current.delete(id);
       setBusy(false);
       setForm(previous => previous && { ...previous, error: 'voice_failed', activity: '' });
     });
-  }
-  async function chooseWav() {
-    if (!form || busy || openingWav.current) return;
-    const scope = context.current;
-    openingWav.current = true;
-    setBusy(true);
-    try {
-      const path = await native.pickVoiceWav();
-      if (path && alive.current && scope === context.current) {
-        runPreview('voice_draft', 'reference', path);
-        return;
-      }
-      if (path) await native.deleteVoiceAudio(path);
-      setBusy(false);
-    } catch (_) {
-      setBusy(false);
-      setForm(previous => previous && { ...previous, error: 'voice_reference_invalid' });
-    } finally {
-      openingWav.current = false;
-    }
   }
   function clearVoiceDraft() {
     if (form?.activity === 'mobile_voice_generating') {
@@ -543,7 +503,7 @@ export function useVoice(native, sendRequest, relay) {
     setForm(previous => previous && { ...previous, draftReady: false, activity: '' });
   }
   return { form, setForm, busy, select, save, close, stopSpeech, speak, queueParagraphs, dictate, receive, open, reset, publish,
-    runPreview, chooseWav, clearVoiceDraft, setEnabled };
+    runPreview, clearVoiceDraft, setEnabled };
 }
 
 export function VoicePanel({ voice, colors, radius, haptic }) {
@@ -652,9 +612,6 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
           }, { multiline: true, maxLength: 1000, placeholder: uiText('mobile_voice_description_example') })}
           <View style={styles.row}>
             {button(uiText('mobile_voice_preview'), preview, false, busy || !canPreview)}
-            {button(uiText('mobile_voice_choose_wav'), voice.chooseWav, false, busy || !canPreview)}
-            {form.hasElevenLabsReference && button(uiText('mobile_voice_use_elevenlabs_reference'),
-              () => voice.runPreview('voice_draft', 'elevenlabs_reference'), false, busy || !canPreview)}
             {form.draftReady && button(uiText('mobile_voice_accept_preview'), () => voice.runPreview('voice_draft_accept'), true)}
             {form.activity === 'mobile_voice_generating' && button(uiText('mobile_cancel'), voice.clearVoiceDraft, false, false)}
           </View>

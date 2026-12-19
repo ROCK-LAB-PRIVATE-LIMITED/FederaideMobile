@@ -53,6 +53,19 @@ export const liteCommands = () => `
                 if (!team) return false;
                 sendToBridge({ action: 'switch_team', path: team.path });
             }],
+            [['/contractors'], ${scriptText('mobile_automation_contractors')}, arg => openContractors(arg)],
+            [['/schedule'], ${scriptText('mobile_automation_schedules')}, arg => {
+                if (arg) return false;
+                openSchedulesModal();
+            }],
+            [['/background'], ${scriptText('mobile_automation_background')}, arg => {
+                if (arg) return false;
+                openBackgroundSessions();
+            }],
+            [['/dispatch_permissions'], ${scriptText('mobile_automation_dispatch')}, arg => {
+                if (arg) return false;
+                openDispatchPolicy();
+            }],
             [['/mcp'], ${scriptText('mobile_lite_mcp')}, runMcpCommand],
             [['/mode'], ${scriptText('mobile_lite_set_mode')}, setModeFromCommand],
             [['/safe'], ${scriptText('mobile_lite_mode_safe')}, () => sendToBridge({ action: 'set_mode', mode: 'PLAN' })],

@@ -334,6 +334,11 @@ func (b *bridge) toolOutput(req request) event {
 	}
 	if match != "" {
 		result["content"] = match
+		if rawMatch != "" && rawMatch != match {
+			preview := toolOutputImages.ReplaceAllString(rawMatch, "")
+			preview = toolOutputDataURLs.ReplaceAllString(preview, "")
+			result["preview_text"] = recoveredOutputPreview(req.Operation, preview)
+		}
 		if req.WithMedia {
 			var images []string
 			for _, tag := range toolMediaReferences.FindAllStringSubmatch(rawMatch, -1) {
@@ -343,4 +348,31 @@ func (b *bridge) toolOutput(req request) event {
 		}
 	}
 	return result
+}
+
+func recoveredOutputPreview(tool, text string) string {
+	lines := 3
+	switch tool {
+	case "run_terminal_command", "resume_terminal_command", "resume_background_terminal", "background_terminal_job":
+		lines = 1
+		if strings.HasPrefix(text, "[TERMINAL PAUSED") {
+			_, text, _ = strings.Cut(text, "\nIntermediate Output:\n")
+			text, _, _ = strings.Cut(text, "\n\nCall ")
+			text, _, _ = strings.Cut(text, "\n\nAvailable Actions:")
+		}
+		text = strings.TrimPrefix(text, "OUTPUT:\n")
+		if before, after, ok := strings.Cut(text, "\nEXIT_ERROR:"); ok && !strings.Contains(strings.TrimRight(after, "\r\n"), "\n") {
+			text = before
+		}
+	}
+	text = strings.TrimRight(text, "\n\r")
+	end := len(text)
+	for range lines {
+		at := strings.LastIndexByte(text[:end], '\n')
+		if at < 0 {
+			return text
+		}
+		end = at
+	}
+	return text[end+1:]
 }

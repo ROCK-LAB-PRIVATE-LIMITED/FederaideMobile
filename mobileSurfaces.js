@@ -47,6 +47,10 @@ export const mobileSurfaces = `
         .tool-collection[data-level="compact"] > .tool-collection-entries > .tool-activity[data-level="compact"] > .tool-heading {
             display: none;
         }
+        .tool-collection[data-level="compact"][data-tool="search_web"] > .tool-collection-entries {
+            display: none;
+        }
+        .tool-activity[data-level="compact"][data-terminal-output="true"] .tool-changes { display: none; }
         .tool-call-number { flex: none; font-variant-numeric: tabular-nums; color: var(--text-dim); }
         .tool-collection-summary { min-width: 0; color: var(--text-main); }
 
