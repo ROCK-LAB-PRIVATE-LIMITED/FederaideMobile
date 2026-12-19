@@ -201,12 +201,18 @@ func TestBackgroundSessionKeepsTranscriptAndApprovalIsolated(t *testing.T) {
 		return true
 	})
 	id := sm.CurrentSessionID()
-	if result := b.background(request{Action: "background_send", SessionID: id, Text: "wait until running"}); result["ok"] == true {
-		t.Fatal("queued session accepted a message")
+	if result := b.background(request{Action: "background_send", SessionID: id, Value: id, Text: "wait until running"}); result["ok"] == true || result["value"] != id {
+		t.Fatalf("queued interjection was accepted or lost its session: %v", result)
 	}
 	b.hooks.StartBackgroundChat(sm)
 	hooks.OnAIMessageDelta("Rita", "Background only")
-	if result := b.background(request{Action: "background_send", SessionID: id, Text: "Additional context"}); result["ok"] != true {
+	before := b.background(request{Action: "background_sessions", SessionID: id})["sessions"].([]event)[0]["items"].([]event)
+	hooks.OnAIMessageDelta("Rita", "Background only, longer")
+	after := b.background(request{Action: "background_sessions", SessionID: id})["sessions"].([]event)[0]["items"].([]event)
+	if len(after) != 1 || before[0]["seq"] != after[0]["seq"] || after[0]["content"] != "Background only, longer" {
+		t.Fatalf("streaming changed the transcript item's identity: %v -> %v", before, after)
+	}
+	if result := b.background(request{Action: "background_send", SessionID: id, Value: id, Text: "Additional context"}); result["ok"] != true || result["value"] != id {
 		t.Fatal(result)
 	}
 	if text := <-got; text != "Additional context" {

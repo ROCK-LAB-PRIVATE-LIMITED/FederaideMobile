@@ -2681,3 +2681,7 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_automation_resume_target","Resume {tool} · {reference}","{tool} আবার চালু করুন · {reference}","{tool} फिर से शुरू करें · {reference}"
 "mobile_background_needs_attention","A background chat needs your input.","পটভূমির একটি চ্যাটে আপনার ইনপুট দরকার।","एक पृष्ठभूमि चैट को आपका इनपुट चाहिए।"
 "mobile_background_finished","A background chat finished.","পটভূমির একটি চ্যাট শেষ হয়েছে।","एक पृष्ठभूमि चैट पूरी हुई।"
+"mobile_background_main_chat","Main chat","মূল চ্যাট","मुख्य चैट"
+"mobile_background_loading","Loading background chat…","পটভূমির চ্যাট লোড হচ্ছে…","बैकग्राउंड चैट लोड हो रही है…"
+"mobile_schedule_biometric","Authorize with biometrics","বায়োমেট্রিক দিয়ে অনুমোদন করুন","बायोमेट्रिक से अनुमति दें"
+"mobile_schedule_use_password","Use master password","মাস্টার পাসওয়ার্ড ব্যবহার করুন","मास्टर पासवर्ड इस्तेमाल करें"

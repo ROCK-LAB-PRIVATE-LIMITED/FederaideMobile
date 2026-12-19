@@ -101,11 +101,21 @@ type backgroundSession struct {
 	id, team, title, agent, prompt, state string
 	send                                  func(string) bool
 	items                                 []event
+	nextItem                              uint64
 	pending                               map[string]event
 }
 
+func (s *backgroundSession) appendItem(item event) {
+	s.nextItem++
+	item["seq"] = s.nextItem
+	s.items = append(s.items, item)
+	if len(s.items) > 160 {
+		s.items = append([]event(nil), s.items[len(s.items)-160:]...)
+	}
+}
+
 func (s *backgroundSession) snapshot() event {
-	items := append([]event(nil), s.items...)
+	items := append([]event{}, s.items...)
 	pending := make([]event, 0, len(s.pending))
 	for _, item := range s.pending {
 		pending = append(pending, item)
@@ -145,22 +155,21 @@ func (h *bridgeHooks) OpenBackgroundChat(sm *session.SessionManager, title, prom
 			call, _ := item["call_id"].(string)
 			delete(s.pending, call)
 		case "ai_delta":
-			if n := len(s.items); n > 0 && s.items[n-1]["type"] == "ai_delta" {
+			if n := len(s.items); n > 0 && s.items[n-1]["type"] == "ai_delta" && s.items[n-1]["agent"] == item["agent"] {
+				item["seq"] = s.items[n-1]["seq"]
 				s.items[n-1] = item
 			} else {
-				s.items = append(s.items, item)
+				s.appendItem(item)
 			}
 		case "tool_preview":
-			if n := len(s.items); n > 0 && s.items[n-1]["type"] == "tool_preview" && s.items[n-1]["tool_name"] == item["tool_name"] {
+			if n := len(s.items); n > 0 && s.items[n-1]["type"] == "tool_preview" && s.items[n-1]["tool_name"] == item["tool_name"] && s.items[n-1]["agent"] == item["agent"] {
+				item["seq"] = s.items[n-1]["seq"]
 				s.items[n-1] = item
 			} else {
-				s.items = append(s.items, item)
+				s.appendItem(item)
 			}
-		case "tool_call", "tool_result", "tool_error", "log", "ai_start", "ai_end":
-			s.items = append(s.items, item)
-		}
-		if len(s.items) > 160 {
-			s.items = append([]event(nil), s.items[len(s.items)-160:]...)
+		case "tool_call", "tool_result", "tool_error", "log", "notice", "ai_start", "ai_end":
+			s.appendItem(item)
 		}
 		h.backgroundMu.Unlock()
 		if notify {
@@ -248,10 +257,12 @@ func (b *bridge) background(req request) event {
 		s := h.backgroundSessions[req.SessionID]
 		text := strings.TrimSpace(req.Text)
 		if s == nil || s.team != team || s.state != "running" || s.send == nil || text == "" || len(text) > 8192 || !s.send(text) {
-			return failure("automation_invalid", nil)
+			result := failure("automation_invalid", nil)
+			result["value"] = req.Value
+			return result
 		}
-		s.items = append(s.items, event{"type": "user", "content": b.engine.RedactChatText(text)})
-		return event{"ok": true}
+		s.appendItem(event{"type": "user", "content": b.engine.RedactChatText(text)})
+		return event{"ok": true, "value": req.Value}
 	}
 	var sessions []event
 	for i := len(h.backgroundOrder) - 1; i >= 0; i-- {

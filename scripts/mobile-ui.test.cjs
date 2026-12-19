@@ -1963,3 +1963,143 @@ test('contractors can be deleted directly from the shared list with an in-app co
         assert.equal(notifications.at(-1), 'Contractor deleted.');
     `);
 });
+
+test('background chats switch on the main surface while preserving foreground and per-session drafts', () => {
+    const evaluate = surface('automationView', 'liteBridge');
+    evaluate(`
+        let activeInteraction = null;
+        const approval = [];
+        document.addEventListener = () => {};
+        chatInput.value = 'unsent foreground draft';
+        chatContainer.scrollTop = 40;
+        function isChatFollowing() { return false; }
+        function toggleDrawer() {}
+        function showToolModal(message) { approval.push(message); }
+        function toolDisplayName(name) { return name; }
+        function createChatBubble(role, sender, color, parent) {
+            const block = parent.appendChild(document.createElement('article'));
+            block.role = role;
+            return block.appendChild(document.createElement('div')).appendChild(document.createElement('div'));
+        }
+        function renderBubbleContent(body, content) { body.textContent = content; }
+        function makeToolRow(item, parent) {
+            const row = parent.appendChild(document.createElement('section'));
+            row.name = item.tool_name;
+            return { row };
+        }
+        function finishSearchRow(entry, failed) { entry.row.textContent = failed ? 'failed' : 'successful'; }
+        function flushBackgroundRequest() {
+            const queued = [...timers.values()];
+            timers.clear();
+            queued.forEach(callback => callback());
+            return requests.at(-1);
+        }
+        chatContainer.style.getPropertyValue = () => '';
+    `);
+    evaluate(evaluate('automationView()'));
+    evaluate(`
+        const running = { id: 'scheduled', title: 'Scheduled report', agent: 'Rita', state: 'waiting' };
+        const dispatch = { id: 'dispatched', title: 'Team dispatch', agent: 'Mateo', state: 'running' };
+        const first = { ...running, prompt: 'Generate a report', items: [
+            { seq: 1, type: 'ai_delta', content: 'Ready', agent: 'Rita' },
+            { seq: 2, type: 'tool_call', tool_name: 'search_web', agent: 'Rita' },
+            { seq: 3, type: 'tool_result', tool_name: 'search_web', agent: 'Rita', summary: 'private result' },
+        ], pending: [{ type:'clarification', call_id: 'question', agent: 'Rita', question: 'Which year?' }] };
+        function reply(req, sessions, team = '/team') {
+            receiveAutomation({ action: 'background_sessions', value: req.value, ok: true, team, sessions });
+        }
+        updateAutomationScope('/team', 'foreground');
+        reply(flushBackgroundRequest(), [dispatch, running]);
+        assert.equal(backgroundBadge.textContent, 2);
+        assert.equal(backgroundBadge.dataset.waiting, 'true');
+        backgroundBadge.onclick();
+        assert.equal(backgroundChat.hidden, false);
+        const loading = flushBackgroundRequest();
+        assert.equal(loading.session_id, running.id);
+        reply(loading, [dispatch, first]);
+        assert.equal(backgroundTranscript.children[0].role, 'user');
+        const replyBubble = backgroundTranscript.children[1];
+        assert.equal(replyBubble.children[0].children[0].textContent, 'Ready');
+        assert.equal(backgroundTranscript.children[2].textContent, 'successful');
+        assert.equal(backgroundInput.hidden, true);
+        document.getElementById('background-pending').children[0].onclick();
+        assert.equal(approval[0].call_id, 'question');
+        assert.equal(approval[0].background, true);
+        backgroundToggle.onclick();
+        backgroundInput.value = 'background draft';
+        backgroundSelection.value = dispatch.id;
+        backgroundSelection.onchange();
+        const other = flushBackgroundRequest();
+        assert.equal(other.session_id, dispatch.id);
+        reply(loading, [first]);
+        assert.equal(backgroundSelected, dispatch.id);
+        reply(other, [running, { ...dispatch, items: [], pending: [] }]);
+        assert.equal(backgroundInput.hidden, true);
+        backgroundSelection.value = running.id;
+        backgroundSelection.onchange();
+        reply(flushBackgroundRequest(), [dispatch, first]);
+        backgroundToggle.onclick();
+        assert.equal(backgroundInput.value, 'background draft');
+        backgroundSend.onclick();
+        assert.equal(requests.at(-1).session_id, running.id);
+        assert.equal(requests.at(-1).text, 'background draft');
+        receiveAutomation({ action: 'background_send', value: running.id, ok: false, error: 'retry' });
+        assert.equal(backgroundInput.value, 'background draft');
+        backgroundSend.onclick();
+        receiveAutomation({ action: 'background_send', value: running.id, ok: true });
+        assert.equal(backgroundInput.value, '');
+        document.getElementById('background-main').onclick();
+        assert.equal(backgroundChat.hidden, true);
+        assert.equal(chatInput.value, 'unsent foreground draft');
+        assert.equal(chatContainer.scrollTop, 40);
+        assert.ok(!requests.some(request => ['get_current_chat', 'load_session', 'new_session'].includes(request.action)));
+    `);
+});
+
+test('schedule review submits only after biometrics or an explicitly entered master password', async () => {
+    const evaluate = surface('liteBridge');
+    const app = read('App.js');
+    const submit = app.slice(app.indexOf('  const submitScheduleReview ='), app.indexOf('  const nextSecretRequest ='));
+    evaluate(`
+        const active = { team: '/team', session: 'foreground' };
+        const currentModeScope = { current: active }, passwordRef = { current: 'unlocked-master' };
+        const scheduleReview = { current: null }, requestSequence = { current: 0 };
+        let fallback = false, biometric, supplied = 0;
+        const setScheduleBusy = () => {}, setSchedulePassword = () => {}, setScheduleError = () => {};
+        const setScheduleFallback = value => { fallback = value; };
+        function closeScheduleReview() { scheduleReview.current = null; }
+        function openReview() {
+            scheduleReview.current = { authorization: { request: { action: 'save_schedule', path: '/team' } }, scope: active };
+        }
+        const LocalAuthentication = {
+            authenticateAsync(options) {
+                assert.equal(options.disableDeviceFallback, true);
+                assert.equal(options.biometricsSecurityLevel, 'strong');
+                supplied++;
+                return new Promise(resolve => { biometric = resolve; });
+            },
+        };
+        const sendRequest = async (request, password, id) => requests.push({ request, password, id });
+        openReview();
+    `);
+    evaluate(submit);
+    let authorization = evaluate('submitScheduleReview()');
+    evaluate(`assert.equal(requests.length, 0); biometric({ success: false });`);
+    await authorization;
+    evaluate(`assert.equal(fallback, true); assert.equal(requests.length, 0);`);
+    await evaluate("submitScheduleReview('typed-master')");
+    evaluate(`
+        assert.equal(requests[0].request.secret, 'typed-master');
+        assert.equal(requests[0].password, 'unlocked-master');
+        assert.equal(supplied, 1);
+        openReview();
+    `);
+    authorization = evaluate('submitScheduleReview()');
+    evaluate(`biometric({ success: true });`);
+    await authorization;
+    evaluate(`assert.equal(requests[1].request.secret, 'unlocked-master'); openReview();`);
+    authorization = evaluate('submitScheduleReview()');
+    evaluate(`currentModeScope.current = { ...active, session: 'different-chat' }; biometric({ success: true });`);
+    await authorization;
+    evaluate(`assert.equal(requests.length, 2); assert.equal(scheduleReview.current, null);`);
+});

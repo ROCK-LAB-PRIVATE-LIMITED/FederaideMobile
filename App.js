@@ -21,6 +21,7 @@ import { nativeApplicationVersion } from 'expo-application';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useShareIntent } from 'expo-share-intent';
+import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
 import { htmlText, scriptText, uiText, uiLanguage, setUILanguage } from './uiText';
@@ -648,7 +649,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         .mode-execute { background: rgba(218, 96, 87, 0.15); color: var(--brand-red); border: 1px solid var(--brand-red); }
 
         /* Chat Stream */
-        #chat-container {
+        :is(#chat-container, #background-transcript) {
             flex: 1 1 0%;
             height: 0;
             min-height: 0;
@@ -674,6 +675,25 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             gap: 12px;
             position: relative;
         }
+
+        #background-chat { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+        #background-chat[hidden], #background-chat [hidden] { display: none; }
+        .background-chat-open > :is(#chat-container, #input-dock, #terminal-panel),
+        .background-chat-open :is(#btn-header-new-chat, #btn-header-abort, #btn-header-termux) { display: none; }
+        #background-transcript { margin: 0; padding-block: .75rem; mask-image: none; -webkit-mask-image: none; }
+        #background-chat-nav, #background-actions {
+            padding: .4rem 1rem;
+            display: flex; flex-wrap: wrap; gap: .45rem; align-items: center;
+        }
+        #background-selection { width: auto; flex: 1; min-width: 9rem; text-overflow: ellipsis; }
+        #background-chat-state { color: var(--text-muted); font-size: .85em; }
+        #btn-background-sessions[data-waiting="true"] { color: var(--brand-orange); }
+        #background-pending { display: flex; flex-wrap: wrap; gap: .45rem; max-height: 28vh; overflow-y: auto; }
+        #background-pending fieldset { flex: 1 0 100%; min-width: 0; }
+        #background-actions { padding-bottom: max(.65rem, env(safe-area-inset-bottom)); }
+        #background-interject { flex: 1 1 10rem; font: inherit; padding: .6rem; resize: none; }
+        #background-transcript > .background-line { color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+        #background-transcript > .tool-activity { flex-shrink: 0; }
 
         a:any-link { color: var(--brand-primary); }
         .welcome-hero {
@@ -729,14 +749,14 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             --corner-start: 16px;
             --corner-end: 4px;
         }
-        #chat-container[data-alignment="both_left"] .message-block,
-        #chat-container[data-alignment="agents_right"] .user-block {
+        :is(#chat-container, #background-transcript)[data-alignment="both_left"] .message-block,
+        :is(#chat-container, #background-transcript)[data-alignment="agents_right"] .user-block {
             align-self: flex-start;
             --corner-start: 4px;
             --corner-end: 16px;
         }
-        #chat-container[data-alignment="both_right"] .message-block,
-        #chat-container[data-alignment="agents_right"] .ai-block {
+        :is(#chat-container, #background-transcript)[data-alignment="both_right"] .message-block,
+        :is(#chat-container, #background-transcript)[data-alignment="agents_right"] .ai-block {
             align-self: flex-end;
             --corner-start: 16px;
             --corner-end: 4px;
@@ -1472,13 +1492,21 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
                 <span>${htmlText("mobile_task_schedules")}</span>
             </button>
-            <button class="tray-action-btn" id="btn-tray-contractors">${htmlText("mobile_automation_contractors")}</button>
+            <button class="tray-action-btn" id="btn-tray-contractors">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4h4a2 2 0 0 1 2 2v1h3a2 2 0 0 1 2 2v3H3V9a2 2 0 0 1 2-2h3V6a2 2 0 0 1 2-2zm0 3h4V6h-4zm-7 7h7v2h4v-2h7v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span>${htmlText("mobile_automation_contractors")}</span>
+            </button>
+            <button class="tray-action-btn" id="btn-tray-background">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5l-4 4v-4H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm1 4v2h12V7zm0 4v2h8v-2z"/></svg>
+                <span>${htmlText('mobile_automation_background')}</span>
+            </button>
             <button class="tray-action-btn" id="btn-tray-teams">
                 <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
                 <span>${htmlText("mobile_team_workspaces")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-mcp">
-                <svg viewBox="0 0 24 24"><path d="M16 7V3h-2v4h-4V3H8v4H6c-1.1 0-2 .9-2 2v5c0 3.31 2.69 6 6 6v3h4v-3c3.31 0 6-2.69 6-6V9c0-1.1-.9-2-2-2h-2zm0 7c0 2.21-1.79 4-4 4s-4-1.79-4-4V9h8v5z"/></svg>
+                <!-- MCP logo from the official Model Context Protocol Go SDK. -->
+                <svg aria-hidden="true" viewBox="0 0 180 180" style="fill:none" stroke="currentColor" stroke-width="12" stroke-linecap="round"><path d="M18 84.8528L85.8822 16.9706C95.2548 7.59798 110.451 7.59798 119.823 16.9706V16.9706C129.196 26.3431 129.196 41.5391 119.823 50.9117L68.5581 102.177"/><path d="M69.2652 101.47L119.823 50.9117C129.196 41.5391 144.392 41.5391 153.765 50.9117L154.118 51.2652C163.491 60.6378 163.491 75.8338 154.118 85.2063L92.7248 146.6C89.6006 149.724 89.6006 154.789 92.7248 157.913L105.331 170.52"/><path d="M102.853 33.9411L52.6482 84.1457C43.2756 93.5183 43.2756 108.714 52.6482 118.087V118.087C62.0208 127.459 77.2167 127.459 86.5893 118.087L136.794 67.8822"/></svg>
                 <span>${htmlText("mobile_mcp_servers")}</span>
             </button>
             <button class="tray-action-btn" id="btn-tray-directory">
@@ -1553,6 +1581,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 </div>
             </div>
         </div>
+
+        ${automationPanels('background')}
 
         <section id="terminal-panel" hidden aria-label="${htmlText('mobile_lite_terminal')}">
             <div class="terminal-heading">
@@ -4109,7 +4139,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         function receiveVoiceState(msg) {
             dictationEnabled = msg.dictation === true;
             speakingAgents = new Set(msg.speech || []);
-            for (const button of chatContainer.querySelectorAll('.message-voice')) {
+            for (const button of document.querySelectorAll('#chat-container .message-voice, #background-transcript .message-voice')) {
                 button.hidden = !speakingAgents.has(button.dataset.agent);
             }
             const status = document.getElementById('voice-dictation-status');
@@ -4128,7 +4158,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             let button;
             if (msg.pending) {
                 const text = msg.text.trim();
-                const buttons = Array.from(chatContainer.querySelectorAll('.message-voice'));
+                const buttons = Array.from(document.querySelectorAll('#chat-container .message-voice, #background-transcript .message-voice'));
                 button = msg.bubble ? buttons.find(item => item.dataset.voiceBubble === msg.bubble) :
                     buttons.reverse().find(item => item.dataset.agent === msg.agent && item.voiceBody.voiceText.trim().startsWith(text));
                 if (!button) return;
@@ -4190,10 +4220,12 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             return chatContainer.scrollHeight - chatContainer.scrollTop - chatContainer.clientHeight < 85;
         }
 
-        function createChatBubble(role, sender, color) {
-            hideWelcomeHero();
-            isChatEmpty = false;
-            updateNewChatButtonState();
+        function createChatBubble(role, sender, color, surface = chatContainer) {
+            if (surface === chatContainer) {
+                hideWelcomeHero();
+                isChatEmpty = false;
+                updateNewChatButtonState();
+            }
             const block = document.createElement('article');
             const user = role === 'user';
             block.className = 'message-block ' + (user ? 'user-block' : 'ai-block');
@@ -4232,7 +4264,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
 
             card.append(head, body);
             block.appendChild(card);
-            chatContainer.appendChild(block);
+            surface.appendChild(block);
             return body;
         }
 
@@ -5008,7 +5040,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             sendToBridge({
                 action: 'tool_response', call_id: msg.call_id, approved, response,
             });
-            toolDecision(msg, approved);
+            if (msg.background) requestBackground();
+            else toolDecision(msg, approved);
             cancelInteraction(msg.call_id);
         }
 
@@ -5191,12 +5224,10 @@ export default function App() {
   const [gitRemoteForm, setGitRemoteForm] = useState(null);
   const [scheduleAuth, setScheduleAuth] = useState(null);
   const [schedulePassword, setSchedulePassword] = useState('');
-  useEffect(() => {
-    if (isLocked) {
-      setScheduleAuth(null);
-      setSchedulePassword('');
-    }
-  }, [isLocked]);
+  const scheduleReview = useRef(null);
+  const [scheduleFallback, setScheduleFallback] = useState(false);
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [scheduleError, setScheduleError] = useState('');
   const [embeddingKeyForm, setEmbeddingKeyForm] = useState(null);
   const [mcpEditor, setMCPEditor] = useState(null);
   const mcpEditorRequest = useRef('');
@@ -5226,6 +5257,7 @@ export default function App() {
   const appearanceVisible = useRef(false);
   const chatMediaViewerVisible = useRef(false);
   const terminalVisible = useRef(false);
+  const backgroundVisible = useRef(false);
 
   // Catch unhandled JS errors and show them on-screen
   useEffect(() => {
@@ -5282,6 +5314,64 @@ export default function App() {
     if (!password) return;
     await TermuxNative.sendToLite(JSON.stringify({ ...request, id, password }));
   }, []);
+  const closeScheduleReview = useCallback(() => {
+    const review = scheduleReview.current;
+    scheduleReview.current = null;
+    if (review?.biometric) LocalAuthentication.cancelAuthenticate().catch(() => {});
+    setScheduleAuth(null);
+    setSchedulePassword('');
+    setScheduleFallback(false);
+    setScheduleBusy(false);
+    setScheduleError('');
+  }, []);
+  useEffect(() => { if (isLocked) closeScheduleReview(); }, [isLocked, closeScheduleReview]);
+
+  const submitScheduleReview = async (masterPassword) => {
+    const review = scheduleReview.current;
+    const password = passwordRef.current;
+    const scopeMatches = () => currentModeScope.current?.team === review.scope.team &&
+      currentModeScope.current?.session === review.scope.session;
+    if (!review || review.busy || !password) return;
+    if (!scopeMatches()) { closeScheduleReview(); return; }
+    review.busy = true;
+    setScheduleBusy(true);
+    setScheduleError('');
+    let secret = masterPassword;
+    try {
+      if (masterPassword === undefined) {
+        review.biometric = true;
+        const result = await LocalAuthentication.authenticateAsync({
+          promptMessage: uiText('mobile_schedule_biometric'),
+          cancelLabel: uiText('mobile_schedule_use_password'),
+          fallbackLabel: uiText('mobile_schedule_use_password'),
+          disableDeviceFallback: true,
+          biometricsSecurityLevel: 'strong',
+          requireConfirmation: true,
+        }).catch(() => null);
+        review.biometric = false;
+        if (scheduleReview.current !== review) return;
+        if (!result?.success) {
+          setScheduleFallback(true);
+          return;
+        }
+        secret = password;
+      }
+      if (scheduleReview.current !== review || passwordRef.current !== password) return;
+      if (!scopeMatches()) { closeScheduleReview(); return; }
+      review.requestID = String(++requestSequence.current);
+      setSchedulePassword('');
+      await sendRequest({ ...review.authorization.request, secret }, password, review.requestID);
+    } catch (_) {
+      review.requestID = '';
+      if (scheduleReview.current === review) setScheduleError(uiText('mobile_automation_failed'));
+    } finally {
+      if (scheduleReview.current === review && !review.requestID) {
+        review.busy = false;
+        setScheduleBusy(false);
+      }
+    }
+  };
+
   const nextSecretRequest = useCallback(() => String(++requestSequence.current), []);
   const secrets = useManagedSecrets(sendRequest, nextSecretRequest);
   const { close: closeSecrets, receive: receiveSecrets, open: openSecrets } = secrets;
@@ -5297,6 +5387,7 @@ export default function App() {
 
   const resetDeviceAuth = useCallback(() => {
     currentModeScope.current = null;
+    backgroundVisible.current = false;
     clearPendingUnlock();
     deviceAuthAttempt.current = null;
     TermuxNative.cancelDeviceAuthentication().catch(() => {});
@@ -5662,6 +5753,21 @@ export default function App() {
           if (passwordRef.current && message.ok && message.status?.team && message.status?.session_id) {
             const { team, session_id: session, mode } = message.status;
             currentModeScope.current = { team, session, mode };
+            if (scheduleReview.current && (scheduleReview.current.scope.team !== team || scheduleReview.current.scope.session !== session)) {
+              closeScheduleReview();
+            }
+          }
+          if (message.id && message.id === scheduleReview.current?.requestID) {
+            if (message.ok) closeScheduleReview();
+            else {
+              scheduleReview.current.requestID = '';
+              scheduleReview.current.busy = false;
+              setScheduleBusy(false);
+              setScheduleError(bridgeError(message.code));
+              if (message.code === 'automation_password') setScheduleFallback(true);
+              else webEvents(message).forEach(relayToWeb);
+              return;
+            }
           }
           if (message.action === 'set_mode' && message.code === 'mode_context_changed') {
             relayToWeb({ type: 'notice', content: uiText('mobile_device_auth_mode_context') });
@@ -5728,6 +5834,8 @@ export default function App() {
           }
         }
         receiveVoice(message);
+        if (message.type === 'schedule_proposal_cancelled' &&
+            scheduleReview.current?.authorization.request.call_id === message.call_id) closeScheduleReview();
         if (message.type === 'background_notice' && message.team === currentModeScope.current?.team && AppState.currentState !== 'active') {
           triggerBackgroundNotification(message.agent,
             uiText(message.state === 'waiting' ? 'mobile_background_needs_attention' : 'mobile_background_finished'),
@@ -5802,7 +5910,7 @@ export default function App() {
       passwordRef.current = '';
       resetDeviceAuth();
     };
-  }, [webViewToken, clearPendingUnlock, resetDeviceAuth, addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveSecrets, receiveVoice, speakVoice, queueVoiceParagraphs, resetVoice]);
+  }, [webViewToken, clearPendingUnlock, resetDeviceAuth, addTermuxLog, relayMedia, relayToWeb, sendRequest, receiveSecrets, receiveVoice, speakVoice, queueVoiceParagraphs, resetVoice, closeScheduleReview]);
 
   function dismissGitRemote() {
     if (!gitRemoteForm) return;
@@ -5866,6 +5974,10 @@ export default function App() {
         closeSecrets();
         return true;
       }
+      if (scheduleReview.current) {
+        if (!scheduleReview.current.requestID) closeScheduleReview();
+        return true;
+      }
       if (voice.form) {
         if (!voice.busy) voice.close();
         return true;
@@ -5894,6 +6006,10 @@ export default function App() {
         webViewRef.current?.injectJavaScript('hideTerminal(); true;');
         return true;
       }
+      if (backgroundVisible.current) {
+        webViewRef.current?.injectJavaScript('closeBackgroundChat(); true;');
+        return true;
+      }
       webViewRef.current?.injectJavaScript(`
         if (typeof closeModals === 'function') closeModals();
         if (typeof toggleDrawer === 'function') toggleDrawer(false);
@@ -5902,7 +6018,7 @@ export default function App() {
       return false;
     });
     return () => backHandler.remove();
-  }, [embeddingKeyForm, gitRemoteForm, mcpEditor, closeMCPEditor, closeSecrets, secrets.panel, relayToWeb, voice.form, voice.busy, voice.close]);
+  }, [embeddingKeyForm, gitRemoteForm, mcpEditor, closeMCPEditor, closeSecrets, closeScheduleReview, secrets.panel, relayToWeb, voice.form, voice.busy, voice.close]);
 
   useEffect(() => {
     if (!hasShareIntent || isInitializing || isLocked || !shareIntent) return;
@@ -5983,9 +6099,10 @@ export default function App() {
 
       if (parsed.type === '_schedule_authorize') {
         const authorization = scheduleAuthorization(parsed);
-        if (authorization) {
-          setSchedulePassword('');
-          setScheduleAuth(current => current || authorization);
+        const scope = currentModeScope.current;
+        if (authorization && scope?.team === authorization.request.path && !scheduleReview.current) {
+          scheduleReview.current = { authorization, scope };
+          setScheduleAuth(authorization);
         }
         return;
       }
@@ -6037,6 +6154,10 @@ export default function App() {
 
       if (parsed.type === '_terminal_visibility') {
         terminalVisible.current = parsed.visible === true;
+        return;
+      }
+      if (parsed.type === '_background_visibility') {
+        backgroundVisible.current = parsed.visible === true;
         return;
       }
 
@@ -6236,22 +6357,23 @@ export default function App() {
           <ScrollView style={{ maxHeight: 210 }}>
             <Text selectable style={{ color: authColors.fg }}>{scheduleAuth.summary}</Text>
           </ScrollView>
-          <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]}
+          {scheduleError ? <Text accessibilityLiveRegion="polite" style={{ color: authColors.fg }}>{scheduleError}</Text> : null}
+          {scheduleFallback && <TextInput style={[styles.passwordInput, nativeRadius, { color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]}
             value={schedulePassword} onChangeText={setSchedulePassword} secureTextEntry autoCapitalize="none" autoCorrect={false}
-            autoComplete="off" importantForAutofill="no" accessibilityLabel={uiText('mobile_automation_keyring_password')}
-            placeholder={uiText('mobile_automation_keyring_password')} placeholderTextColor={authColors.muted} />
+            editable={!scheduleBusy} autoFocus
+            autoComplete="off" importantForAutofill="no" accessibilityLabel={uiText('mobile_master_password')}
+            placeholder={uiText('mobile_master_password')} placeholderTextColor={authColors.muted} />}
           <TouchableOpacity style={[styles.btn, styles.btnSave, nativeRadius, { backgroundColor: authColors.primary }]}
-            disabled={!schedulePassword} onPressIn={tapHaptic} onPress={() => {
-              const request = { ...scheduleAuth.request, secret: schedulePassword };
-              setScheduleAuth(null);
-              setSchedulePassword('');
-              sendRequest(request).catch(() => addTermuxLog(uiText('mobile_automation_failed'), 'error'));
-            }}>
+            disabled={scheduleBusy || (scheduleFallback && !schedulePassword)} onPressIn={tapHaptic}
+            onPress={() => submitScheduleReview(scheduleFallback ? schedulePassword : undefined)}>
             <Text style={[styles.btnTextBlack, { color: authColors.onPrimary }]}>
-              {uiText(scheduleAuth.deleting ? 'mobile_delete_schedule' : 'mobile_ide_save')}
+              {uiText(!scheduleFallback ? 'mobile_schedule_biometric' : scheduleAuth.deleting ? 'mobile_delete_schedule' : 'mobile_ide_save')}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity onPressIn={tapHaptic} onPress={() => { setScheduleAuth(null); setSchedulePassword(''); }}>
+          {!scheduleFallback && <TouchableOpacity disabled={scheduleBusy} onPressIn={tapHaptic} onPress={() => setScheduleFallback(true)}>
+            <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_schedule_use_password')}</Text>
+          </TouchableOpacity>}
+          <TouchableOpacity disabled={scheduleBusy} onPressIn={tapHaptic} onPress={closeScheduleReview}>
             <Text style={[styles.authLink, { color: authColors.primary }]}>{uiText('mobile_cancel')}</Text>
           </TouchableOpacity>
         </KeyboardAvoidingView>}

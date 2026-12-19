@@ -633,9 +633,9 @@ export const chatActivity = () => `
             entry.tail.textContent = lines?.slice(-3).join('\\n') || '';
         }
 
-        function makeToolRow(msg) {
+        function makeToolRow(msg, surface = chatContainer) {
             const args = msg.arguments || {};
-            hideWelcomeHero();
+            if (surface === chatContainer) hideWelcomeHero();
             const row = document.createElement('section');
             row.className = 'tool-activity';
             row.dataset.terminalOutput = String(isTerminalTool(msg.tool_name) || msg.tool_name === 'background_terminal_job');
@@ -686,8 +686,8 @@ export const chatActivity = () => `
             toolRowEntries.set(row, entry);
             setToolLevel(entry, defaultToolDisplay);
             bindToolGesture(entry, setToolLevel);
-            const follow = isChatFollowing();
-            chatContainer.appendChild(row);
+            const follow = surface === chatContainer && isChatFollowing();
+            surface.appendChild(row);
             if (paramsTrack && toolParamVisibility && toolParamResize && typeof paramsTrack.animate === 'function') {
                 paramsTrack.className = 'tool-params-track';
                 toolParamScroll.set(paramsViewport, entry);

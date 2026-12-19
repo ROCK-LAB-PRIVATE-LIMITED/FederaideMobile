@@ -1,6 +1,6 @@
 import { htmlText, scriptText, scriptTextMap } from './uiText';
 
-export const automationPanels = () => `
+export const automationPanels = (surface) => surface === 'background' ? backgroundChatPanel() : `
     <div id="automation-modal" class="modal-overlay">
         <div class="modal-dialog">
             <h2 id="automation-title"></h2>
@@ -12,6 +12,25 @@ export const automationPanels = () => `
     </div>
 `;
 
+const backgroundChatPanel = () => `
+    <section id="background-chat" hidden aria-label="${htmlText('mobile_automation_background')}">
+        <div id="background-chat-nav">
+            <button class="modal-btn btn-secondary" type="button" id="background-main">${htmlText('mobile_background_main_chat')}</button>
+            <select class="form-control" id="background-selection" aria-label="${htmlText('mobile_automation_background')}"></select>
+            <span id="background-chat-state" role="status"></span>
+        </div>
+        <div id="background-transcript"></div>
+        <div id="background-pending"></div>
+        <div id="background-actions">
+            <button class="modal-btn btn-secondary" type="button" id="background-toggle" aria-controls="background-interject"
+                aria-expanded="false">${htmlText('mobile_automation_toggle_input')}</button>
+            <textarea class="form-control" id="background-interject" rows="2" maxlength="8192"
+                aria-label="${htmlText('mobile_automation_message')}" hidden></textarea>
+            <button class="modal-btn btn-primary" type="button" id="background-send" hidden>${htmlText('mobile_automation_send')}</button>
+        </div>
+    </section>
+`;
+
 export const automationView = () => `
     const automationText = ${scriptTextMap('mobile_automation_')};
     const automationModal = document.getElementById('automation-modal');
@@ -19,19 +38,34 @@ export const automationView = () => `
     const backgroundBadge = document.getElementById('btn-background-sessions');
     let automationPanel = '', automationDraft = null, scheduleProposal = null;
     let automationRequest = 0, backgroundTimer, backgroundSelected = '';
-    let backgroundInputVisible = false, backgroundSnapshot = [], pendingBackgroundOpen = '';
+    const backgroundChat = document.getElementById('background-chat');
+    const backgroundTranscript = document.getElementById('background-transcript');
+    const backgroundSelection = document.getElementById('background-selection');
+    const backgroundInput = document.getElementById('background-interject');
+    const backgroundToggle = document.getElementById('background-toggle');
+    const backgroundSend = document.getElementById('background-send');
+    let backgroundOpen = false, backgroundInputVisible = false, backgroundSnapshot = [], pendingBackgroundOpen = '';
+    let backgroundSequence = 0, backgroundRequest = '', backgroundLoaded = '', foregroundScroll = 0;
+    const backgroundDrafts = new Map(), backgroundScroll = new Map(), backgroundSends = new Map();
+    const backgroundRows = new Map();
     let automationTeam = '', automationSession = '';
     function updateAutomationScope(team, session) {
         if (team && team !== automationTeam) {
             closeAutomation();
+            closeBackgroundChat();
             backgroundSnapshot = [];
-            backgroundSelected = '';
-            pendingBackgroundOpen = '';
+            backgroundSelected = pendingBackgroundOpen = backgroundRequest = backgroundLoaded = '';
+            backgroundDrafts.clear();
+            backgroundScroll.clear();
+            backgroundSends.clear();
+            backgroundRows.clear();
+            backgroundTranscript.replaceChildren();
             backgroundBadge.hidden = true;
             backgroundBadge.style.display = 'none';
             requestBackground();
-        } else if (session && session !== automationSession && scheduleProposal) {
-            closeAutomation();
+        } else if (session && session !== automationSession) {
+            if (scheduleProposal) closeAutomation();
+            closeBackgroundChat();
         }
         if (team) automationTeam = team;
         if (session) automationSession = session;
@@ -90,17 +124,42 @@ export const automationView = () => `
     }
     document.getElementById('automation-close').onclick = closeAutomation;
     document.getElementById('btn-tray-contractors').onclick = () => { toggleDrawer(false); openContractors(); };
-    backgroundBadge.onclick = openBackgroundSessions;
+    document.getElementById('btn-tray-background').onclick = () => { toggleDrawer(false); openBackgroundSessions(); };
+    backgroundBadge.onclick = () => openBackgroundSessions(
+        backgroundSnapshot.find(session => session.state === 'waiting')?.id || backgroundSelected);
+    document.getElementById('background-main').onclick = closeBackgroundChat;
+    backgroundSelection.onchange = () => selectBackgroundChat(backgroundSelection.value);
+    backgroundToggle.onclick = () => {
+        backgroundInputVisible = !backgroundInputVisible;
+        renderBackground();
+        if (backgroundInputVisible) backgroundInput.focus();
+        else backgroundToggle.focus();
+    };
+    backgroundSend.onclick = sendBackgroundMessage;
+    backgroundInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            sendBackgroundMessage();
+        }
+    });
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && automationModal.style.display === 'flex' && !activeInteraction) {
             event.preventDefault();
             closeAutomation();
+        } else if (event.key === 'Escape' && backgroundOpen && !activeInteraction) {
+            event.preventDefault();
+            closeBackgroundChat();
         }
-        if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'x' &&
+        if (event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'x' &&
+            backgroundOpen && !backgroundToggle.hidden && !activeInteraction) {
+            event.preventDefault();
+            backgroundToggle.click();
+        } else if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'x' &&
             !window.getSelection()?.toString() &&
             document.activeElement?.selectionStart === document.activeElement?.selectionEnd) {
             event.preventDefault();
-            if (automationPanel === 'background') closeAutomation();
+            if (backgroundOpen) closeBackgroundChat();
             else openBackgroundSessions();
         }
     });
@@ -333,9 +392,43 @@ export const automationView = () => `
         })));
         automationButton(automationText.back, openDispatchPolicy);
     }
-    function openBackgroundSessions() {
-        if (automationPanel !== 'background') closeAutomation();
-        automationTitle('background', automationText.background);
+    function rememberBackgroundPosition() {
+        if (!backgroundSelected || backgroundLoaded !== backgroundSelected) return;
+        backgroundDrafts.set(backgroundSelected, backgroundInput.value);
+        const remaining = backgroundTranscript.scrollHeight - backgroundTranscript.scrollTop - backgroundTranscript.clientHeight;
+        backgroundScroll.set(backgroundSelected, remaining < 40 ? null : backgroundTranscript.scrollTop);
+    }
+    function closeBackgroundChat() {
+        if (!backgroundOpen) return;
+        rememberBackgroundPosition();
+        backgroundOpen = false;
+        backgroundInputVisible = false;
+        backgroundInput.blur();
+        backgroundChat.hidden = true;
+        document.getElementById('app-main').classList.toggle('background-chat-open', false);
+        chatContainer.scrollTop = foregroundScroll ?? chatContainer.scrollHeight;
+        appWebView?.postMessage(JSON.stringify({ type: '_background_visibility', visible: false }));
+    }
+    function openBackgroundSessions(sessionID) {
+        if (!backgroundOpen) {
+            closeAutomation();
+            foregroundScroll = isChatFollowing() ? null : chatContainer.scrollTop;
+            chatInput.blur();
+            backgroundChat.hidden = false;
+            document.getElementById('app-main').classList.toggle('background-chat-open', true);
+            backgroundOpen = true;
+            appWebView?.postMessage(JSON.stringify({ type: '_background_visibility', visible: true }));
+        }
+        selectBackgroundChat(typeof sessionID === 'string' ? sessionID : backgroundSelected);
+    }
+    function selectBackgroundChat(id) {
+        rememberBackgroundPosition();
+        if (id !== backgroundSelected) {
+            backgroundSelected = id;
+            backgroundInputVisible = false;
+            backgroundInput.blur();
+        }
+        backgroundInput.value = backgroundDrafts.get(id) || '';
         renderBackground();
         requestBackground();
     }
@@ -343,80 +436,140 @@ export const automationView = () => `
         if (backgroundTimer) return;
         backgroundTimer = setTimeout(() => {
             backgroundTimer = null;
-            const selection = automationPanel === 'background' ? backgroundSelected : '';
-            sendToBridge({ action: 'background_sessions', session_id: selection, value: selection });
+            const selection = backgroundOpen ? backgroundSelected : '';
+            const value = String(++backgroundSequence);
+            backgroundRequest = value;
+            sendToBridge({ action: 'background_sessions', session_id: selection, value });
         }, 130);
     }
-    function renderBackground() {
-        if (automationPanel !== 'background') return;
-        const previous = document.getElementById('background-transcript');
-        const atBottom = !previous || previous.scrollHeight - previous.scrollTop - previous.clientHeight < 30;
-        const scroll = previous?.scrollTop || 0;
-        let view = backgroundSnapshot.find(s => s.id === backgroundSelected);
-        if (!view && backgroundSnapshot.length) {
-            if (backgroundSelected && pendingBackgroundOpen === backgroundSelected) return;
-            backgroundSelected = backgroundSnapshot[0].id;
-            view = backgroundSnapshot[0];
-            requestBackground();
+    function sendBackgroundMessage() {
+        const id = backgroundSelected, draft = backgroundInput.value;
+        if (!backgroundOpen || backgroundInput.hidden || !draft.trim() || backgroundSends.has(id)) return;
+        backgroundSends.set(id, draft);
+        backgroundSend.disabled = true;
+        sendToBridge({ action: 'background_send', session_id: id, value: id, text: draft.trim() });
+    }
+    function renderBackgroundMessages(view) {
+        const previous = backgroundLoaded === view.id;
+        const remaining = backgroundTranscript.scrollHeight - backgroundTranscript.scrollTop - backgroundTranscript.clientHeight;
+        const scroll = previous && remaining >= 40 ? backgroundTranscript.scrollTop : previous ? null : backgroundScroll.get(view.id);
+        if (!previous) {
+            backgroundRows.clear();
+            backgroundTranscript.replaceChildren();
+            backgroundLoaded = view.id;
         }
-        if (!view) {
-            automationBody.replaceChildren();
-            automationNode('p', automationText.no_background);
-            return;
-        }
-        let selection = document.getElementById('background-selection');
-        let transcript = previous;
-        if (!selection) {
-            selection = automationField(automationBody, automationText.background, '', 'select');
-            selection.id = 'background-selection';
-            selection.onchange = () => {
-                backgroundSelected = selection.value;
-                backgroundInputVisible = false;
-                renderBackground();
-                requestBackground();
-            };
-            transcript = automationNode('div', '');
-            transcript.id = 'background-transcript';
-            transcript.style.cssText = 'max-height:42vh;overflow:auto;overflow-wrap:anywhere;';
-            automationNode('div', '').id = 'background-pending';
-            const input = automationField(automationBody, automationText.message, '', 'textarea');
-            input.maxLength = 8192;
-            input.id = 'background-interject';
-            const toggle = automationButton(automationText.toggle_input, () => {
-                backgroundInputVisible = !backgroundInputVisible;
-                renderBackground();
-                if (backgroundInputVisible) input.focus();
-            });
-            toggle.id = 'background-toggle';
-            const send = automationButton(automationText.send, () => {
-                if (!input.value.trim()) return;
-                sendToBridge({ action: 'background_send', session_id: backgroundSelected, text: input.value.trim() });
-                input.value = '';
-            });
-            send.id = 'background-send';
-        }
-        selection.replaceChildren();
-        for (const session of backgroundSnapshot) {
-            automationNode('option', session.title + ' · ' + automationText[session.state], selection).value = session.id;
-        }
-        selection.value = view.id;
-        transcript.replaceChildren();
-        if (view.prompt) automationNode('p', view.prompt, transcript);
+        backgroundTranscript.dataset.alignment = chatContainer.dataset.alignment || '';
+        backgroundTranscript.style.setProperty('--message-width', chatContainer.style.getPropertyValue('--message-width'));
+        backgroundTranscript.style.setProperty('--user-accent', chatContainer.style.getPropertyValue('--user-accent'));
+        const rows = view.prompt ? [{ type: 'user', content: view.prompt, seq: 'prompt' }] : [];
+        const tools = new Map();
         for (const item of view.items || []) {
-            if (item.type === 'ai_delta') {
-                const paragraph = automationNode('div', '', transcript);
-                paragraph.className = 'message-content';
-                paragraph.innerHTML = renderMarkdownText(item.content);
-            } else if (item.summary || item.content || item.tool_name) {
-                const description = item.tool_name === 'search_web'
-                    ? (item.type === 'tool_result' || item.type === 'tool_error' ? searchOutcome(item.search_failed || item.type === 'tool_error') : '')
-                    : contractorOutput(item.tool_name, item.summary) || item.text || item.content;
-                const line = automationNode('p', [item.tool_name ? toolDisplayName(item.tool_name) : '', description].filter(Boolean).join(' · '), transcript);
-                line.style.whiteSpace = 'pre-wrap';
+            const key = JSON.stringify([item.agent, item.tool_name]);
+            if (item.type === 'tool_call') {
+                const row = { ...item };
+                const queue = tools.get(key) || [];
+                queue.push(row);
+                tools.set(key, queue);
+                rows.push(row);
+            } else if (['tool_preview', 'tool_result', 'tool_error'].includes(item.type)) {
+                const queue = tools.get(key);
+                const row = queue?.[0];
+                if (row) {
+                    if (item.type === 'tool_preview') row.text = item.text;
+                    else {
+                        row.result = item;
+                        queue.shift();
+                        if (!queue.length) tools.delete(key);
+                    }
+                } else if (item.type !== 'tool_preview' || item.tool_name !== 'search_web') {
+                    rows.push({ ...item, result: item.type !== 'tool_preview' ? item : null });
+                }
+            } else if (['ai_delta', 'user', 'log', 'notice'].includes(item.type)) {
+                rows.push(item);
             }
         }
-        transcript.scrollTop = atBottom ? transcript.scrollHeight : scroll;
+        const seen = new Set();
+        for (const [index, item] of rows.entries()) {
+            const key = item.seq ?? index;
+            seen.add(key);
+            let row = backgroundRows.get(key);
+            if (!row) {
+                if (item.tool_name) {
+                    const entry = makeToolRow({ ...item, silent: true }, backgroundTranscript);
+                    row = { entry, node: entry.row };
+                } else if (item.type === 'ai_delta' || item.type === 'user') {
+                    const body = createChatBubble(item.type === 'user' ? 'user' : 'agent', item.agent || view.agent, item.color, backgroundTranscript);
+                    row = { body, node: body.parentElement.parentElement };
+                } else {
+                    const node = automationNode('p', item.content, backgroundTranscript);
+                    node.className = 'background-line';
+                    row = { node };
+                }
+                backgroundRows.set(key, row);
+            }
+            const atIndex = backgroundTranscript.children[index];
+            if (atIndex && atIndex !== row.node) backgroundTranscript.insertBefore(row.node, atIndex);
+            if (row.body && row.content !== item.content) {
+                renderBubbleContent(row.body, item.content || '', true);
+                row.content = item.content;
+            } else if (row.entry) {
+                const result = item.result;
+                const output = item.tool_name === 'search_web' ? '' : result?.summary || item.text || '';
+                const failed = result?.type === 'tool_error' || result?.search_failed;
+                const state = result ? failed ? 'error' : 'success' : view.state === 'complete' ? 'paused' : 'running';
+                const signature = JSON.stringify([state, output]);
+                if (row.signature !== signature) {
+                    row.signature = signature;
+                    const entry = row.entry;
+                    if (result && item.tool_name === 'search_web') finishSearchRow(entry, failed);
+                    else {
+                        setToolStatus(entry, state, state === 'running' ? ${scriptText('mobile_lite_tool_running')} : '');
+                        entry.result = { name: item.tool_name, silent: true, failed };
+                        renderToolResult(entry, output);
+                    }
+                }
+            }
+        }
+        for (const [key, row] of backgroundRows) {
+            if (!seen.has(key)) {
+                row.node.remove();
+                backgroundRows.delete(key);
+            }
+        }
+        backgroundTranscript.scrollTop = scroll ?? backgroundTranscript.scrollHeight;
+    }
+    function renderBackground() {
+        if (!backgroundOpen) return;
+        const view = backgroundSnapshot.find(s => s.id === backgroundSelected);
+        const state = document.getElementById('background-chat-state');
+        const optionsKey = JSON.stringify(backgroundSnapshot.map(s => [s.id, s.title, s.state]));
+        if (backgroundSelection.dataset.key !== optionsKey) {
+            backgroundSelection.dataset.key = optionsKey;
+            backgroundSelection.replaceChildren();
+            for (const session of backgroundSnapshot) {
+                automationNode('option', session.title + ' · ' + automationText[session.state], backgroundSelection).value = session.id;
+            }
+        }
+        backgroundSelection.value = view?.id || '';
+        state.textContent = view ? (view.items ? [view.agent, automationText[view.state]].filter(Boolean).join(' · ') : ${scriptText('mobile_background_loading')})
+            : pendingBackgroundOpen || !backgroundSnapshot.length && !backgroundRequest ? ${scriptText('mobile_background_loading')} : automationText.no_background;
+        const canSend = view?.state === 'running' || view?.state === 'waiting';
+        backgroundToggle.hidden = !canSend;
+        backgroundToggle.setAttribute('aria-expanded', String(!!canSend && backgroundInputVisible));
+        backgroundInput.hidden = backgroundSend.hidden = !canSend || !backgroundInputVisible;
+        backgroundSend.disabled = backgroundSends.has(backgroundSelected);
         const pending = document.getElementById('background-pending');
+        if (!view?.items && backgroundLoaded !== backgroundSelected) {
+            backgroundTranscript.replaceChildren();
+            backgroundRows.clear();
+            backgroundLoaded = '';
+        }
+        if (!view?.items) {
+            pending.replaceChildren();
+            pending.dataset.key = '';
+            return;
+        }
+        renderBackgroundMessages(view);
         const interactions = view.pending || [];
         const pendingKey = view.id + ':' + interactions.map(item => item.call_id).sort().join(',');
         if (pending.dataset.key !== pendingKey) {
@@ -456,18 +609,14 @@ export const automationView = () => `
                 }, pending);
             }
         }
-        const canSend = view.state === 'running' || view.state === 'waiting';
-        document.getElementById('background-toggle').hidden = !canSend;
-        document.getElementById('background-send').hidden = !canSend || !backgroundInputVisible;
-        document.getElementById('background-interject').parentElement.hidden = !canSend || !backgroundInputVisible;
     }
     function receiveAutomation(msg) {
         if (msg.type === 'background_changed') { if (msg.team === automationTeam) requestBackground(); return; }
         if (msg.type === 'background_notice' || msg.type === 'background_open') {
             if (msg.team !== automationTeam) return;
             if (msg.type === 'background_open') {
-                backgroundSelected = pendingBackgroundOpen = msg.session_id;
-                openBackgroundSessions();
+                pendingBackgroundOpen = msg.session_id;
+                openBackgroundSessions(msg.session_id);
             } else {
                 const status = msg.state === 'waiting' ? ${scriptText('mobile_background_needs_attention')} : ${scriptText('mobile_background_finished')};
                 showNotice([msg.agent, status].filter(Boolean).join(' · '));
@@ -488,22 +637,41 @@ export const automationView = () => `
             return;
         }
         if (msg.action === 'background_sessions') {
-            if (msg.team !== automationTeam) return;
-            if (automationPanel === 'background' && msg.value !== backgroundSelected && backgroundSelected) {
-                requestBackground();
-                return;
+            if (msg.team !== automationTeam || msg.value !== backgroundRequest) return;
+            const incoming = msg.sessions || [];
+            const wanted = incoming.find(session => session.id === backgroundSelected);
+            if (wanted && !wanted.items) {
+                const previous = backgroundSnapshot.find(session => session.id === wanted.id);
+                if (previous?.items) Object.assign(wanted, { items: previous.items, pending: previous.pending });
             }
-            backgroundSnapshot = msg.sessions || [];
-            pendingBackgroundOpen = '';
-            const count = backgroundSnapshot.filter(session => session.state !== 'complete').length;
+            backgroundSnapshot = incoming;
+            const count = incoming.filter(session => session.state !== 'complete').length;
+            const waiting = incoming.filter(session => session.state === 'waiting').length;
             backgroundBadge.hidden = !count;
             backgroundBadge.textContent = count || '';
             backgroundBadge.style.display = count ? '' : 'none';
+            backgroundBadge.dataset.waiting = String(waiting > 0);
+            backgroundBadge.setAttribute('aria-label', [automationText.background, count, waiting ? automationText.waiting + ' ' + waiting : ''].filter(Boolean).join(' · '));
+            if (pendingBackgroundOpen) pendingBackgroundOpen = '';
+            if (backgroundOpen && !wanted) {
+                const next = incoming.find(session => session.state === 'waiting') ||
+                    incoming.find(session => session.state !== 'complete') || incoming[0];
+                if (next) { selectBackgroundChat(next.id); return; }
+            }
+            if (backgroundOpen && wanted && !wanted.items) requestBackground();
             renderBackground();
             return;
         }
         if (msg.action === 'background_send') {
-            if (!msg.ok) showNotice(msg.error, false);
+            const id = msg.value;
+            const draft = backgroundSends.get(id);
+            backgroundSends.delete(id);
+            if (msg.ok && draft !== undefined) {
+                if (backgroundDrafts.get(id) === draft) backgroundDrafts.delete(id);
+                if (backgroundSelected === id && backgroundInput.value === draft) backgroundInput.value = '';
+            }
+            if (!msg.ok) showNotice(msg.error);
+            renderBackground();
             requestBackground();
             return;
         }
