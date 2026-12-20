@@ -11,7 +11,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
@@ -95,7 +95,7 @@ func (h *bridgeHooks) OnVoiceReply(agent config.AgentConfig, text string, snapsh
 	if h.voiceReplies == nil {
 		h.voiceReplies = make(map[string]voiceReply)
 	}
-	h.voiceReplies[agent.Name] = voiceReply{fedvoice.SpokenText(text), snapshot}
+	h.voiceReplies[agent.Name] = voiceReply{voxfederaide.SpokenText(text), snapshot}
 	h.mu.Unlock()
 	h.emit(event{"type": "voice_reply", "agent": agent.Name, "content": text})
 }

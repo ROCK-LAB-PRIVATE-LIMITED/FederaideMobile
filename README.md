@@ -18,6 +18,7 @@ Chat with AI agents on Android, give them a workspace, and review their work fro
 - Use the mode pill beside Send to control what agents can do. Chats start in **Safe** mode. Raise permissions when you want an agent to make changes or run commands.
 - In **Inner Life**, inspect an agent’s mood, drives, and relationships when those features are enabled. Use **MCP Servers** to connect additional tools.
 - Hold a tool row to expand one level. Tap it to collapse one level. Consecutive finished calls to the same tool by the same agent show a count and any failures in compact view, including in saved chats.
+- With a hardware keyboard, Mobile uses the same function keys as Fedlite. Use **F6** to cycle views and hold **F12** to dictate. The colored indicators beside Send show background terminals, contractors, and chats. A spinning ring shows work or recent shell output, and a dashed ring marks queued work or a request waiting for you.
 
 ## Search past conversations
 
@@ -43,15 +44,21 @@ the composer. If an older install has embeddings turned off, run
 - In the file browser, open **Actions → Git** to inspect changes and diffs, stage files, commit, manage branches, or work with a remote. Use **Actions** to work with selected files and folders or show hidden entries.
 - Tap the terminal icon in the top bar to open the Termux shell. Use **Show in chat** to keep the same shell inline. Install the prebuilt Go toolchain with `fpkg install go`. [Toolchain releases](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FedPackages/releases)
 
+## Contractors and scheduled tasks
+
+Open **Contractors** or run `/contractors`. The app looks for harnesses on the bundled Termux `PATH`, including Termux’s package directory and `~/.local/bin`. Install and authenticate the harness in the app terminal. You can also enter an absolute path inside Termux. **Test and save** checks the configured executable and protocol from the chosen folder. After saving, grant the named contractor tool in the agent’s tool settings.
+
+Open **Task schedules** or run `/schedule`. Choose the agent, local time, working folder, and allowed tools. New schedules run once and start with only web search selected. Saving or deleting a schedule requires the keystore password. The scheduler runs while the unlocked app’s bridge is running. Open `/background` to review live sessions and pending approvals or send a message to a running session. Use `/dispatch_permissions` to set the tools, memory, and affect permissions for each sending team.
+
 ## Speak and listen
 
 Open **Voice** just above **Global Settings**. The switch beside it pauses speech and dictation and keeps your settings.
 
-- **Speak a draft.** In **Dictation**, choose **FedVoice** or **ElevenLabs**, configure the provider, and save. Hold **Send** until the second pulse, speak, and release. Review the text in the composer and tap **Send**.
-- **Attach video and audio.** Mobile samples video into PNG frames for vision-capable agents, including when Voice is off. Audio from attachments is transcribed through FedVoice only when Voice is on and the agent uses FedVoice for dictation.
-- **Listen to an agent.** In **Agent speech**, select an agent and a speech provider, then save. Tap the play button beside the agent’s name to hear a reply. You can also enable automatic playback per agent. Generated audio can be replayed from the device’s cache for up to 24 hours.
+- **Speak a draft.** In **Dictation**, choose **VoxFederaide** or **ElevenLabs**, configure the provider, and save. Hold **Send** until the second pulse, speak, and release. Review the text in the composer and tap **Send**.
+- **Attach video and audio.** Mobile samples video into PNG frames for vision-capable agents, including when Voice is off. Audio from attachments is transcribed through VoxFederaide only when Voice is on and the agent uses VoxFederaide for dictation.
+- **Listen to an agent.** In **Agent speech**, select an agent and a speech provider, then save. Tap the play button beside the agent’s name to hear a reply. You can also enable automatic playback per agent. The app caches up to one complete synthesized reply per agent and speech provider for up to 24 hours.
 - **Use ElevenLabs.** Enter the team API key from either Voice tab. Speech and dictation share the key. Leave **Voice ID** blank for automatic selection, or enter the ID of a voice you saved in ElevenLabs. Check the provider’s pricing and usage terms for your account. [ElevenLabs plans](https://elevenlabs.io/pricing)
-- **Use a voice server on your network.** Choose FedVoice, enter its server URL and account token, and select an existing server voice or transcription model. VoxCPM2 can use the agent’s current affect to guide delivery. [Voice server setup](docs/VOICE_SERVERS.md)
+- **Use a voice server on your network.** Choose VoxFederaide, enter its server URL and account token, and design a new voice with VoxFederaide or select an existing server voice or transcription model. VoxCPM2 can use the agent’s current affect to guide delivery. [Voice server setup](docs/VOICE_SERVERS.md)
 
 ## Personalize the app
 

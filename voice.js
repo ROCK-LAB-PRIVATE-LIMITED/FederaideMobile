@@ -13,17 +13,17 @@ function newForm(config, kind, agent) {
   const speech = config.speech?.[agent];
   const dictation = config.dictation?.[agent];
   const speechRoutes = config.speech_routes?.[agent] || {};
-  const connection = config.fedvoice_connection?.endpoint ? config.fedvoice_connection :
-    speech?.provider === 'fedvoice' ? speech : dictation?.provider === 'fedvoice' ? dictation : null;
+  const connection = config.voxfederaide_connection?.endpoint ? config.voxfederaide_connection :
+    speech?.provider === 'voxfederaide' ? speech : dictation?.provider === 'voxfederaide' ? dictation : null;
   const shared = { kind, agent, team: config.team, agents: config.agents || [],
     sharedKey: config.elevenlabs_shared_key, key: '', clearKey: false };
-  if (kind === 'fedvoice') {
-    const stored = speechRoutes.fedvoice || (speech?.provider === 'fedvoice' ? speech : null);
-    const profile = { ...baseProfile, ...(stored || connection), provider: 'fedvoice',
-      endpoint: stored?.endpoint || connection?.endpoint || config.fedvoice_default || '',
+  if (kind === 'voxfederaide') {
+    const stored = speechRoutes.voxfederaide || (speech?.provider === 'voxfederaide' ? speech : null);
+    const profile = { ...baseProfile, ...(stored || connection), provider: 'voxfederaide',
+      endpoint: stored?.endpoint || connection?.endpoint || config.voxfederaide_default || '',
       voice: stored?.voice || '', language: stored?.language || '', auto: !!stored?.auto, affect: !!stored?.affect,
       has_key: stored?.has_key ?? !!connection?.has_key,
-      speech_enabled: speech?.provider === 'fedvoice' && !speech.disabled };
+      speech_enabled: speech?.provider === 'voxfederaide' && !speech.disabled };
     return { ...shared, profile,
       originalEndpoint: profile.endpoint, originalAccount: profile.account, key: '', design: { sample: voiceSample(), instructions: '' } };
   }
@@ -31,7 +31,7 @@ function newForm(config, kind, agent) {
     const profile = { ...baseProfile, ...dictation };
     return { ...shared, profile, originalEndpoint: profile.endpoint, originalAccount: profile.account,
       dictationRoutes: config.dictation_routes?.[agent] || {},
-      fedVoiceConnection: { ...baseProfile, ...connection, endpoint: connection?.endpoint || config.fedvoice_default || '' } };
+      voxFederaideConnection: { ...baseProfile, ...connection, endpoint: connection?.endpoint || config.voxfederaide_default || '' } };
   }
   const stored = speechRoutes.elevenlabs || (speech?.provider === 'elevenlabs' ? speech : null);
   const profile = { ...baseProfile, provider: 'elevenlabs', endpoint: elevenLabsSpeechDefault,
@@ -64,7 +64,7 @@ export function useVoice(native, sendRequest, relay) {
   const notice = useCallback((code) => relay({ type: 'voice_notice', text: uiText('mobile_' + code) }), [relay]);
   const publish = useCallback((recordingNow = !!recording.current && !recording.current.starting) => {
     const error = dictationError.current;
-    relay({ type: 'voice_state', recording: recordingNow, busy: !!dictating.current,
+    relay({ type: 'voice_state', recording: recordingNow, capture_id: recordingNow ? recording.current.id : '', busy: !!dictating.current,
       dictation: enabled.current && !!config.current?.dictation?.[context.current.agent]?.provider,
       text: error ? uiText('mobile_' + error) : recordingNow ? uiText('mobile_voice_recording_now') :
         dictating.current ? uiText('mobile_voice_transcribing') : '', error: !!error,
@@ -117,6 +117,7 @@ export function useVoice(native, sendRequest, relay) {
   const cancelDictation = useCallback(() => {
     const wasRecording = recording.current;
     recording.current = null;
+    if (wasRecording?.spectrumTimer !== undefined) clearTimeout(wasRecording.spectrumTimer);
     endDictation(dictating.current, true);
     dictationError.current = '';
     if (wasRecording && !wasRecording.starting) native?.discardVoiceRecording?.().catch(() => {});
@@ -155,7 +156,7 @@ export function useVoice(native, sendRequest, relay) {
   }, [cancelAudio]);
 
   const nextID = () => 'voice-' + (++requests.current);
-  const open = useCallback((kind = 'fedvoice') => {
+  const open = useCallback((kind = 'voxfederaide') => {
     const id = nextID();
     openRequest.current = id;
     setBusy(true);
@@ -224,6 +225,7 @@ export function useVoice(native, sendRequest, relay) {
   const finishDictation = useCallback(async start => {
     const { scope } = start;
     recording.current = null;
+    clearTimeout(start.spectrumTimer);
     dictationError.current = '';
     endDictation(dictating.current, true);
     const request = { id: nextID() };
@@ -256,6 +258,27 @@ export function useVoice(native, sendRequest, relay) {
     }
   }, [endDictation, native, publish, relay, reportDictationError, sendRequest]);
 
+  const watchRecordingSpectrum = useCallback(start => {
+    if (!native.voiceRecordingSpectrum) return;
+    const sample = async () => {
+      if (recording.current !== start) return;
+      let bands;
+      try {
+        bands = await native.voiceRecordingSpectrum();
+      } catch (_) {
+        return;
+      }
+      if (recording.current !== start) return;
+      if (bands == null) {
+        await finishDictation(start);
+        return;
+      }
+      if (bands.length) relay({ type: 'voice_spectrum', id: start.id, bands });
+      start.spectrumTimer = setTimeout(sample, 50);
+    };
+    start.spectrumTimer = setTimeout(sample, 50);
+  }, [finishDictation, native, relay]);
+
   const dictate = useCallback(async phase => {
     if (!enabled.current) return;
     if (phase !== 'start') {
@@ -268,6 +291,7 @@ export function useVoice(native, sendRequest, relay) {
       if (phase === 'release') await finishDictation(start);
       else {
         recording.current = null;
+        clearTimeout(start.spectrumTimer);
         publish();
         await native.discardVoiceRecording().catch(() => {});
       }
@@ -282,7 +306,7 @@ export function useVoice(native, sendRequest, relay) {
       open('dictation');
       return;
     }
-    const start = { scope: context.current, starting: true };
+    const start = { id: nextID(), scope: context.current, starting: true };
     recording.current = start;
     openingMic.current = true;
     publish();
@@ -301,7 +325,7 @@ export function useVoice(native, sendRequest, relay) {
       }
       stopSpeech();
       await native.startVoiceRecording();
-      if (recording.current !== start || !alive.current || start.ended) {
+      if (recording.current !== start || !alive.current || start.ended || AppState.currentState === 'background') {
         if (recording.current === start) recording.current = null;
         await native.discardVoiceRecording();
         publish();
@@ -310,6 +334,7 @@ export function useVoice(native, sendRequest, relay) {
       start.starting = false;
       relay({ type: 'voice_haptic', hold: true });
       publish(true);
+      watchRecordingSpectrum(start);
     } catch (_) {
       if (recording.current === start) {
         recording.current = null;
@@ -318,7 +343,7 @@ export function useVoice(native, sendRequest, relay) {
     } finally {
       openingMic.current = false;
     }
-  }, [finishDictation, native, open, publish, relay, reportDictationError, stopSpeech]);
+  }, [finishDictation, native, open, publish, relay, reportDictationError, stopSpeech, watchRecordingSpectrum]);
 
   const receive = useCallback((message) => {
     const status = message.status;
@@ -388,7 +413,7 @@ export function useVoice(native, sendRequest, relay) {
           if (config.current && message.ok && message.team === context.current.team) {
             const agent = context.current.agent || message.agents?.[0];
             const kind = message.operation === 'dictation' ? 'dictation' :
-              message.speech?.[agent]?.provider === 'elevenlabs' ? 'speech' : 'fedvoice';
+              message.speech?.[agent]?.provider === 'elevenlabs' ? 'speech' : 'voxfederaide';
             setForm(newForm(message, kind, agent));
           } else notice(message.code || 'voice_failed');
         }
@@ -404,7 +429,7 @@ export function useVoice(native, sendRequest, relay) {
         }
         if (config.current?.team !== message.team) break;
         config.current.elevenlabs_shared_key = message.elevenlabs_shared_key;
-        config.current.fedvoice_connection = message.fedvoice_connection;
+        config.current.voxfederaide_connection = message.voxfederaide_connection;
         config.current[message.operation === 'dictation' ? 'dictation' : 'speech'][message.agent] = message.profile;
         config.current.speech_routes[message.agent] = message.speech_routes;
         config.current.dictation_routes[message.agent] = message.dictation_routes;
@@ -454,7 +479,7 @@ export function useVoice(native, sendRequest, relay) {
     if (busy || !config.current || (form.kind === kind && form.agent === agent)) return;
     discardDraft();
     if (agent !== form.agent && kind !== 'dictation') {
-      kind = config.current.speech?.[agent]?.provider === 'elevenlabs' ? 'speech' : 'fedvoice';
+      kind = config.current.speech?.[agent]?.provider === 'elevenlabs' ? 'speech' : 'voxfederaide';
     }
     const next = newForm(config.current, kind, agent);
     setForm(next);
@@ -519,11 +544,11 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
   }, [error]);
   if (!form) return null;
   const { profile, kind } = form;
-  const fedVoice = kind === 'fedvoice';
+  const voxFederaide = kind === 'voxfederaide';
   const speech = kind === 'speech';
   const dictation = kind === 'dictation';
-  const fedVoiceFields = fedVoice || dictation && profile.provider === 'fedvoice';
-  const hasSavedKey = fedVoiceFields || speech ? !!profile.has_key && profile.endpoint.trim().replace(/\/+$/, '') === form.originalEndpoint && (!fedVoiceFields ||
+  const voxFederaideFields = voxFederaide || dictation && profile.provider === 'voxfederaide';
+  const hasSavedKey = voxFederaideFields || speech ? !!profile.has_key && profile.endpoint.trim().replace(/\/+$/, '') === form.originalEndpoint && (!voxFederaideFields ||
       profile.account.trim().toLowerCase() === (form.originalAccount || '').toLowerCase()) :
     !!form.sharedKey;
   const canPreview = !!form.agent && (hasSavedKey || !!form.key.trim());
@@ -557,12 +582,12 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
     </View>
   );
   const keyField = label => field(label, form.key, key => {
-    if (fedVoice) voice.clearVoiceDraft();
+    if (voxFederaide) voice.clearVoiceDraft();
     setForm(previous => ({ ...previous, key, clearKey: false, error: '', saved: false }));
   }, { secureTextEntry: true, autoComplete: 'off', placeholder: hasSavedKey ? uiText('mobile_voice_key_saved') : '' });
   const chooseDictation = provider => setForm(previous => {
     if (provider === previous.profile.provider) return previous;
-    const nextProfile = { ...baseProfile, ...(provider === 'fedvoice' ? previous.fedVoiceConnection : {}), ...previous.dictationRoutes[provider], provider };
+    const nextProfile = { ...baseProfile, ...(provider === 'voxfederaide' ? previous.voxFederaideConnection : {}), ...previous.dictationRoutes[provider], provider };
     return { ...previous, profile: nextProfile, originalEndpoint: nextProfile.endpoint, originalAccount: nextProfile.account,
       key: '', clearKey: false, error: '', saved: false };
   });
@@ -588,7 +613,7 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
         }, agent === form.agent))}
       </ScrollView>}
       <View style={styles.row}>
-        {button(uiText('mobile_voice_fedvoice_speech'), () => select('fedvoice', form.agent), fedVoice)}
+        {button(uiText('mobile_voice_voxfederaide_speech'), () => select('voxfederaide', form.agent), voxFederaide)}
         {button(uiText('mobile_voice_elevenlabs_speech'), () => select('speech', form.agent), speech)}
         {button(uiText('mobile_voice_dictation'), () => select('dictation', form.agent), dictation)}
       </View>
@@ -596,16 +621,16 @@ export function VoicePanel({ voice, colors, radius, haptic }) {
         {dictation && <View style={styles.row}>
           {button(uiText('mobile_voice_off'), () => chooseDictation(''), !profile.provider)}
           {button(uiText('mobile_voice_elevenlabs'), () => chooseDictation('elevenlabs'), profile.provider === 'elevenlabs')}
-          {button(uiText('mobile_voice_fedvoice'), () => chooseDictation('fedvoice'), profile.provider === 'fedvoice')}
+          {button(uiText('mobile_voice_voxfederaide'), () => chooseDictation('voxfederaide'), profile.provider === 'voxfederaide')}
         </View>}
-        {fedVoiceFields && <>
+        {voxFederaideFields && <>
           {field('mobile_voice_endpoint', profile.endpoint, value => patch('endpoint', value), { keyboardType: 'url' })}
-          {field('mobile_voice_fedvoice_account', profile.account, value => patch('account', value))}
+          {field('mobile_voice_voxfederaide_account', profile.account, value => patch('account', value))}
           {keyField('mobile_voice_key')}
-          {fedVoice && /^https:\/\//i.test(profile.endpoint) &&
+          {voxFederaide && /^https:\/\//i.test(profile.endpoint) &&
             field('mobile_voice_cert_path', profile.ca_path, value => patch('ca_path', value))}
         </>}
-        {fedVoice ? <>
+        {voxFederaide ? <>
           {field('mobile_voice_design_instructions', form.design.instructions, instructions => {
             voice.clearVoiceDraft();
             setForm(previous => ({ ...previous, accepted: false, error: '', design: { ...previous.design, instructions } }));

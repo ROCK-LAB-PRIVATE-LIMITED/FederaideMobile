@@ -21,8 +21,8 @@ import (
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/elevenlabs"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
 	"github.com/rock-lab/fedlite/internal/llm"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 const voiceRecordingLimit = 2 << 20
@@ -45,14 +45,14 @@ type voiceProfile struct {
 }
 
 type voiceSettings struct {
-	Speech          map[string]voiceProfile            `json:"speech"`
-	SpeechRoutes    map[string]map[string]voiceProfile `json:"speech_routes,omitempty"`
-	DictationRoutes map[string]map[string]voiceProfile `json:"dictation_routes,omitempty"`
-	Dictation       voiceProfile                       `json:"dictation"`
-	AgentDictation  map[string]voiceProfile            `json:"agent_dictation,omitempty"`
-	ElevenLabsKey   string                             `json:"elevenlabs_speech_key,omitempty"`
-	FedVoiceKeys    map[string]string                  `json:"fedvoice_keys,omitempty"`
-	FedVoice        voiceProfile                       `json:"fedvoice_connection,omitempty"`
+	Speech           map[string]voiceProfile            `json:"speech"`
+	SpeechRoutes     map[string]map[string]voiceProfile `json:"speech_routes,omitempty"`
+	DictationRoutes  map[string]map[string]voiceProfile `json:"dictation_routes,omitempty"`
+	Dictation        voiceProfile                       `json:"dictation"`
+	AgentDictation   map[string]voiceProfile            `json:"agent_dictation,omitempty"`
+	ElevenLabsKey    string                             `json:"elevenlabs_speech_key,omitempty"`
+	VoxFederaideKeys map[string]string                  `json:"voxfederaide_keys,omitempty"`
+	VoxFederaide     voiceProfile                       `json:"voxfederaide_connection,omitempty"`
 }
 
 func publicVoiceProfile(p voiceProfile) event {
@@ -64,11 +64,11 @@ func (s voiceSettings) withTeamKey(p voiceProfile) voiceProfile {
 	switch p.Provider {
 	case elevenlabs.Provider:
 		p.APIKey = s.ElevenLabsKey
-	case "fedvoice":
-		if s.FedVoice.Endpoint != "" {
-			p.Endpoint, p.Account, p.CAPath = s.FedVoice.Endpoint, s.FedVoice.Account, s.FedVoice.CAPath
+	case "voxfederaide":
+		if s.VoxFederaide.Endpoint != "" {
+			p.Endpoint, p.Account, p.CAPath = s.VoxFederaide.Endpoint, s.VoxFederaide.Account, s.VoxFederaide.CAPath
 		}
-		p.APIKey = s.FedVoiceKeys[p.Endpoint]
+		p.APIKey = s.VoxFederaideKeys[p.Endpoint]
 	default:
 		return voiceProfile{}
 	}
@@ -120,7 +120,7 @@ func (s voiceSettings) dictationRoute(agent, provider string) voiceProfile {
 
 func (s voiceSettings) publicVoiceRoutes(agent string, dictation bool) map[string]event {
 	routes := make(map[string]event)
-	for _, provider := range []string{"fedvoice", elevenlabs.Provider} {
+	for _, provider := range []string{"voxfederaide", elevenlabs.Provider} {
 		profile := s.speechRoute(agent, provider)
 		if dictation {
 			profile = s.dictationRoute(agent, provider)
@@ -200,8 +200,8 @@ func (s *voiceSettings) saveProfile(agent string, dictation bool, p voiceProfile
 	}
 	rememberVoiceRoute(&s.DictationRoutes, agent, previous)
 
-	if p.Provider == "fedvoice" {
-		s.saveFedVoiceConnection(p, clearKey)
+	if p.Provider == "voxfederaide" {
+		s.saveVoxFederaideConnection(p, clearKey)
 		p.Dedicated = true
 		if clearKey {
 			p.APIKey = ""
@@ -227,26 +227,26 @@ func (s *voiceSettings) saveProfile(agent string, dictation bool, p voiceProfile
 	return publicVoiceProfile(s.dictationProfile(agent))
 }
 
-func (s *voiceSettings) saveFedVoiceConnection(p voiceProfile, clearKey bool) {
-	s.FedVoice = voiceProfile{Provider: "fedvoice", Endpoint: p.Endpoint, Account: p.Account, CAPath: p.CAPath}
+func (s *voiceSettings) saveVoxFederaideConnection(p voiceProfile, clearKey bool) {
+	s.VoxFederaide = voiceProfile{Provider: "voxfederaide", Endpoint: p.Endpoint, Account: p.Account, CAPath: p.CAPath}
 	if clearKey {
-		delete(s.FedVoiceKeys, p.Endpoint)
+		delete(s.VoxFederaideKeys, p.Endpoint)
 	} else if p.APIKey != "" {
-		if s.FedVoiceKeys == nil {
-			s.FedVoiceKeys = make(map[string]string)
+		if s.VoxFederaideKeys == nil {
+			s.VoxFederaideKeys = make(map[string]string)
 		}
-		s.FedVoiceKeys[p.Endpoint] = p.APIKey
+		s.VoxFederaideKeys[p.Endpoint] = p.APIKey
 	}
 }
 
-type fedVoiceFormSettings struct {
+type voxFederaideFormSettings struct {
 	voiceProfile
 	SpeechEnabled bool `json:"speech_enabled"`
 }
 
-func (s *voiceSettings) saveFedVoiceForm(agent string, form fedVoiceFormSettings, clearKey bool) {
+func (s *voiceSettings) saveVoxFederaideForm(agent string, form voxFederaideFormSettings, clearKey bool) {
 	form.Disabled = !form.SpeechEnabled
-	previous := s.speechRoute(agent, "fedvoice")
+	previous := s.speechRoute(agent, "voxfederaide")
 	if sameSpeechConnection(previous, form.voiceProfile) {
 		if form.Voice == "" {
 			form.Voice = previous.Voice
@@ -273,8 +273,8 @@ func (s voiceSettings) speechKey(agent string, profile voiceProfile) string {
 	if profile.Provider == elevenlabs.Provider && profile.Endpoint == elevenLabsSpeechDefault {
 		return s.ElevenLabsKey
 	}
-	if profile.Provider == "fedvoice" && profile.Endpoint == s.FedVoice.Endpoint && profile.Account == s.FedVoice.Account {
-		return s.FedVoiceKeys[profile.Endpoint]
+	if profile.Provider == "voxfederaide" && profile.Endpoint == s.VoxFederaide.Endpoint && profile.Account == s.VoxFederaide.Account {
+		return s.VoxFederaideKeys[profile.Endpoint]
 	}
 	return ""
 }
@@ -287,7 +287,7 @@ func readVoiceSettings(keys *config.Keystore, key string) (voiceSettings, error)
 		return settings, nil
 	}
 	if err == nil {
-		err = json.Unmarshal(raw, &settings)
+		err = decodeVoiceSettings(raw, &settings)
 	}
 	if settings.Speech == nil {
 		settings.Speech = make(map[string]voiceProfile)
@@ -303,6 +303,57 @@ func readVoiceSettings(keys *config.Keystore, key string) (voiceSettings, error)
 		}
 	}
 	return settings, err
+}
+
+func decodeVoiceSettings(raw []byte, settings *voiceSettings) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	for _, suffix := range []string{"_keys", "_connection"} {
+		oldKey, newKey := config.LegacyVoiceProvider+suffix, "voxfederaide"+suffix
+		if value, exists := fields[oldKey]; exists {
+			if _, exists := fields[newKey]; !exists {
+				fields[newKey] = value
+			}
+			delete(fields, oldKey)
+		}
+	}
+	updated, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	defer clear(updated)
+	if err := json.Unmarshal(updated, settings); err != nil {
+		return err
+	}
+	renameProvider := func(profile voiceProfile) voiceProfile {
+		if profile.Provider == config.LegacyVoiceProvider {
+			profile.Provider = "voxfederaide"
+		}
+		return profile
+	}
+	settings.Dictation = renameProvider(settings.Dictation)
+	settings.VoxFederaide = renameProvider(settings.VoxFederaide)
+	for _, profiles := range []map[string]voiceProfile{settings.Speech, settings.AgentDictation} {
+		for name, profile := range profiles {
+			profiles[name] = renameProvider(profile)
+		}
+	}
+	for _, routes := range []map[string]map[string]voiceProfile{settings.SpeechRoutes, settings.DictationRoutes} {
+		for _, profiles := range routes {
+			if profile, exists := profiles[config.LegacyVoiceProvider]; exists {
+				if _, exists := profiles["voxfederaide"]; !exists {
+					profiles["voxfederaide"] = profile
+				}
+				delete(profiles, config.LegacyVoiceProvider)
+			}
+			for provider, profile := range profiles {
+				profiles[provider] = renameProvider(profile)
+			}
+		}
+	}
+	return nil
 }
 
 func normalizeVoiceProfile(p voiceProfile, dictation bool) (voiceProfile, bool) {
@@ -341,15 +392,15 @@ func normalizeVoiceProfile(p voiceProfile, dictation bool) (voiceProfile, bool) 
 		if p.Voice != "" && !elevenlabs.ValidVoiceID(p.Voice) {
 			return p, false
 		}
-	case "fedvoice":
-		if p.Account != "" && !fedvoice.ValidIdentifier(p.Account) {
+	case "voxfederaide":
+		if p.Account != "" && !voxfederaide.ValidIdentifier(p.Account) {
 			return p, false
 		}
 		if p.Endpoint == "" {
-			p.Endpoint = fedvoice.DefaultServer
+			p.Endpoint = voxfederaide.DefaultServer
 		}
 		var err error
-		p.Endpoint, err = mobileFedVoiceAddress(p.Endpoint)
+		p.Endpoint, err = mobileVoxFederaideAddress(p.Endpoint)
 		if err != nil {
 			return p, false
 		}
@@ -359,7 +410,7 @@ func normalizeVoiceProfile(p voiceProfile, dictation bool) (voiceProfile, bool) 
 		if p.Language == "auto" {
 			p.Language = ""
 		}
-		if p.Language != "" && !validFedVoiceLanguage(p.Language, dictation) {
+		if p.Language != "" && !validVoxFederaideLanguage(p.Language, dictation) {
 			return p, false
 		}
 		if dictation && p.Model == "" {
@@ -371,8 +422,8 @@ func normalizeVoiceProfile(p voiceProfile, dictation bool) (voiceProfile, bool) 
 	return p, true
 }
 
-func mobileFedVoiceAddress(value string) (string, error) {
-	address, err := fedvoice.UserServerAddress(value)
+func mobileVoxFederaideAddress(value string) (string, error) {
+	address, err := voxfederaide.UserServerAddress(value)
 	if err != nil {
 		return "", err
 	}
@@ -386,7 +437,7 @@ func mobileFedVoiceAddress(value string) (string, error) {
 	return endpoint.String(), nil
 }
 
-func validFedVoiceLanguage(language string, dictation bool) bool {
+func validVoxFederaideLanguage(language string, dictation bool) bool {
 	if dictation {
 		if len(language) < 2 || len(language) > 3 {
 			return false
@@ -430,37 +481,37 @@ func (b *bridge) voice(req request) event {
 			dictationRoutes[agent.Name] = settings.publicVoiceRoutes(agent.Name, true)
 		}
 		return event{"ok": true, "team": team, "operation": req.Operation, "agents": agents, "active_agent": engine.ActiveAgent().Name,
-			"speech": speech, "elevenlabs_shared_key": settings.ElevenLabsKey != "", "fedvoice_default": fedvoice.DefaultServer,
-			"fedvoice_connection": publicVoiceProfile(settings.withTeamKey(settings.FedVoice)),
-			"dictation":           dictation, "speech_routes": speechRoutes, "dictation_routes": dictationRoutes}
+			"speech": speech, "elevenlabs_shared_key": settings.ElevenLabsKey != "", "voxfederaide_default": voxfederaide.DefaultServer,
+			"voxfederaide_connection": publicVoiceProfile(settings.withTeamKey(settings.VoxFederaide)),
+			"dictation":               dictation, "speech_routes": speechRoutes, "dictation_routes": dictationRoutes}
 	case "voice_save":
 		if req.Path != team {
 			return failure("voice_invalid", nil)
 		}
-		var form fedVoiceFormSettings
+		var form voxFederaideFormSettings
 		if err := json.Unmarshal(req.Settings, &form); err != nil {
 			return failure("voice_invalid", nil)
 		}
 		dictation := req.Operation == "dictation"
-		fedVoiceForm := req.Operation == "fedvoice"
-		if _, ok := engine.Agents.GetAgent(req.Name); !ok || (!dictation && req.Operation != "speech" && !fedVoiceForm) {
+		voxFederaideForm := req.Operation == "voxfederaide"
+		if _, ok := engine.Agents.GetAgent(req.Name); !ok || (!dictation && req.Operation != "speech" && !voxFederaideForm) {
 			return failure("voice_invalid", nil)
 		}
 		p, ok := normalizeVoiceProfile(form.voiceProfile, dictation)
-		if !ok || fedVoiceForm && p.Provider != "fedvoice" {
+		if !ok || voxFederaideForm && p.Provider != "voxfederaide" {
 			return failure("voice_invalid", nil)
 		}
 		if err := p.loadCA(engine.Paths.WorkspaceDir()); err != nil {
 			return failure("voice_cert_invalid", nil)
 		}
 		unchangedConnection := false
-		if dictation && p.Provider == "fedvoice" && p.APIKey == "" && !req.Purge {
+		if dictation && p.Provider == "voxfederaide" && p.APIKey == "" && !req.Purge {
 			previous := settings.dictationRoute(req.Name, p.Provider)
 			if sameSpeechConnection(previous, p) && previous.CAPath == p.CAPath && previous.APIKey != "" {
 				p.APIKey = previous.APIKey
 				unchangedConnection = true
-			} else if p.Endpoint == settings.FedVoice.Endpoint && p.Account == settings.FedVoice.Account {
-				p.APIKey = settings.FedVoiceKeys[p.Endpoint]
+			} else if p.Endpoint == settings.VoxFederaide.Endpoint && p.Account == settings.VoxFederaide.Account {
+				p.APIKey = settings.VoxFederaideKeys[p.Endpoint]
 			}
 		}
 		if !dictation {
@@ -471,13 +522,13 @@ func (b *bridge) voice(req request) event {
 			}
 			unchangedConnection = unchangedConnection && p.APIKey != ""
 		}
-		if p.Provider == "fedvoice" && !req.Purge && !unchangedConnection && (!fedVoiceForm || form.SpeechEnabled || p.APIKey != "") {
-			client, err := fedVoiceClient(p)
+		if p.Provider == "voxfederaide" && !req.Purge && !unchangedConnection && (!voxFederaideForm || form.SpeechEnabled || p.APIKey != "") {
+			client, err := voxFederaideClient(p)
 			if err != nil {
 				return voiceFailure(err)
 			}
 			ctx, cancel := context.WithTimeout(b.ctx, 8*time.Second)
-			caps, err := checkedFedVoiceCapabilities(ctx, client, p.Account)
+			caps, err := checkedVoxFederaideCapabilities(ctx, client, p.Account)
 			cancel()
 			client.Close()
 			if err != nil {
@@ -486,9 +537,9 @@ func (b *bridge) voice(req request) event {
 			p.Account = caps.Account
 		}
 		var public event
-		if fedVoiceForm {
+		if voxFederaideForm {
 			form.voiceProfile = p
-			settings.saveFedVoiceForm(req.Name, form, req.Purge)
+			settings.saveVoxFederaideForm(req.Name, form, req.Purge)
 			public = settings.publicSpeechProfile(req.Name)
 		} else {
 			public = settings.saveProfile(req.Name, dictation, p, req.Purge)
@@ -500,7 +551,7 @@ func (b *bridge) voice(req request) event {
 		}
 		return event{"ok": true, "team": team, "operation": req.Operation, "agent": req.Name, "profile": public,
 			"speech_routes": settings.publicVoiceRoutes(req.Name, false), "dictation_routes": settings.publicVoiceRoutes(req.Name, true),
-			"elevenlabs_shared_key": settings.ElevenLabsKey != "", "fedvoice_connection": publicVoiceProfile(settings.withTeamKey(settings.FedVoice))}
+			"elevenlabs_shared_key": settings.ElevenLabsKey != "", "voxfederaide_connection": publicVoiceProfile(settings.withTeamKey(settings.VoxFederaide))}
 	}
 	if req.Action != "voice_models" && req.SessionID != sessionID {
 		return failure("voice_context_changed", nil)
@@ -529,7 +580,7 @@ func (b *bridge) voice(req request) event {
 			}
 			return event{"ok": true, "paragraphs": speechParagraphs(req.Text, true)}
 		}
-		text = fedvoice.SpokenText(req.Text)
+		text = voxfederaide.SpokenText(req.Text)
 		if profile.Sentences && req.Operation != "paragraph" && req.Operation != "manual_paragraph" {
 			text = strings.Join(speechParagraphs(req.Text, true), "\n")
 		}
@@ -549,7 +600,7 @@ func (b *bridge) voice(req request) event {
 	}
 	if req.Action == "voice_models" && len(req.Settings) != 0 {
 		var ok bool
-		profile, ok = settings.fedVoiceForm(req, req.Operation == "dictation")
+		profile, ok = settings.voxFederaideForm(req, req.Operation == "dictation")
 		if !ok {
 			return failure("voice_invalid", nil)
 		}
@@ -586,8 +637,8 @@ func (b *bridge) voice(req request) event {
 		switch req.Action {
 		case "voice_speak":
 			generate := func() event {
-				if profile.Provider == "fedvoice" {
-					return speakFedVoice(ctx, profile, agent, text, snapshot, engine.LLMClient, engine.Pacer, engine.Keystore, team)
+				if profile.Provider == "voxfederaide" {
+					return speakVoxFederaide(ctx, profile, agent, text, snapshot, engine.LLMClient, engine.Pacer, engine.Keystore, team)
 				}
 				return speakElevenLabs(ctx, profile, agent, text, snapshot)
 			}
@@ -600,7 +651,7 @@ func (b *bridge) voice(req request) event {
 				result = generate()
 			}
 		case "voice_models":
-			result = fedVoiceCatalog(ctx, profile)
+			result = voxFederaideCatalog(ctx, profile)
 		default:
 			result = transcribeVoice(ctx, profile, req.SourcePath)
 			if transcript, ok := result["transcript"].(string); ok {
@@ -614,19 +665,19 @@ func (b *bridge) voice(req request) event {
 	return event{"ok": true, "pending": true}
 }
 
-var errFedVoiceAccountMismatch = errors.New("FedVoice token belongs to another account")
-var errFedVoiceKeyRequired = errors.New("FedVoice account token required")
+var errVoxFederaideAccountMismatch = errors.New("VoxFederaide token belongs to another account")
+var errVoxFederaideKeyRequired = errors.New("VoxFederaide account token required")
 
 func voiceFailure(err error) event {
 	var elevenStatus elevenlabs.HTTPError
-	var fedStatus fedvoice.HTTPError
+	var fedStatus voxfederaide.HTTPError
 	var dns *net.DNSError
 	var connection *net.OpError
 	var certificate *tls.CertificateVerificationError
 	switch {
-	case errors.Is(err, errFedVoiceAccountMismatch):
+	case errors.Is(err, errVoxFederaideAccountMismatch):
 		return failure("voice_account_mismatch", nil)
-	case errors.Is(err, errFedVoiceKeyRequired), errors.Is(err, elevenlabs.ErrKey), errors.Is(err, elevenlabs.ErrVoice):
+	case errors.Is(err, errVoxFederaideKeyRequired), errors.Is(err, elevenlabs.ErrKey), errors.Is(err, elevenlabs.ErrVoice):
 		return failure("voice_unconfigured", nil)
 	case errors.As(err, &fedStatus):
 		switch fedStatus.Status {
@@ -659,35 +710,35 @@ func voiceFailure(err error) event {
 	return failure("voice_provider_error", nil)
 }
 
-func fedVoiceClient(profile voiceProfile) (*fedvoice.Client, error) {
-	if profile.Provider != "fedvoice" {
-		return nil, errors.New("FedVoice profile required")
+func voxFederaideClient(profile voiceProfile) (*voxfederaide.Client, error) {
+	if profile.Provider != "voxfederaide" {
+		return nil, errors.New("VoxFederaide profile required")
 	}
 	if profile.APIKey == "" {
-		return nil, errFedVoiceKeyRequired
+		return nil, errVoxFederaideKeyRequired
 	}
-	return fedvoice.NewClientWithCA(profile.Endpoint, profile.caPEM, profile.APIKey)
+	return voxfederaide.NewClientWithCA(profile.Endpoint, profile.caPEM, profile.APIKey)
 }
 
-func checkedFedVoiceCapabilities(ctx context.Context, client *fedvoice.Client, account string) (fedvoice.Capability, error) {
+func checkedVoxFederaideCapabilities(ctx context.Context, client *voxfederaide.Client, account string) (voxfederaide.Capability, error) {
 	caps, err := client.Capabilities(ctx)
 	if err == nil && account != "" && caps.Account != account {
-		err = errFedVoiceAccountMismatch
+		err = errVoxFederaideAccountMismatch
 	}
 	return caps, err
 }
 
-func fedVoiceCatalog(ctx context.Context, profile voiceProfile) event {
-	client, err := fedVoiceClient(profile)
+func voxFederaideCatalog(ctx context.Context, profile voiceProfile) event {
+	client, err := voxFederaideClient(profile)
 	if err != nil {
 		return voiceFailure(err)
 	}
 	defer client.Close()
-	caps, err := checkedFedVoiceCapabilities(ctx, client, profile.Account)
+	caps, err := checkedVoxFederaideCapabilities(ctx, client, profile.Account)
 	if err != nil {
 		return voiceFailure(err)
 	}
-	var models []fedvoice.TranscriptionModel
+	var models []voxfederaide.TranscriptionModel
 	for _, model := range caps.Transcription {
 		if model.Available {
 			models = append(models, model)
@@ -696,30 +747,30 @@ func fedVoiceCatalog(ctx context.Context, profile voiceProfile) event {
 	return event{"ok": true, "account": caps.Account, "voices": caps.Voices, "models": models, "speech": caps.Speech}
 }
 
-func speakFedVoice(ctx context.Context, p voiceProfile, agent config.AgentConfig, text string, snapshot *affect.AffectSnapshot,
+func speakVoxFederaide(ctx context.Context, p voiceProfile, agent config.AgentConfig, text string, snapshot *affect.AffectSnapshot,
 	modelClient *llm.Client, pacer *llm.Pacer, keys *config.Keystore, team string) event {
-	client, err := fedVoiceClient(p)
+	client, err := voxFederaideClient(p)
 	if err != nil {
 		return voiceFailure(err)
 	}
 	defer client.Close()
-	capabilities, err := checkedFedVoiceCapabilities(ctx, client, p.Account)
+	capabilities, err := checkedVoxFederaideCapabilities(ctx, client, p.Account)
 	if err != nil {
 		return voiceFailure(err)
 	}
 	id := p.Voice
 	if id == "" {
-		id = "shared/" + fedvoice.AgentVoiceID(agent.Name)
+		id = "shared/" + voxfederaide.AgentVoiceID(agent.Name)
 	}
 	direction := ""
 	if p.Affect && capabilities.Speech.Directions && capabilities.Speech.Model == "voxcpm2" {
-		direction = keys.RedactManagedText(team, fedvoice.Vocalisation(ctx, modelClient, pacer, agent, text, snapshot))
+		direction = keys.RedactManagedText(team, voxfederaide.Vocalisation(ctx, modelClient, pacer, agent, text, snapshot))
 	}
 	return writeVoiceClips(text, p.Sentences, ".wav", func(chunk string) ([]byte, error) {
-		audio, err := client.Synthesize(ctx, fedvoice.Speech{Voice: id, Input: chunk, Lang: p.Language, Instructions: direction})
-		if errors.Is(err, fedvoice.ErrGuidanceUnavailable) {
+		audio, err := client.Synthesize(ctx, voxfederaide.Speech{Voice: id, Input: chunk, Lang: p.Language, Instructions: direction})
+		if errors.Is(err, voxfederaide.ErrGuidanceUnavailable) {
 			direction = ""
-			return client.Synthesize(ctx, fedvoice.Speech{Voice: id, Input: chunk, Lang: p.Language})
+			return client.Synthesize(ctx, voxfederaide.Speech{Voice: id, Input: chunk, Lang: p.Language})
 		}
 		return audio, err
 	})
@@ -818,27 +869,27 @@ func transcribeVoiceWAV(ctx context.Context, p voiceProfile, wav []byte) (string
 		}
 		return client.Transcribe(ctx, wav, p.Model)
 	}
-	return transcribeFedVoiceWAV(ctx, p, wav)
+	return transcribeVoxFederaideWAV(ctx, p, wav)
 }
 
-func transcribeFedVoiceWAV(ctx context.Context, p voiceProfile, wav []byte) (string, error) {
-	client, err := fedVoiceClient(p)
+func transcribeVoxFederaideWAV(ctx context.Context, p voiceProfile, wav []byte) (string, error) {
+	client, err := voxFederaideClient(p)
 	if err != nil {
 		return "", err
 	}
 	defer client.Close()
-	caps, err := checkedFedVoiceCapabilities(ctx, client, p.Account)
+	caps, err := checkedVoxFederaideCapabilities(ctx, client, p.Account)
 	if err != nil {
 		return "", err
 	}
 	model := installedTranscriptionModel(caps.Transcription, p.Model)
 	if model == "" {
-		return "", fmt.Errorf("no transcription model is installed: %w", fedvoice.HTTPError{Status: 404})
+		return "", fmt.Errorf("no transcription model is installed: %w", voxfederaide.HTTPError{Status: 404})
 	}
 	return client.TranscribeWAVLanguage(ctx, model, p.Language, wav)
 }
 
-func installedTranscriptionModel(models []fedvoice.TranscriptionModel, preferred string) string {
+func installedTranscriptionModel(models []voxfederaide.TranscriptionModel, preferred string) string {
 	var first, small string
 	for _, model := range models {
 		if !model.Available {

@@ -249,6 +249,33 @@ func TestIDEWorkspaceFileActions(t *testing.T) {
 	}
 }
 
+func TestIDECreateFolderStaysInTheActiveWorkspace(t *testing.T) {
+	workspace, outside := t.TempDir(), t.TempDir()
+	b := bridge{ctx: t.Context(), engine: &orchestrator.Orchestrator{Paths: config.NewPaths(workspace)}}
+	b.engine.Paths.SetWorkspaceDir(workspace)
+	req := request{Action: "ide_mkdir", Workspace: workspace, Path: "New folder"}
+	if result := b.ide(req); result["ok"] != true {
+		t.Fatalf("create folder: %v", result)
+	}
+	if info, err := os.Stat(filepath.Join(workspace, req.Path)); err != nil || !info.IsDir() {
+		t.Fatalf("expected workspace directory: %v", err)
+	}
+	if result := b.ide(req); result["code"] != "ide_mkdir_failed" {
+		t.Fatalf("duplicate folder: %v", result)
+	}
+	if err := os.Symlink(outside, filepath.Join(workspace, "link")); err != nil {
+		t.Fatal(err)
+	}
+	req.Path = "link/escaped"
+	if result := b.ide(req); result["ok"] == true {
+		t.Fatalf("folder escaped the workspace: %v", result)
+	}
+	req.Path = "../escaped"
+	if result := b.ide(req); result["code"] != "invalid_workspace" {
+		t.Fatalf("parent path accepted: %v", result)
+	}
+}
+
 func TestIDESharesFolderAndCreatesWorkspaceZIP(t *testing.T) {
 	workspace, cache := t.TempDir(), t.TempDir()
 	t.Setenv("CACHE_DIR", cache)

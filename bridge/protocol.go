@@ -19,6 +19,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/react"
+	"github.com/rock-lab/fedlite/internal/shortcuts"
 )
 
 const protocolVersion = 1
@@ -280,6 +281,8 @@ func (b *bridge) handle(req request) event {
 		return event{"ok": true}
 	case "background_sessions", "background_send":
 		return b.background(req)
+	case "background_activity":
+		return b.backgroundActivity(req)
 	case "voice_set_enabled":
 		b.setVideoVoiceEnabled(req.Enabled)
 		return event{"ok": true}
@@ -293,7 +296,11 @@ func (b *bridge) handle(req request) event {
 			return result
 		}
 		return event{"ok": true, "status": b.status()}
-	case "get_status", "get_turn_status", "ui_ready", "keyring_reset", "keyring_initialize":
+	case "get_status":
+		status := b.status()
+		status["function_keys"] = shortcuts.FunctionKeys()
+		return event{"ok": true, "status": status}
+	case "get_turn_status", "ui_ready", "keyring_reset", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
 	case "appearance_download_font", "appearance_list_fonts", "appearance_get", "appearance_set_theme", "appearance_set_fonts", "appearance_save_custom":
 		result := b.appearance(req)
@@ -319,7 +326,7 @@ func (b *bridge) handle(req request) event {
 		result := b.ideGit(req)
 		result["value"] = req.Value
 		return result
-	case "ide_open", "ide_save", "ide_copy", "ide_share", "ide_zip", "ide_paste", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
+	case "ide_open", "ide_save", "ide_mkdir", "ide_copy", "ide_share", "ide_zip", "ide_paste", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
 		result := b.ide(req)
 		result["value"] = req.Value
 		return result
@@ -613,6 +620,10 @@ func (b *bridge) handle(req request) event {
 		if engine.IsBusy() {
 			return failure("engine_busy", nil)
 		}
+		previous := engine.Paths.WorkspaceDir()
+		if req.Workspace != "" && req.Workspace != previous {
+			return failure("ide_workspace_changed", nil)
+		}
 		if req.Path == "" {
 			return failure("invalid_workspace", nil)
 		}
@@ -625,7 +636,6 @@ func (b *bridge) handle(req request) event {
 		if err != nil || !info.IsDir() {
 			return failure("invalid_workspace", err)
 		}
-		previous := engine.Paths.WorkspaceDir()
 		engine.Paths.SetWorkspaceDir(path)
 		if err := b.updateDisplayWorkspace(); err != nil {
 			engine.Paths.SetWorkspaceDir(previous)

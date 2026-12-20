@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 type voiceDraft struct {
@@ -29,9 +29,9 @@ type voiceDraftStore struct {
 	current *voiceDraft
 }
 
-func (s voiceSettings) fedVoiceForm(req request, dictation bool) (voiceProfile, bool) {
+func (s voiceSettings) voxFederaideForm(req request, dictation bool) (voiceProfile, bool) {
 	var p voiceProfile
-	if req.Purge || json.Unmarshal(req.Settings, &p) != nil || p.Provider != "fedvoice" {
+	if req.Purge || json.Unmarshal(req.Settings, &p) != nil || p.Provider != "voxfederaide" {
 		return p, false
 	}
 	p, valid := normalizeVoiceProfile(p, dictation)
@@ -39,8 +39,8 @@ func (s voiceSettings) fedVoiceForm(req request, dictation bool) (voiceProfile, 
 		if dictation {
 			if previous := s.dictationRoute(req.Name, p.Provider); sameSpeechConnection(previous, p) {
 				p.APIKey = previous.APIKey
-			} else if p.Endpoint == s.FedVoice.Endpoint && p.Account == s.FedVoice.Account {
-				p.APIKey = s.FedVoiceKeys[p.Endpoint]
+			} else if p.Endpoint == s.VoxFederaide.Endpoint && p.Account == s.VoxFederaide.Account {
+				p.APIKey = s.VoxFederaideKeys[p.Endpoint]
 			}
 		} else {
 			p.APIKey = s.speechKey(req.Name, p)
@@ -89,12 +89,12 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 			return stageVoicePreview(audio)
 		}
 		return b.runVoicePreview(req, team, session, 15*time.Second, func(ctx context.Context) event {
-			client, err := fedVoiceClient(draft.profile)
+			client, err := voxFederaideClient(draft.profile)
 			if err != nil {
 				return voiceFailure(err)
 			}
 			defer client.Close()
-			if _, err := checkedFedVoiceCapabilities(ctx, client, draft.profile.Account); err != nil {
+			if _, err := checkedVoxFederaideCapabilities(ctx, client, draft.profile.Account); err != nil {
 				return voiceFailure(err)
 			}
 			if err := client.SaveVoice(ctx, draft.name, audio, draft.sample); err != nil {
@@ -109,7 +109,7 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 		})
 	}
 
-	profile, valid := settings.fedVoiceForm(req, false)
+	profile, valid := settings.voxFederaideForm(req, false)
 	if !valid {
 		return failure("voice_invalid", nil)
 	}
@@ -133,7 +133,7 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 		})
 	}
 
-	name, directions := fedvoice.AgentVoiceID(agent.Name), strings.TrimSpace(b.engine.RedactChatText(req.Config))
+	name, directions := voxfederaide.AgentVoiceID(agent.Name), strings.TrimSpace(b.engine.RedactChatText(req.Config))
 	if sample == "" || directions == "" || utf8.RuneCountInString(directions) > 1000 {
 		return failure("voice_invalid", nil)
 	}
@@ -151,12 +151,12 @@ func (b *bridge) voiceDesign(req request, settings voiceSettings, team, session 
 		stop := context.AfterFunc(jobCtx, cancel)
 		defer stop()
 		defer cancel()
-		client, err := fedVoiceClient(profile)
+		client, err := voxFederaideClient(profile)
 		if err != nil {
 			return voiceFailure(err)
 		}
 		defer client.Close()
-		if _, err := checkedFedVoiceCapabilities(ctx, client, profile.Account); err != nil {
+		if _, err := checkedVoxFederaideCapabilities(ctx, client, profile.Account); err != nil {
 			return voiceFailure(err)
 		}
 		audio, err := client.Design(ctx, sample, directions)
@@ -203,17 +203,17 @@ func (b *bridge) runVoicePreview(req request, team, session string, timeout time
 }
 
 func previewSavedVoice(ctx context.Context, profile voiceProfile, agent, sample, directions string) event {
-	client, err := fedVoiceClient(profile)
+	client, err := voxFederaideClient(profile)
 	if err != nil {
 		return voiceFailure(err)
 	}
 	defer client.Close()
 	id := profile.Voice
 	if id == "" {
-		id = "shared/" + fedvoice.AgentVoiceID(agent)
+		id = "shared/" + voxfederaide.AgentVoiceID(agent)
 	}
 	if directions != "" || profile.Account != "" {
-		caps, err := checkedFedVoiceCapabilities(ctx, client, profile.Account)
+		caps, err := checkedVoxFederaideCapabilities(ctx, client, profile.Account)
 		if err != nil {
 			return voiceFailure(err)
 		}
@@ -221,8 +221,8 @@ func previewSavedVoice(ctx context.Context, profile voiceProfile, agent, sample,
 			return failure("voice_guidance_unavailable", nil)
 		}
 	}
-	audio, err := client.Synthesize(ctx, fedvoice.Speech{Voice: id, Input: sample, Lang: profile.Language, Instructions: directions})
-	if errors.Is(err, fedvoice.ErrGuidanceUnavailable) {
+	audio, err := client.Synthesize(ctx, voxfederaide.Speech{Voice: id, Input: sample, Lang: profile.Language, Instructions: directions})
+	if errors.Is(err, voxfederaide.ErrGuidanceUnavailable) {
 		return failure("voice_guidance_unavailable", nil)
 	}
 	if err != nil {
@@ -232,7 +232,7 @@ func previewSavedVoice(ctx context.Context, profile voiceProfile, agent, sample,
 }
 
 func (p *voiceProfile) loadCA(workspace string) error {
-	if p.Provider != "fedvoice" || p.CAPath == "" {
+	if p.Provider != "voxfederaide" || p.CAPath == "" {
 		return nil
 	}
 	file, err := openWorkspaceVoiceFile(workspace, p.CAPath)

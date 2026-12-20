@@ -278,6 +278,15 @@ func (b *bridge) ide(req request) event {
 		return failure("workspace_failed", err)
 	}
 	defer root.Close()
+	if req.Action == "ide_mkdir" {
+		if b.engine.IsBusy() {
+			return failure("engine_busy", nil)
+		}
+		if err := root.Mkdir(path, 0o755); err != nil {
+			return failure("ide_mkdir_failed", err)
+		}
+		return event{"ok": true, "workspace": workspace, "path": path}
+	}
 	info, statErr := root.Stat(path)
 	switch req.Action {
 	case "ide_open":
@@ -438,7 +447,7 @@ func (b *bridge) startIDERun(req request, path string) event {
 		removeIDEOutput(temp)
 		return failure("ide_run_failed", err)
 	}
-	run := &mobileTerminal{id: req.SessionID, pty: pty, input: make(chan string, 64), done: make(chan struct{}),
+	run := &mobileTerminal{id: req.SessionID, label: filepath.Base(path), pty: pty, input: make(chan string, 64), done: make(chan struct{}),
 		workspace: filepath.Dir(path), executable: runner.Executable, cleanup: func() { removeIDEOutput(temp) }}
 	b.ideRuns[run.id] = run
 	run.attach(b.hooks.emit)

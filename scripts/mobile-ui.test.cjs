@@ -611,11 +611,11 @@ test('Fedlite v5 affect labels and caution anchors render in each supported lang
     }
 });
 
-test('FedVoice drafts play once ready and a closed modal discards late previews', async () => {
+test('VoxFederaide drafts play once ready and a closed modal discards late previews', async () => {
     const sent = [], played = [], removed = [];
     let stateCount = 0;
     const form = {
-        agent: 'Rita', team: '/team', key: 'fixture-token', profile: { provider: 'fedvoice', endpoint: 'http://fedvoice:8080' },
+        agent: 'Rita', team: '/team', key: 'fixture-token', profile: { provider: 'voxfederaide', endpoint: 'http://voxfederaide:8080' },
         design: { name: 'rita-private', sample: 'Test sample', instructions: 'Calm and clear' },
     };
     const runtime = vm.createContext({
@@ -640,7 +640,7 @@ test('FedVoice drafts play once ready and a closed modal discards late previews'
         voice.receive({ status: { team: '/team', session_id: 'chat' } });
         voice.runPreview('voice_draft', 'design');
         const draft = sent.at(-1);
-        assert.equal(draft.settings.endpoint, 'http://fedvoice:8080');
+        assert.equal(draft.settings.endpoint, 'http://voxfederaide:8080');
         assert.equal(draft.config, 'Calm and clear');
         assert.equal(draft.name, 'Rita');
         assert.equal(draft.filename, undefined);
@@ -688,7 +688,7 @@ test('Voice settings keep typed fields through backgrounding and changes within 
         voice.receive({ status: { team: '/team', session_id: 'one' } });
         voice.open();
         voice.receive({ type: 'response', action: 'voice_get', id: sent.at(-1).id, ok: true, team: '/team',
-            active_agent: 'Rita', agents: ['Rita', 'Danny'], fedvoice_default: 'http://fedvoice:8080' });
+            active_agent: 'Rita', agents: ['Rita', 'Danny'], voxfederaide_default: 'http://voxfederaide:8080' });
         voice.setForm(previous => ({ ...previous, key: 'typed-fixture',
             profile: { ...previous.profile, account: 'Bob' },
             design: { ...previous.design, instructions: 'Quiet delivery' } }));
@@ -735,6 +735,84 @@ test('Relationships default to the user’s display name and retain a manual sel
     `);
 });
 
+test('the composer shows separate background activities and drops stale teams and jobs', () => {
+    const evaluate = surface('backgroundActivity');
+    evaluate(`
+        const terminalPanel = { hidden: true }, terminalClosing = false, ideExecutions = new Map();
+        const navigated = [];
+        function showTerminal(fullscreen) { navigated.push(fullscreen); }
+        function openBackgroundSessions(id) { navigated.push(id); }
+        function activateIDETab(tab) { navigated.push(tab); }
+        document.addEventListener = () => {};
+    `);
+    evaluate(evaluate('backgroundActivity()'));
+    evaluate(`
+        updateBackgroundActivityTeam('/team');
+        const request = requests.at(-1);
+        assert.equal(request.action, 'background_activity');
+        const items = [
+            { id: 'one', kind: 'contractor', name: 'Example', state: 'waiting' },
+            { id: 'two', kind: 'terminal', state: 'running' },
+            { id: 'three', kind: 'chat', name: 'Notes', state: 'queued' },
+            { id: 'four', kind: 'shell', state: 'quiet' },
+        ];
+        receiveBackgroundActivity({ ok: true, team: '/other', value: request.value, items });
+        assert.equal(activityStrip.childElementCount, 0);
+        receiveBackgroundActivity({ ok: true, team: '/team', value: request.value, items });
+        assert.equal(activityStrip.childElementCount, 4);
+        assert.deepEqual(activityStrip.children.map(chip => chip.dataset.state), ['waiting', 'running', 'queued', 'quiet']);
+        activityStrip.children[2].onclick();
+        assert.deepEqual(navigated, ['three']);
+        terminalPanel.hidden = false;
+        renderBackgroundActivity();
+        assert.equal(activityStrip.childElementCount, 3);
+        updateBackgroundActivityTeam('/next');
+        receiveBackgroundActivity({ ok: true, team: '/team', value: request.value, items });
+        assert.equal(activityStrip.hidden, true);
+    `);
+});
+
+test('the composer waterfall scrolls live bands and clears when capture changes', () => {
+    const evaluate = surface('voiceWaterfall');
+    evaluate(`
+        const waterfallCalls = [], motion = { matches: false };
+        window.matchMedia = () => motion;
+        const meter = document.getElementById('voice-waterfall');
+        meter.hidden = true;
+        meter.width = 288;
+        meter.height = 96;
+        meter.parentElement = new Element();
+        meter.parentElement.toggleAttribute = function (name, active) { this.attributes[name] = active; };
+        meter.getContext = () => ({
+            drawImage: (...args) => waterfallCalls.push(['scroll', ...args.slice(1)]),
+            fillRect: (...args) => waterfallCalls.push(['band', ...args]),
+            clearRect: (...args) => waterfallCalls.push(['clear', ...args]),
+        });
+    `);
+    evaluate(evaluate('voiceWaterfall()'));
+    evaluate(`
+        const bands = Array(24).fill(0);
+        bands[5] = 220;
+        receiveVoiceSpectrum({ id: 'mic-a', bands });
+        assert.equal(waterfallCalls.length, 0);
+        setVoiceWaterfallCapture('mic-a');
+        assert.equal(meter.hidden, false);
+        receiveVoiceSpectrum({ id: 'mic-a', bands });
+        assert.deepEqual(waterfallCalls.at(-3), ['scroll', 0, 0, 288, 93, 0, 3, 288, 93]);
+        assert.deepEqual(waterfallCalls.at(-1), ['band', 60, 0, 11, 2]);
+        setVoiceWaterfallCapture('mic-b');
+        assert.deepEqual(waterfallCalls.at(-1), ['clear', 0, 0, 288, 96]);
+        const callCount = waterfallCalls.length;
+        receiveVoiceSpectrum({ id: 'mic-a', bands });
+        motion.matches = true;
+        receiveVoiceSpectrum({ id: 'mic-b', bands });
+        assert.equal(waterfallCalls.length, callCount);
+        setVoiceWaterfallCapture('');
+        assert.equal(meter.hidden, true);
+        assert.equal(meter.parentElement.attributes['data-recording'], false);
+    `);
+});
+
 test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {
     const published = [], sent = [], played = [], removed = [], vibrations = [];
     const jobs = new Set();
@@ -751,6 +829,7 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'mic' }, RESULTS: { GRANTED: 'granted' } },
         native: {
             startVoiceRecording: async () => {},
+            voiceRecordingSpectrum: async () => Array(24).fill(128),
             stopVoiceRecording: async () => {
                 assert.equal(vibrations.at(-1), true);
                 return '/cache/fedlite-voice-record-test.wav';
@@ -773,8 +852,8 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         voice.setEnabled(true);
         voice.receive({ status: { team: '/team', session_id: 'one', active_agent: 'Rita' } });
         voice.receive({ type: 'response', action: 'voice_get', team: '/team', ok: true, active_agent: 'Rita',
-            speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'fedvoice' } },
-            dictation: { Rita: { provider: 'fedvoice', model: 'small', has_key: true },
+            speech: { Rita: { provider: 'elevenlabs', auto: true }, Mira: { provider: 'voxfederaide' } },
+            dictation: { Rita: { provider: 'voxfederaide', model: 'small', has_key: true },
                 Mira: { provider: 'elevenlabs', has_key: true }, Danny: {} } });
         voice.speak('Mira', 'Automatic playback is off.', true);
         assert.equal(sent.at(-1).action, 'voice_get');
@@ -792,6 +871,13 @@ test('Voice keeps dictation in the composer and ignores audio from a departed ch
         assert.equal(played.length, 0);
         await voice.dictate('start');
         assert.equal(published.at(-1).recording, true);
+        const capture = published.at(-1).capture_id;
+        const poll = [...jobs][0];
+        jobs.delete(poll);
+        await poll();
+        assert.equal(published.at(-1).type, 'voice_spectrum');
+        assert.equal(published.at(-1).id, capture);
+        assert.equal(published.at(-1).bands.length, 24);
         assert.equal(vibrations.join(','), 'true');
         await voice.dictate('release');
         assert.equal(vibrations.join(','), 'true,false');
@@ -1816,7 +1902,7 @@ test('paragraph speech requests the next clip while native audio is still playin
         }, () => {});
         voice.receive({ status: { team: '/team', session_id: 'chat' } });
         voice.receive({ type: 'response', action: 'voice_get', ok: true, team: '/team',
-            speech: { Rita: { provider: 'fedvoice', sentences: true, auto: true } } });
+            speech: { Rita: { provider: 'voxfederaide', sentences: true, auto: true } } });
         voice.setEnabled(true);
         voice.queueParagraphs('Rita', ['First. Still first.']);
         const first = sent.at(-1);

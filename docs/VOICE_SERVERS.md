@@ -5,26 +5,26 @@ drawer’s voice switch is off on a new installation. You can configure and
 preview a voice before turning it on.
 
 Use the agent dropdown at the top of **Voice** to load that agent’s
-settings. In **Dictation**, select **Off**, **ElevenLabs**, or **FedVoice** and
+settings. In **Dictation**, select **Off**, **ElevenLabs**, or **VoxFederaide** and
 save. The hold-to-talk button uses the current chat agent’s saved provider.
 Agents without a choice inherit the previous team dictation setting.
 
-## FedVoice
+## VoxFederaide
 
 Enter the server URL, username, and API key. The app checks that the key
 belongs to the named account when saving the connection. Each agent’s speech
 connection has its own server, username, and API key. Dictation has its own
-connection settings. The default is `http://fedvoice:8080`. You can also
-enter `http://fedvoice.local:8080` or another LAN hostname or address.
+connection settings. The default is `http://voxfederaide:8080`. You can also
+enter `http://voxfederaide.local:8080` or another LAN hostname or address.
 
 - Leave the design prompt blank and tap **Preview** to hear the agent’s
   current voice. Enter a prompt and tap **Preview** to generate a voice with
   the server’s VoiceDesign worker.
 - Tap **Add WAV** to pick and preview an existing reference recording up to
   2 MiB. Tap **Accept voice** to save a generated or imported voice under
-  the agent’s name in your FedVoice account.
+  the agent’s name in your VoxFederaide account.
 - Enable agent speech, automatic read-aloud, and voice guidance as needed.
-  Voice guidance uses the agent’s mood when the server supports it. FedVoice
+  Voice guidance uses the agent’s mood when the server supports it. VoxFederaide
   dictation uses an installed transcription model from the server.
 
 ## ElevenLabs

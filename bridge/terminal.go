@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/tools"
 )
@@ -15,6 +16,7 @@ import (
 // The user's shell is independent of Fedlite's agent-owned terminal sessions.
 type mobileTerminal struct {
 	id    string
+	label string
 	pty   *tools.InteractivePTY
 	input chan string
 	done  chan struct{}
@@ -25,6 +27,7 @@ type mobileTerminal struct {
 	stopDiff   func()
 	cleanup    func()
 	transcript []byte
+	lastOutput time.Time
 }
 
 func (b *bridge) handleTerminal(req request) event {
@@ -201,6 +204,7 @@ func (shell *mobileTerminal) run(emit func(event)) {
 				shell.transcript = shell.transcript[:len(shell.transcript)-excess]
 			}
 			shell.transcript = append(shell.transcript, buffer[:n]...)
+			shell.lastOutput = time.Now()
 			emit(shell.output(buffer[:n]))
 			shell.mu.Unlock()
 		}

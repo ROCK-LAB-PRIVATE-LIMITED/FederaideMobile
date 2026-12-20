@@ -37,7 +37,7 @@ func TestVideoSettingsValidateAndPersistFrameCount(t *testing.T) {
 	}
 }
 
-func TestAttachmentTranscriptionRequiresVoiceAndFedVoice(t *testing.T) {
+func TestAttachmentTranscriptionRequiresVoiceAndVoxFederaide(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	config.SetLightKDF(true)
 	t.Cleanup(func() { config.SetLightKDF(false) })
@@ -48,9 +48,9 @@ func TestAttachmentTranscriptionRequiresVoiceAndFedVoice(t *testing.T) {
 	}
 	const team = "test team"
 	settings := voiceSettings{AgentDictation: map[string]voiceProfile{
-		"FedVoice":   {Provider: "fedvoice", Dedicated: true},
+		"VoxFederaide":   {Provider: "voxfederaide", Dedicated: true},
 		"ElevenLabs": {Provider: "elevenlabs", Dedicated: true, APIKey: "elevenlabs-fixture"},
-		"Disabled":   {Provider: "fedvoice", Dedicated: true, Disabled: true},
+		"Disabled":   {Provider: "voxfederaide", Dedicated: true, Disabled: true},
 	}}
 	raw, err := json.Marshal(settings)
 	if err != nil {
@@ -62,7 +62,7 @@ func TestAttachmentTranscriptionRequiresVoiceAndFedVoice(t *testing.T) {
 	}
 
 	b := &bridge{ctx: t.Context()}
-	if transcribe := b.videoTranscriber(keys, team, "FedVoice", workspace); transcribe != nil {
+	if transcribe := b.videoTranscriber(keys, team, "VoxFederaide", workspace); transcribe != nil {
 		t.Fatal("attachment transcription must default to off")
 	}
 	b.setVideoVoiceEnabled(true)
@@ -71,23 +71,23 @@ func TestAttachmentTranscriptionRequiresVoiceAndFedVoice(t *testing.T) {
 			t.Errorf("unexpected transcriber for %s", agent)
 		}
 	}
-	transcribe := b.videoTranscriber(keys, team, "FedVoice", workspace)
+	transcribe := b.videoTranscriber(keys, team, "VoxFederaide", workspace)
 	if transcribe == nil {
-		t.Fatal("FedVoice attachment transcription was not available with Voice on")
+		t.Fatal("VoxFederaide attachment transcription was not available with Voice on")
 	}
 	if _, err := transcribe(context.Background(), nil); !errors.Is(err, video.ErrSTTKey) {
-		t.Fatalf("expected a missing FedVoice key error, got %v", err)
+		t.Fatalf("expected a missing VoxFederaide key error, got %v", err)
 	}
 	b.setVideoVoiceEnabled(false)
-	if transcribe := b.videoTranscriber(keys, team, "FedVoice", workspace); transcribe != nil {
+	if transcribe := b.videoTranscriber(keys, team, "VoxFederaide", workspace); transcribe != nil {
 		t.Fatal("new attachment transcription remained available with Voice off")
 	}
 	b.setVideoVoiceEnabled(true)
 	if _, err := transcribe(context.Background(), nil); !errors.Is(err, video.ErrSTTOff) {
 		t.Fatalf("a queued transcriber survived turning Voice off, got %v", err)
 	}
-	if fresh := b.videoTranscriber(keys, team, "FedVoice", workspace); fresh == nil {
-		t.Fatal("FedVoice did not become available after turning Voice back on")
+	if fresh := b.videoTranscriber(keys, team, "VoxFederaide", workspace); fresh == nil {
+		t.Fatal("VoxFederaide did not become available after turning Voice back on")
 	}
 }
 

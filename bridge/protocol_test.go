@@ -406,7 +406,11 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	checkStartup(encoder, decoder, false, "")
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")
 	send(encoder, decoder, request{Action: "set_mode", Password: "wrong", Mode: "EXECUTE"}, "authentication_failed")
-	send(encoder, decoder, request{Action: "get_status", Password: "test-password"}, "")
+	status := send(encoder, decoder, request{Action: "get_status", Password: "test-password"}, "")["status"].(map[string]any)
+	bindings := status["function_keys"].(map[string]any)
+	if len(bindings) != 11 || bindings["F1"] != "/team" || bindings["F10"] != "ide_venv_manager" || bindings["F12"] != "hold_mic" {
+		t.Fatalf("unexpected function keys from Fedlite: %v", bindings)
+	}
 	send(encoder, decoder, request{Action: "set_ui_language", Password: "test-password", Value: "bn"}, "")
 	send(encoder, decoder, request{Action: "set_ui_language", Password: "test-password", Value: "invalid"}, "invalid_ui_language")
 	if settings := config.LoadGlobalSettings(); settings.UILanguage != "bn" {

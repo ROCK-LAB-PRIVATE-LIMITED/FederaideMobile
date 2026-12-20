@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/elevenlabs"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 const elevenLabsSpeechDefault = "https://api.elevenlabs.io"
@@ -25,7 +25,7 @@ func elevenLabsSpeechEndpoint(value string) (string, error) {
 	if strings.TrimSpace(value) == "" {
 		return elevenLabsSpeechDefault, nil
 	}
-	address, err := fedvoice.ServerAddress(value)
+	address, err := voxfederaide.ServerAddress(value)
 	if err != nil || !strings.HasPrefix(address, "https://") {
 		return "", fmt.Errorf("invalid ElevenLabs-compatible HTTPS origin")
 	}

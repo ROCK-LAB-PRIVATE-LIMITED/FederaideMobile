@@ -82,6 +82,7 @@ class TermuxNativeModule : Module() {
         AsyncFunction("cancelDeviceAuthentication") { deviceAuthentication.cancel() }
 
         AsyncFunction("startVoiceRecording") { voiceAudio.record(context.cacheDir) }
+        AsyncFunction("voiceRecordingSpectrum") { voiceAudio.recordingSpectrum() }
         AsyncFunction("stopVoiceRecording") { voiceAudio.finishRecording() }
         AsyncFunction("discardVoiceRecording") { voiceAudio.discardRecording() }
         AsyncFunction("deleteVoiceAudio") { path: String -> voiceAudio.delete(context.cacheDir, path) }

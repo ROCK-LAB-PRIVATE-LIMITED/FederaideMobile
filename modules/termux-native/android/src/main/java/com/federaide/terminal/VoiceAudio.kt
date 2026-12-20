@@ -7,6 +7,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -19,6 +20,8 @@ internal class VoiceAudio {
         lateinit var worker: Thread
         @Volatile var stopping = false
         @Volatile var succeeded = false
+        @Volatile var finished = false
+        @Volatile var spectrum: List<Int> = emptyList()
     }
 
     @Volatile private var recording: Recording? = null
@@ -46,7 +49,9 @@ internal class VoiceAudio {
                 started.worker = thread(name = "FederaideVoiceRecording") {
                     try {
                         RandomAccessFile(file, "rw").use { output ->
-                            val buffer = ByteArray(bufferSize)
+                            val buffer = ByteArray(maxOf(bufferSize, VoiceSpectrum.windowBytes))
+                            val spectrum = VoiceSpectrum(rate)
+                            var nextSpectrum = 0L
                             output.seek(44)
                             var size = 0
                             while (!started.stopping && size < maxBytes) {
@@ -54,6 +59,11 @@ internal class VoiceAudio {
                                 if (count <= 0) break
                                 output.write(buffer, 0, count)
                                 size += count
+                                val now = SystemClock.elapsedRealtime()
+                                if (count >= VoiceSpectrum.windowBytes && now >= nextSpectrum) {
+                                    started.spectrum = spectrum.measure(buffer, count)
+                                    nextSpectrum = now + 50
+                                }
                             }
                             output.seek(0)
                             output.write(waveHeader(size))
@@ -64,6 +74,7 @@ internal class VoiceAudio {
                     } finally {
                         runCatching { source.stop() }
                         source.release()
+                        started.finished = true
                     }
                 }
                 recording = started
@@ -76,6 +87,8 @@ internal class VoiceAudio {
             throw error
         }
     }
+
+    fun recordingSpectrum(): List<Int>? = recording?.takeUnless { it.finished }?.spectrum
 
     private fun waveHeader(size: Int): ByteArray = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         .put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray())

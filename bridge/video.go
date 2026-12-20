@@ -43,7 +43,7 @@ func (b *bridge) videoTranscriber(keys *config.Keystore, team, agent, workspace 
 		return func(context.Context, []byte) (string, error) { return "", err }
 	}
 	profile := settings.dictationProfile(agent)
-	if profile.Provider != "fedvoice" || profile.Disabled {
+	if profile.Provider != "voxfederaide" || profile.Disabled {
 		return nil
 	}
 
@@ -64,7 +64,7 @@ func (b *bridge) videoTranscriber(keys *config.Keystore, team, agent, workspace 
 		if err := route.loadCA(workspace); err != nil {
 			return "", err
 		}
-		return transcribeFedVoiceWAV(ctx, route, wav)
+		return transcribeVoxFederaideWAV(ctx, route, wav)
 	}
 }
 
