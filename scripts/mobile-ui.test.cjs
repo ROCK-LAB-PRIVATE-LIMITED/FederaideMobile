@@ -735,14 +735,11 @@ test('Relationships default to the user’s display name and retain a manual sel
     `);
 });
 
-test('the composer shows separate background activities and drops stale teams and jobs', () => {
+test('the composer shows contractors and chats while leaving terminals to the terminal controls', () => {
     const evaluate = surface('backgroundActivity');
     evaluate(`
-        const terminalPanel = { hidden: true }, terminalClosing = false, ideExecutions = new Map();
         const navigated = [];
-        function showTerminal(fullscreen) { navigated.push(fullscreen); }
         function openBackgroundSessions(id) { navigated.push(id); }
-        function activateIDETab(tab) { navigated.push(tab); }
         document.addEventListener = () => {};
     `);
     evaluate(evaluate('backgroundActivity()'));
@@ -755,20 +752,61 @@ test('the composer shows separate background activities and drops stale teams an
             { id: 'two', kind: 'terminal', state: 'running' },
             { id: 'three', kind: 'chat', name: 'Notes', state: 'queued' },
             { id: 'four', kind: 'shell', state: 'quiet' },
+            { id: 'five', kind: 'execution', state: 'running' },
         ];
         receiveBackgroundActivity({ ok: true, team: '/other', value: request.value, items });
         assert.equal(activityStrip.childElementCount, 0);
         receiveBackgroundActivity({ ok: true, team: '/team', value: request.value, items });
-        assert.equal(activityStrip.childElementCount, 4);
-        assert.deepEqual(activityStrip.children.map(chip => chip.dataset.state), ['waiting', 'running', 'queued', 'quiet']);
-        activityStrip.children[2].onclick();
+        assert.deepEqual(activityStrip.children.map(chip => chip.dataset.kind), ['contractor', 'chat']);
+        assert.deepEqual(activityStrip.children.map(chip => chip.dataset.state), ['waiting', 'queued']);
+        activityStrip.children[1].onclick();
         assert.deepEqual(navigated, ['three']);
-        terminalPanel.hidden = false;
-        renderBackgroundActivity();
-        assert.equal(activityStrip.childElementCount, 3);
+        receiveBackgroundActivity({ ok: true, team: '/team', value: request.value,
+            items: items.filter(item => item.kind !== 'contractor' && item.kind !== 'chat') });
+        assert.equal(activityStrip.hidden, true);
         updateBackgroundActivityTeam('/next');
         receiveBackgroundActivity({ ok: true, team: '/team', value: request.value, items });
         assert.equal(activityStrip.hidden, true);
+    `);
+});
+
+test('terminal pipelines preview streamed media markers without printing them as output', () => {
+    const evaluate = surface('chatActivity');
+    const activity = evaluate('chatActivity()');
+    const start = activity.indexOf('function renderToolResult(');
+    const end = activity.indexOf('function searchOutcome(', start);
+    evaluate(`
+        const previews = [], terminalOutput = [];
+        const chatWorkspace = '/workspace';
+        function contractorOutput(_, output) { return output; }
+        function toolPDFPath() {}
+        function isMobileDisplayTool() { return false; }
+        function isTerminalTool(name) { return name === 'run_terminal_command'; }
+        function isYouTubeTool() { return false; }
+        function extractChatImages(text) { return { text, images: [] }; }
+        function appendChatImages() {}
+        function appendMobileDisplay(_, id, workspace) { previews.push([id, workspace]); }
+        function terminalResultText(text) { return text; }
+        function showTerminalOutput(_, text) { terminalOutput.push(text.trim()); }
+    `);
+    evaluate(activity.slice(start, end));
+    evaluate(`
+        const id = 'a'.repeat(32) + '.png';
+        const marker = '[Mobile Display: ' + id + ']';
+        const entry = {
+            args: {}, result: { name: 'run_terminal_command', truncated: true },
+            media: new Element(), output: new Element(), streamText: 'Generator finished\\n' + marker,
+        };
+        renderToolResult(entry, 'Truncated console text');
+        assert.deepEqual(previews, [[id, '/workspace']]);
+        assert.deepEqual(terminalOutput, ['Generator finished']);
+        previews.length = 0;
+        renderToolResult(entry, marker);
+        assert.equal(previews.length, 1);
+        previews.length = 0;
+        entry.result.failed = true;
+        renderToolResult(entry, marker);
+        assert.equal(previews.length, 0);
     `);
 });
 

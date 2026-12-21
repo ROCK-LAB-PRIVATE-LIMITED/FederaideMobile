@@ -36,17 +36,6 @@ func TestMobileDisplayStagesAndSharesWorkspaceMedia(t *testing.T) {
 	if err != nil || pathID != base64ID {
 		t.Fatalf("base64 display: %q, %v", base64ID, err)
 	}
-	commandID, err := prepareMobileDisplay(t.Context(), dir, displayImageArgs{
-		Command: "printf 'log line\\n%s\\n' '" + source + "'",
-	})
-	if err != nil || pathID != commandID {
-		t.Fatalf("terminal base64 display: %q, %v", commandID, err)
-	}
-	commandID, err = prepareMobileDisplay(t.Context(), dir, displayImageArgs{Command: "cp 'image #1.png' out.png", Path: "out.png"})
-	if err != nil || pathID != commandID {
-		t.Fatalf("terminal file display: %q, %v", commandID, err)
-	}
-
 	b := bridge{engine: &orchestrator.Orchestrator{Paths: config.NewPaths(dir)}}
 	preview := b.chatMedia(request{Workspace: dir, Operation: "display_image", Path: pathID})
 	if preview["ok"] != true || preview["data"] != "data:image/png;base64,"+source {
@@ -75,5 +64,43 @@ func TestMobileDisplayStagesAndSharesWorkspaceMedia(t *testing.T) {
 	}
 	if sharing := b.chatMedia(request{Workspace: dir, Operation: "share_pdf", Path: "example.pdf"}); sharing["ok"] != true || sharing["mime_type"] != "application/pdf" {
 		t.Fatalf("rendered PDF sharing: %v", sharing)
+	}
+}
+
+func TestMobileDisplayRejectsLegacyInlineCommand(t *testing.T) {
+	dir := t.TempDir()
+	const command = "touch generated.png"
+	for _, args := range []displayImageArgs{
+		{Command: command},
+		{Command: command, Path: "generated.png"},
+		{Command: command, Base64: "fixture"},
+	} {
+		if _, err := prepareMobileDisplay(t.Context(), dir, args); err == nil || !strings.Contains(err.Error(), "terminal tool first") {
+			t.Fatalf("expected guidance for a legacy command, got %v", err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "generated.png")); !os.IsNotExist(err) {
+		t.Fatalf("display processing created a file: %v", err)
+	}
+}
+
+func TestDisplayPipeStagesWrappedBase64AndEmitsOnlyPreviewMarker(t *testing.T) {
+	t.Setenv("CACHE_DIR", t.TempDir())
+	dir := t.TempDir()
+	var imageBytes, output bytes.Buffer
+	if err := png.Encode(&imageBytes, image.NewRGBA(image.Rect(0, 0, 2, 3))); err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(imageBytes.Bytes())
+	wrapped := "\n" + encoded[:32] + "\r\n" + encoded[32:] + "\n"
+	if err := runDisplayPipe(t.Context(), dir, strings.NewReader(wrapped), &output); err != nil {
+		t.Fatal(err)
+	}
+	id, err := prepareMobileDisplay(t.Context(), dir, displayImageArgs{Base64: encoded})
+	if err != nil || output.String() != displayMarker(id)+"\n" {
+		t.Fatalf("expected just the preview marker, got %q (%v)", output.String(), err)
+	}
+	if err := runDisplayPipe(t.Context(), dir, strings.NewReader("not base64!"), &output); err == nil {
+		t.Fatal("invalid stdin accepted")
 	}
 }

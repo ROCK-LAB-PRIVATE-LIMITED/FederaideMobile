@@ -12,14 +12,10 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
-	"syscall"
-	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rock-lab/fedlite/internal/config"
@@ -31,6 +27,9 @@ import (
 const mobileDisplayServer = "federaide_app"
 const mobileDisplayTool = "show_image"
 const displayMediaLimit = 16 << 20
+const displayEncodedLimit = (displayMediaLimit + 2) / 3 * 4
+const displayBase64Limit = displayEncodedLimit + displayEncodedLimit/16 + 4096
+const displayPipeCommand = "federaide-show-image"
 
 var displayMediaID = regexp.MustCompile(`^[a-f0-9]{32}\.(png|jpg|gif|webp|bmp|ico|avif|svg|pdf)$`)
 
@@ -39,11 +38,9 @@ func isMobileDisplayTool(name string) bool {
 }
 
 func displayToolArguments(args map[string]any) map[string]any {
-	display := make(map[string]any, 2)
-	for _, field := range []string{"path", "command"} {
-		if value, ok := args[field]; ok {
-			display[field] = value
-		}
+	display := make(map[string]any, 1)
+	if value, ok := args["path"]; ok {
+		display["path"] = value
 	}
 	return display
 }
@@ -146,16 +143,16 @@ func (b *bridge) installMobileDisplay() error {
 }
 
 type displayImageArgs struct {
-	Path    string `json:"path,omitempty" jsonschema:"Workspace-relative or absolute workspace path. With command, the expected output file."`
+	Path    string `json:"path,omitempty" jsonschema:"Workspace-relative or absolute workspace path to an existing image or PDF."`
 	Base64  string `json:"base64,omitempty" jsonschema:"Raw base64 or a base64 data URL containing an image or PDF."`
-	Command string `json:"command,omitempty" jsonschema:"Optional non-interactive workspace shell command. Specify path for the file it generates, or have it print base64 on the last nonempty stdout line."`
+	Command string `json:"command,omitempty" jsonschema:"Deprecated. Use the terminal tool and pipe base64 output into federaide-show-image, or pass the generated file's path."`
 }
 
 func runMobileDisplayMCP(ctx context.Context) error {
 	server := sdk.NewServer(&sdk.Implementation{Name: "federaide-mobile", Version: "1.0"}, nil)
 	sdk.AddTool(server, &sdk.Tool{
 		Name: mobileDisplayTool, Title: "Show image",
-		Description: "Display an image or PDF immediately in the Android conversation, including in compact tool view. A successful renderpdf call already previews its PDF in Android, so do not call this tool for the same file. Supply path, base64, or command. For a command, use path for its generated file or emit a base64 image or PDF on the final nonempty stdout line.",
+		Description: "Display an image or PDF immediately in the conversation, including in compact tool view. Supply the path of an existing workspace file or base64 data. If a terminal command prints base64, pipe its stdout into federaide-show-image in the terminal tool to preview it directly. A successful renderpdf call already previews its PDF.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, args displayImageArgs) (*sdk.CallToolResult, any, error) {
 		workspace, err := os.ReadFile(displayWorkspaceFile())
 		if err != nil {
@@ -165,7 +162,7 @@ func runMobileDisplayMCP(ctx context.Context) error {
 		if err != nil {
 			return nil, nil, err
 		}
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "[Mobile Display: " + id + "]"}}}, nil, nil
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: displayMarker(id)}}}, nil, nil
 	})
 	registerMobileYouTubeTool(server)
 	return server.Run(ctx, &sdk.StdioTransport{})
@@ -180,28 +177,66 @@ func displayMediaDir(workspace string) string {
 	return filepath.Join(cache, "fedlite-display", fmt.Sprintf("%x", key[:16]))
 }
 
+func displayMarker(id string) string { return "[Mobile Display: " + id + "]" }
+
+func runDisplayPipe(ctx context.Context, workspace string, input io.Reader, output io.Writer) error {
+	payload, err := io.ReadAll(io.LimitReader(input, displayBase64Limit+1))
+	if err != nil {
+		return err
+	}
+	if len(payload) > displayBase64Limit {
+		return errors.New("media exceeds the 16 MiB limit")
+	}
+	id, err := prepareMobileDisplay(ctx, workspace, displayImageArgs{Base64: string(payload)})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(output, displayMarker(id))
+	return err
+}
+
+func displayPipeWorkspace() (string, error) {
+	data, err := os.ReadFile(displayWorkspaceFile())
+	if err != nil {
+		return "", err
+	}
+	workspace := string(data)
+	if !filepath.IsAbs(workspace) {
+		return "", os.ErrPermission
+	}
+	root, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	if _, err := ideWorkspacePath(root, dir); err != nil {
+		return "", errors.New("run federaide-show-image from the active workspace")
+	}
+	return workspace, nil
+}
+
 func prepareMobileDisplay(ctx context.Context, workspace string, args displayImageArgs) (string, error) {
 	if !filepath.IsAbs(workspace) {
 		return "", os.ErrPermission
 	}
-	if args.Base64 != "" && (args.Path != "" || args.Command != "") ||
-		args.Base64 == "" && args.Path == "" && args.Command == "" {
-		return "", errors.New("provide a path, base64, or a command with an optional output path")
+	if args.Command != "" {
+		return "", errors.New("use the terminal tool first and pipe base64 stdout into federaide-show-image, or pass the generated file's workspace path")
+	}
+	if (args.Base64 == "") == (args.Path == "") {
+		return "", errors.New("provide either a workspace path or base64 data")
 	}
 	if args.Path != "" {
 		var err error
 		args.Path, err = ideWorkspacePath(workspace, args.Path)
 		if err != nil {
 			return "", err
-		}
-	}
-	if args.Command != "" {
-		output, err := displayShellOutput(ctx, workspace, args.Command, args.Path == "")
-		if err != nil {
-			return "", err
-		}
-		if args.Path == "" {
-			args.Base64 = output
 		}
 	}
 	var data []byte
@@ -243,7 +278,7 @@ func decodeDisplayBase64(source string) ([]byte, error) {
 		}
 		source = encoded
 	}
-	if len(source) > base64.StdEncoding.EncodedLen(displayMediaLimit)+4096 {
+	if len(source) > displayBase64Limit {
 		return nil, errors.New("media exceeds the 16 MiB limit")
 	}
 	source = strings.Map(func(r rune) rune {
@@ -354,52 +389,4 @@ func normalizeDisplayImage(ctx context.Context, directory string, data []byte) (
 		return nil, errors.New("image decoder returned no image")
 	}
 	return readDisplayFile(filepath.Dir(frames[0]), filepath.Base(frames[0]))
-}
-
-type displayCommandTail struct {
-	data []byte
-}
-
-func (tail *displayCommandTail) Write(chunk []byte) (int, error) {
-	const limit = (displayMediaLimit+2)/3*4 + 4096
-	if len(chunk) >= limit {
-		tail.data = append(tail.data[:0], chunk[len(chunk)-limit:]...)
-	} else {
-		if overflow := len(tail.data) + len(chunk) - limit; overflow > 0 {
-			copy(tail.data, tail.data[overflow:])
-			tail.data = tail.data[:len(tail.data)-overflow]
-		}
-		tail.data = append(tail.data, chunk...)
-	}
-	return len(chunk), nil
-}
-
-func displayShellOutput(ctx context.Context, workspace, command string, capture bool) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	shell, err := mobileShellCommand(runtime.GOOS, os.Getenv("PREFIX"))
-	if err != nil {
-		return "", err
-	}
-	args := append(shell[1:len(shell)-1], "-c", command)
-	cmd := exec.CommandContext(ctx, shell[0], args...)
-	cmd.Dir = workspace
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 2 * time.Second
-	var tail displayCommandTail
-	if capture {
-		cmd.Stdout = &tail
-	}
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", fmt.Errorf("the display command failed: %w", err)
-	}
-	trimmed := bytes.TrimSpace(tail.data)
-	if index := bytes.LastIndexByte(trimmed, '\n'); index >= 0 {
-		trimmed = trimmed[index+1:]
-	}
-	return string(trimmed), nil
 }

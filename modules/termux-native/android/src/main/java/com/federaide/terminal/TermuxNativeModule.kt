@@ -353,26 +353,27 @@ class TermuxNativeModule : Module() {
                     val gitLauncher = File(nativeLibs, "libfedlite_git.so")
                     val env = buildEnvironment(usrDir, homeDir).toMutableMap()
                     env["TZ"] = TimeZone.getDefault().id
-                    if (gitLauncher.isFile) {
+                    val bin = File(context.filesDir, "fedlite-launchers")
+                    bin.mkdirs()
+                    for ((name, executable) in listOf("git" to gitLauncher, "federaide-show-image" to binary)) {
+                        if (!executable.isFile) continue
                         try {
-                            val bin = File(context.filesDir, "fedlite-launchers")
-                            bin.mkdirs()
-                            val git = File(bin, "git")
-                            val target = try { Os.readlink(git.absolutePath) } catch (_: ErrnoException) { null }
-                            if (target != gitLauncher.absolutePath) {
-                                val staged = File(bin, "git-" + UUID.randomUUID())
+                            val launcher = File(bin, name)
+                            val target = try { Os.readlink(launcher.absolutePath) } catch (_: ErrnoException) { null }
+                            if (target != executable.absolutePath) {
+                                val staged = File(bin, "$name-" + UUID.randomUUID())
                                 try {
-                                    Os.symlink(gitLauncher.absolutePath, staged.absolutePath)
-                                    Os.rename(staged.absolutePath, git.absolutePath)
+                                    Os.symlink(executable.absolutePath, staged.absolutePath)
+                                    Os.rename(staged.absolutePath, launcher.absolutePath)
                                 } finally {
                                     staged.delete()
                                 }
                             }
-                            env["PATH"] = bin.absolutePath + ":" + env.getValue("PATH")
                         } catch (error: ErrnoException) {
-                            Log.w("TermuxNative", "Could not prepare the Fedlite Git launcher", error)
+                            Log.w("TermuxNative", "Could not prepare the $name launcher", error)
                         }
                     }
+                    env["PATH"] = bin.absolutePath + ":" + env.getValue("PATH")
                     val process = ProcessBuilder(binary.absolutePath)
                         .directory(homeDir)
                         .apply { environment().putAll(env) }

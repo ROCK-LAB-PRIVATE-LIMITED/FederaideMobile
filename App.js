@@ -1140,7 +1140,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             padding: 2px;
         }
         .background-activity-item {
-            --activity-color: var(--brand-teal);
+            --activity-color: var(--brand-orange);
             position: relative;
             display: grid;
             place-items: center;
@@ -1153,7 +1153,6 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             background: color-mix(in srgb, var(--activity-color) 12%, var(--bg-surface));
             font: 10px var(--font-mono);
         }
-        .background-activity-item[data-kind="contractor"] { --activity-color: var(--brand-orange); }
         .background-activity-item[data-kind="chat"] { --activity-color: color-mix(in srgb, #8267e6 73%, var(--text-main)); }
         .background-activity-item::before {
             content: '';
@@ -1163,7 +1162,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             border: 1px solid currentColor;
             opacity: .45;
         }
-        .background-activity-item:is([data-state="running"], [data-state="output"])::before {
+        .background-activity-item[data-state="running"]::before {
             border-inline-end-color: transparent;
             opacity: 1;
             animation: background-activity-spin 1.15s linear infinite;
@@ -3977,7 +3976,6 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                     case "terminal_exited":
                     case "terminal_action_result":
                         if (!receiveIDETerminal(msg)) receiveTerminalEvent(msg);
-                        if (msg.type === 'terminal_started' || msg.type === 'terminal_exited') requestBackgroundActivity();
                         break;
 
                     case "ide_response":

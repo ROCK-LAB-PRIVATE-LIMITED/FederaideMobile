@@ -18,7 +18,7 @@ Chat with AI agents on Android, give them a workspace, and review their work fro
 - Use the mode pill beside Send to control what agents can do. Chats start in **Safe** mode. Raise permissions when you want an agent to make changes or run commands.
 - In **Inner Life**, inspect an agent’s mood, drives, and relationships when those features are enabled. Use **MCP Servers** to connect additional tools.
 - Hold a tool row to expand one level. Tap it to collapse one level. Consecutive finished calls to the same tool by the same agent show a count and any failures in compact view, including in saved chats.
-- With a hardware keyboard, Mobile uses the same function keys as Fedlite. Use **F6** to cycle views and hold **F12** to dictate. The colored indicators beside Send show background terminals, contractors, and chats. A spinning ring shows work or recent shell output, and a dashed ring marks queued work or a request waiting for you.
+- With a hardware keyboard, Mobile uses the same function keys as Fedlite. Use **F6** to cycle views and hold **F12** to dictate. The colored indicators beside Send show background contractors and chats. A spinning ring shows running work, and a dashed ring marks queued work or a request waiting for you.
 
 ## Search past conversations
 
