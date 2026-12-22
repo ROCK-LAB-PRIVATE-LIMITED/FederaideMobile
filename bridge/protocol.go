@@ -391,7 +391,7 @@ func (b *bridge) handle(req request) event {
 			return failure("unknown_agent", nil)
 		}
 		names := []string{"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal"}
-		names = append(names, "propose_schedule")
+		names = append(names, "propose_schedule", "propose_mcp")
 		for _, profile := range config.Contractors() {
 			names = append(names, profile.ToolName())
 		}
@@ -528,7 +528,7 @@ func (b *bridge) handle(req request) event {
 	case "list_mcp_tools", "reload_mcp":
 		var loaded []string
 		if req.Action == "reload_mcp" {
-			result := b.mcpConfiguration(request{Action: "query_mcp_tools"})
+			result := b.mcpConfiguration(request{Action: "query_mcp_tools", Path: engine.Paths.TeamDir()})
 			if result["ok"] != true {
 				return result
 			}

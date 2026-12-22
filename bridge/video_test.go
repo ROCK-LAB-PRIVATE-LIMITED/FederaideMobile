@@ -48,9 +48,9 @@ func TestAttachmentTranscriptionRequiresVoiceAndVoxFederaide(t *testing.T) {
 	}
 	const team = "test team"
 	settings := voiceSettings{AgentDictation: map[string]voiceProfile{
-		"VoxFederaide":   {Provider: "voxfederaide", Dedicated: true},
-		"ElevenLabs": {Provider: "elevenlabs", Dedicated: true, APIKey: "elevenlabs-fixture"},
-		"Disabled":   {Provider: "voxfederaide", Dedicated: true, Disabled: true},
+		"VoxFederaide": {Provider: "voxfederaide", Dedicated: true},
+		"ElevenLabs":   {Provider: "elevenlabs", Dedicated: true, APIKey: "elevenlabs-fixture"},
+		"Disabled":     {Provider: "voxfederaide", Dedicated: true, Disabled: true},
 	}}
 	raw, err := json.Marshal(settings)
 	if err != nil {
@@ -91,7 +91,7 @@ func TestAttachmentTranscriptionRequiresVoiceAndVoxFederaide(t *testing.T) {
 	}
 }
 
-func TestVideoAttachmentSendsPNGFramesWithVoiceOff(t *testing.T) {
+func TestVideoAttachmentSendsFramesAndAudioWaterfallWithVoiceOff(t *testing.T) {
 	if !video.Available {
 		t.Skip("media disabled on this architecture")
 	}
@@ -111,20 +111,21 @@ func TestVideoAttachmentSendsPNGFramesWithVoiceOff(t *testing.T) {
 	}
 	ctx := tools.WithVideoInput(t.Context(), b.videoTranscriber(nil, "team", "Agent", workspace))
 	prompt, _ := tools.ExpandPromptWithDisplay(ctx, workspace, "Summarize &tone.mp4", nil)
-	if !strings.Contains(prompt, "Summarize") || strings.Contains(prompt, "Transcript from") {
+	if !strings.Contains(prompt, "Summarize") || strings.Contains(prompt, "Transcript from") ||
+		!strings.Contains(prompt, "audio-waterfall.png") {
 		t.Fatalf("unexpected expanded prompt with Voice off: %q", prompt)
 	}
 	client := &llm.Client{}
 	messages := client.PreprocessMessages(ctx, []llm.Message{{Role: llm.RoleUser, Content: prompt}}, true, workspace)
-	pngFrames := 0
+	pngAttachments := 0
 	for _, message := range messages {
 		for _, part := range message.Parts {
 			if part.ImageURL != nil && strings.HasPrefix(part.ImageURL.URL, "data:image/png;base64,") {
-				pngFrames++
+				pngAttachments++
 			}
 		}
 	}
-	if pngFrames != 3 {
-		t.Fatalf("vision model received %d PNG frames with Voice off, want 3", pngFrames)
+	if pngAttachments != 4 {
+		t.Fatalf("vision model received %d PNG attachments with Voice off, want 3 frames and 1 waterfall", pngAttachments)
 	}
 }

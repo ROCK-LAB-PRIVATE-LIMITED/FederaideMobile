@@ -1077,7 +1077,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             width: 100%;
             height: 100%;
             pointer-events: none;
-            mask-image: linear-gradient(black 45%, transparent);
+            mask-image: linear-gradient(to right, transparent, black 45%);
+        }
+        #voice-waterfall[data-direction="left-to-right"] {
+            mask-image: linear-gradient(to left, transparent, black 45%);
         }
         .input-text-row[data-recording] #chat-input {
             position: relative;
@@ -2194,6 +2197,13 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                     <select id="cfg-tool-display" class="form-control">
                         <option value="compact">${htmlText('mobile_lite_tool_compact')}</option>
                         <option value="preview">${htmlText('mobile_lite_tool_preview')}</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="cfg-voice-waterfall-direction">${htmlText('mobile_voice_waterfall_direction')}</label>
+                    <select id="cfg-voice-waterfall-direction" class="form-control">
+                        <option value="right-to-left">${htmlText('mobile_voice_waterfall_right_to_left')}</option>
+                        <option value="left-to-right">${htmlText('mobile_voice_waterfall_left_to_right')}</option>
                     </select>
                 </div>
                 <div class="section-header">${htmlText("mobile_intercom_memory")}</div>
@@ -4164,13 +4174,14 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                     case "global_settings_saved":
                         globalSave.disabled = false;
                         if (!msg.ok) {
-                            pendingToolDisplay = null;
+                            pendingDisplayPreferences = null;
                             showNotice(msg.error);
                             break;
                         }
-                        if (pendingToolDisplay) {
-                            setDefaultToolDisplay(pendingToolDisplay);
-                            pendingToolDisplay = null;
+                        if (pendingDisplayPreferences) {
+                            setDefaultToolDisplay(pendingDisplayPreferences.toolDisplay);
+                            setVoiceWaterfallDirection(pendingDisplayPreferences.waterfallDirection);
+                            pendingDisplayPreferences = null;
                         }
                         if (msg.data) populateGlobalSettingsModal(msg.data);
                         document.getElementById('global-settings-modal').style.display = 'none';
@@ -5097,7 +5108,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             embedding_base_url: 'cfg-embedding-url',
         };
         const globalSave = document.getElementById('btn-save-global');
-        let pendingToolDisplay = null;
+        const waterfallDirectionField = document.getElementById('cfg-voice-waterfall-direction');
+        let pendingDisplayPreferences = null;
 
         function populateGlobalSettingsModal(data) {
             applyUserProfile(data);
@@ -5107,6 +5119,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             for (const [key, id] of Object.entries(globalSettingFields)) {
                 document.getElementById(id).value = key === 'tool_display' ? defaultToolDisplay : data[key] ?? '';
             }
+            waterfallDirectionField.value = voiceWaterfallDirection;
             syncRGBPicker('cfg-user-color');
             globalSave.disabled = false;
         }
@@ -5120,7 +5133,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 if (input.type === 'number' && !Number.isFinite(input.valueAsNumber)) continue;
                 settings[key] = input.type === 'number' ? input.valueAsNumber : input.value.trim();
             }
-            pendingToolDisplay = document.getElementById(globalSettingFields.tool_display).value;
+            pendingDisplayPreferences = {
+                toolDisplay: document.getElementById(globalSettingFields.tool_display).value,
+                waterfallDirection: waterfallDirectionField.value,
+            };
             globalSave.disabled = true;
             sendToBridge({ action: 'save_global_settings', settings });
         };
@@ -5150,12 +5166,17 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             const options = document.getElementById('clarify-options-container');
             const approve = document.getElementById('btn-approve');
             const clarification = msg.tool_name === 'get_user_clarification';
+            const mcpProposal = msg.tool_name === 'propose_mcp';
 
             input.value = '';
             inputBox.style.display = clarification ? 'block' : 'none';
             details.style.display = clarification ? 'none' : 'block';
             details.replaceChildren();
-            if (!clarification && !renderContractorApproval(details, msg.tool_name, msg.arguments || {}) &&
+            if (mcpProposal) {
+                const { server, draft } = msg.arguments || {};
+                activityText(details, String(server || ''), 'strong');
+                if (draft) activityText(details, String(draft), 'pre');
+            } else if (!clarification && !renderContractorApproval(details, msg.tool_name, msg.arguments || {}) &&
                 !renderEditPreview(details, msg.tool_name, msg.arguments, msg.before, true)) {
                 const args = msg.arguments || {};
                 const pertinent = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'input'));
@@ -5177,7 +5198,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 });
             } else {
                 title.innerText = formatMobileText(${scriptText("mobile_tool_authorization_tool_agent")}, { tool: toolDisplayName(msg.tool_name), agent: msg.agent_name });
-                description.innerText = ${scriptText("mobile_the_agent_has_requested_execution_of_the_following")};
+                description.innerText = mcpProposal ? String(msg.arguments?.review || '') :
+                    ${scriptText("mobile_the_agent_has_requested_execution_of_the_following")};
                 approve.innerText = ${scriptText("mobile_approve")};
             }
             if (clarification) input.focus();
@@ -6507,7 +6529,7 @@ export default function App() {
               [!previous.setup ? 'text' : previous.candidate !== undefined && previous.candidate !== null ? 'candidate' : 'notes']: text, status: '' }))}
             style={[styles.passwordInput, nativeRadius, { minHeight: 150, height: 240, flexShrink: 1, fontFamily: 'monospace',
               color: authColors.fg, backgroundColor: authColors.card, borderColor: authColors.border }]} />
-          {mcpEditor.setup && <Text style={{ color: authColors.fg }}>{uiText('mobile_mcp_setup_help')}</Text>}
+          <Text style={{ color: authColors.fg }}>{uiText(mcpEditor.setup ? 'mobile_mcp_setup_help' : 'mobile_mcp_credentials_editor')}</Text>
           {!!mcpEditor.status && <Text accessibilityLiveRegion="polite" style={{ color: authColors.fg }}>{mcpEditor.status}</Text>}
           {mcpEditor.tools && <ScrollView style={{ maxHeight: 100, flexGrow: 0 }}>
             <Text style={{ color: authColors.fg }}>

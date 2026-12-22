@@ -283,20 +283,25 @@ test('one inline PDF contains every page and its full-screen viewer handles swip
         const parent = new Element();
         const pageImage = 'data:image/png;base64,YQ==';
         attachChatPDF(parent, 'sample.pdf');
-        const respond = page => {
+        const respond = (page, width = 100, height = 200) => {
             assert.equal(requests.at(-1).page, page);
-            receiveChatMedia({ value: requests.at(-1).value, ok: true, total: 2, width: 100, height: 200, data: pageImage });
+            receiveChatMedia({ value: requests.at(-1).value, ok: true, total: 2, width, height, data: pageImage });
         };
         respond(0);
     `);
     await tick();
-    evaluate('respond(1)');
+    evaluate('respond(1, 200, 100)');
     await tick();
     evaluate(`
         assert.equal(parent.children.length, 1);
         const pages = parent.children[0].children[0];
         assert.equal(pages.children.length, 2);
         assert.equal(pages.children[1].children[0].src, pageImage);
+        for (const page of pages.children) {
+            assert.equal(page.style.aspectRatio, '');
+            assert.equal(page.children[0].className, 'chat-media-image chat-pdf-image');
+        }
+        assert.equal(pages.children[1].children[0].width, 200);
         const pointer = (id, x, y) => ({ pointerId: id, button: 0, clientX: x, clientY: y });
         const hold = () => {
             const [id, callback] = [...timers].at(-1);
@@ -309,6 +314,7 @@ test('one inline PDF contains every page and its full-screen viewer handles swip
         assert.equal(chatViewer.root.children.length, 1);
         const viewport = chatViewer.root.children[0];
         const picture = viewport.children[0];
+        assert.equal(picture.className, 'chat-pdf-image');
         picture.offsetWidth = picture.offsetHeight = 100;
         viewport.clientWidth = viewport.clientHeight = 100;
         viewport.dispatch('pointerdown', pointer(1, 100, 90));
@@ -810,7 +816,7 @@ test('terminal pipelines preview streamed media markers without printing them as
     `);
 });
 
-test('the composer waterfall scrolls live bands and clears when capture changes', () => {
+test('the composer waterfall scrolls horizontally, saves its direction, and clears between captures', () => {
     const evaluate = surface('voiceWaterfall');
     evaluate(`
         const waterfallCalls = [], motion = { matches: false };
@@ -835,9 +841,17 @@ test('the composer waterfall scrolls live bands and clears when capture changes'
         assert.equal(waterfallCalls.length, 0);
         setVoiceWaterfallCapture('mic-a');
         assert.equal(meter.hidden, false);
+        assert.equal(meter.dataset.direction, 'right-to-left');
         receiveVoiceSpectrum({ id: 'mic-a', bands });
-        assert.deepEqual(waterfallCalls.at(-3), ['scroll', 0, 0, 288, 93, 0, 3, 288, 93]);
-        assert.deepEqual(waterfallCalls.at(-1), ['band', 60, 0, 11, 2]);
+        assert.deepEqual(waterfallCalls.at(-3), ['scroll', 3, 0, 285, 96, 0, 0, 285, 96]);
+        assert.deepEqual(waterfallCalls.at(-1), ['band', 285, 72, 2, 3]);
+        setVoiceWaterfallDirection('left-to-right');
+        assert.equal(localStorage.getItem('federaide-voice-waterfall-direction'), 'left-to-right');
+        assert.equal(meter.dataset.direction, 'left-to-right');
+        assert.deepEqual(waterfallCalls.at(-1), ['clear', 0, 0, 288, 96]);
+        receiveVoiceSpectrum({ id: 'mic-a', bands });
+        assert.deepEqual(waterfallCalls.at(-3), ['scroll', 0, 0, 285, 96, 3, 0, 285, 96]);
+        assert.deepEqual(waterfallCalls.at(-1), ['band', 0, 72, 2, 3]);
         setVoiceWaterfallCapture('mic-b');
         assert.deepEqual(waterfallCalls.at(-1), ['clear', 0, 0, 288, 96]);
         const callCount = waterfallCalls.length;
@@ -849,6 +863,19 @@ test('the composer waterfall scrolls live bands and clears when capture changes'
         assert.equal(meter.hidden, true);
         assert.equal(meter.parentElement.attributes['data-recording'], false);
     `);
+});
+
+test('the composer restores its saved waterfall direction', () => {
+    const evaluate = surface('voiceWaterfall');
+    evaluate(`
+        localStorage.setItem('federaide-voice-waterfall-direction', 'left-to-right');
+        window.matchMedia = () => ({ matches: false });
+        const meter = document.getElementById('voice-waterfall');
+        meter.parentElement = new Element();
+        meter.getContext = () => null;
+    `);
+    evaluate(evaluate('voiceWaterfall()'));
+    evaluate(`assert.equal(meter.dataset.direction, 'left-to-right');`);
 });
 
 test('Voice keeps dictation in the composer and ignores audio from a departed chat', async () => {
@@ -1804,9 +1831,9 @@ test('MCP tool group metadata reaches the agent editor without relaying private 
         const [agent] = webEvents({ type: 'response', action: 'get_agent', ok: true, mcp_tools: tools });
         assert.deepEqual(agent.mcp_tools, tools);
         const visibility = webEvents({ type: 'response', action: 'get_mcp_config', ok: true, config: 'private-config-fixture' });
-        for (const action of ['prepare_mcp_import', 'draft_mcp_import', 'apply_mcp_import']) {
+        for (const action of ['get_mcp_config', 'save_mcp_config', 'query_mcp_tools', 'prepare_mcp_import', 'draft_mcp_import', 'apply_mcp_import']) {
             assert.equal(requestForWebView({ action, config: 'candidate' }), null);
-            assert.deepEqual(webEvents({ type: 'response', action, ok: true, candidate: 'private-config-fixture' }), []);
+            assert.deepEqual(webEvents({ type: 'response', action, ok: true, candidate: 'private-config-fixture', config: 'private-config-fixture' }), []);
         }
         assert.equal(JSON.stringify(visibility).includes('private-config-fixture'), false);
     `);

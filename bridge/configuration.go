@@ -111,8 +111,8 @@ func (b *bridge) saveAgent(req request) event {
 
 func (b *bridge) mcpConfiguration(req request) event {
 	manager := b.engine.MCP
+	team := b.engine.Paths.TeamDir()
 	if req.Action == "get_mcp_config" {
-		team := b.engine.Paths.TeamDir()
 		raw, err := manager.LoadConfigRawForTeam(team)
 		if err != nil {
 			return failure("mcp_config_failed", err)
@@ -122,26 +122,29 @@ func (b *bridge) mcpConfiguration(req request) event {
 	if b.engine.IsBusy() || b.mcpSetupPending() {
 		return failure("engine_busy", nil)
 	}
+	if req.Path != team {
+		return failure("mcp_setup_scope", nil)
+	}
 	if req.Action == "save_mcp_config" {
 		merged, err := mobileDisplayConfig(req.Config)
 		if err != nil {
 			return failure("mcp_config_failed", err)
 		}
-		if err := manager.SaveConfigRaw(merged); err != nil {
+		if err := manager.SaveConfigRawForTeam(team, merged); err != nil {
 			return failure("mcp_config_failed", err)
 		}
 	}
 	ctx, cancel := context.WithTimeout(b.ctx, 15*time.Second)
 	defer cancel()
-	tools, err := manager.LoadTools(ctx, true)
-	if err != nil {
+	tools, err := manager.LoadToolsForTeam(ctx, team, true)
+	if err != nil && req.Action != "save_mcp_config" {
 		return failure("mcp_config_failed", err)
 	}
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
 		names = append(names, tool.Name)
 	}
-	return event{"ok": true, "tools": names}
+	return event{"ok": true, "tools": names, "refresh_failed": err != nil}
 }
 
 func (b *bridge) mcpCommands(req request) event {
@@ -169,6 +172,7 @@ func (b *bridge) mcpCommands(req request) event {
 	}
 	switch req.Operation {
 	case "add", "del":
+		team := b.engine.Paths.TeamDir()
 		doc, servers, err := b.mcpServerDocument()
 		if err != nil {
 			return failure("mcp_config_failed", err)
@@ -199,7 +203,7 @@ func (b *bridge) mcpCommands(req request) event {
 		if err != nil {
 			return failure("mcp_config_failed", err)
 		}
-		return b.mcpConfiguration(request{Action: "save_mcp_config", Config: string(updated)})
+		return b.mcpConfiguration(request{Action: "save_mcp_config", Path: team, Config: string(updated)})
 	case "enable", "disable", "safe_allow", "safe_remove":
 		if _, ok := manager.GetTool(req.Name); !ok {
 			return failure("unknown_mcp_tool", nil)

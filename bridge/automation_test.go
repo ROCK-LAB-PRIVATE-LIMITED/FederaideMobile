@@ -273,6 +273,32 @@ func TestBackgroundSessionKeepsTranscriptAndApprovalIsolated(t *testing.T) {
 	}
 }
 
+func TestMCPJSONEditorReadsAndSavesActualTeamConfig(t *testing.T) {
+	b, _ := automationTestBridge(t)
+	team := b.engine.Paths.TeamDir()
+	const raw = `{"mcpServers":{"private":{"url":"https://example.test/mcp","disabled":true,"headers":{"Authorization":"fixture-original"}}}}`
+	if err := b.engine.MCP.SaveConfigRawForTeam(team, raw); err != nil {
+		t.Fatal(err)
+	}
+	result := b.mcpConfiguration(request{Action: "get_mcp_config"})
+	if result["ok"] != true || result["config"] != raw || result["team"] != team {
+		t.Fatal("the editor did not receive the actual current team config")
+	}
+	updated := strings.ReplaceAll(raw, "fixture-original", "fixture-updated")
+	result = b.mcpConfiguration(request{Action: "save_mcp_config", Path: team + "-different", Config: updated})
+	if result["code"] != "mcp_setup_scope" {
+		t.Fatal("the editor accepted a save for the wrong team")
+	}
+	result = b.mcpConfiguration(request{Action: "save_mcp_config", Path: team, Config: updated})
+	if result["ok"] != true {
+		t.Fatalf("the editor could not save: %v", result["code"])
+	}
+	installed, err := b.engine.MCP.LoadConfigRawForTeam(team)
+	if err != nil || !strings.Contains(installed, "fixture-updated") || strings.Contains(installed, "fixture-original") {
+		t.Fatal("the editor did not save the edited credential in the keyring config")
+	}
+}
+
 func TestMCPSetupValidatesWithoutSavingAndMergesOnlyOnApply(t *testing.T) {
 	b, events := automationTestBridge(t)
 	team := b.engine.Paths.TeamDir()
@@ -284,7 +310,7 @@ func TestMCPSetupValidatesWithoutSavingAndMergesOnlyOnApply(t *testing.T) {
 	if result := b.mcpSetup(req); result["code"] != "mcp_setup_notes_only" {
 		t.Fatalf("credential-bearing notes passed validation: %v", result)
 	}
-	const notes = "Set up a server named fresh with the executable /missing/new-mcp."
+	const notes = "Set up a server named fresh with the executable /missing/new-mcp. It uses EXAMPLE_API_KEY."
 	transport := http.DefaultTransport
 	defer func() { http.DefaultTransport = transport }()
 	http.DefaultTransport = testHTTPTransport(func(request *http.Request) (*http.Response, error) {
@@ -294,15 +320,15 @@ func TestMCPSetupValidatesWithoutSavingAndMergesOnlyOnApply(t *testing.T) {
 		}
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil ||
 			len(payload.Messages) != 2 || payload.Messages[1].Role != "user" ||
-			payload.Messages[1].Content != notes || len(payload.Tools) != 0 {
+			payload.Messages[1].Content != notes || !strings.Contains(payload.Messages[0].Content, "empty string") || len(payload.Tools) != 0 {
 			t.Fatalf("MCP drafting sent extra context or tools: %+v", payload)
 		}
 		return &http.Response{StatusCode: 200, Header: make(http.Header),
-			Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"mcpServers\":{\"fresh\":{\"command\":\"/missing/new-mcp\"}}}"}}]}`))}, nil
+			Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"{\"mcpServers\":{\"fresh\":{\"command\":\"/missing/new-mcp\",\"env\":{\"EXAMPLE_API_KEY\":\"\"}}}}"}}]}`))}, nil
 	})
 	req.Config = notes
 	draft := b.mcpSetup(req)
-	if draft["ok"] != true || !strings.Contains(draft["candidate"].(string), "fresh") {
+	if draft["ok"] != true || !strings.Contains(draft["candidate"].(string), `"EXAMPLE_API_KEY": ""`) {
 		t.Fatalf("model draft was not previewed: %v", draft)
 	}
 	req.Action, req.Config = "prepare_mcp_import", `{"fresh":{"command":"/missing/new-mcp"}}`
