@@ -45,9 +45,9 @@ if [[ -n "${FEDLITE_SOURCE_REPO:-}" ]]; then
     export FEDLITE_SOURCE_REPO
 else
     lite_version=$(<"$root/bridge/federaide-lite.version")
-    if [[ -d "$root/../federaide-lite" ]] &&
-        git -C "$root/../federaide-lite" cat-file -e "refs/tags/$lite_version^{commit}" 2>/dev/null; then
-        export FEDLITE_SOURCE_REPO="$root/../federaide-lite"
+    if [[ -d "$root/../federaide" ]] &&
+        git -C "$root/../federaide" cat-file -e "refs/tags/$lite_version^{commit}" 2>/dev/null; then
+        export FEDLITE_SOURCE_REPO="$root/../federaide"
     fi
 fi
 

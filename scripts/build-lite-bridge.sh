@@ -44,7 +44,7 @@ else
     upstream="$temporary/upstream"
     git init -q "$upstream"
     git -C "$upstream" fetch --quiet --depth=1 \
-        https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite.git "$tag:$tag"
+        https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide.git "$tag:$tag"
     git -C "$upstream" archive "$tag^{commit}" | tar -xf - -C "$source"
 fi
 
