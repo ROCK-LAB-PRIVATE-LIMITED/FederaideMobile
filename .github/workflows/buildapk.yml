@@ -141,7 +141,7 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: ${{ runner.os }}-go-${{ hashFiles('**/bridge/federaide-lite.commit') }}
+          key: ${{ runner.os }}-go-${{ hashFiles('**/bridge/federaide-lite.version') }}
           restore-keys: |
             ${{ runner.os }}-go-
 
