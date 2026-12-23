@@ -52,16 +52,16 @@ func TestResearchSettings(t *testing.T) {
 		t.Fatal(r)
 	}
 	t.Cleanup(func() { b.engine.Close(); b.lock.Close() })
-	if r := send("save_global_settings", `{"max_research_agents":6,"research_context_tokens":16000,"research_min_length":1800}`); r["ok"] != true {
+	if r := send("save_global_settings", `{"max_research_agents":6,"research_context_tokens":16000,"research_min_length":1800,"research_report_attempts":12}`); r["ok"] != true {
 		t.Fatal(r)
 	}
-	for _, v := range []string{`{"max_research_agents":11}`, `{"research_context_tokens":1}`, `{"research_min_length":32001}`} {
+	for _, v := range []string{`{"max_research_agents":11}`, `{"research_context_tokens":1}`, `{"research_min_length":32001}`, `{"research_report_attempts":9}`, `{"research_report_attempts":101}`} {
 		if r := send("save_global_settings", v); r["code"] != "invalid_research_settings" {
 			t.Fatal(r)
 		}
 	}
 	gs := send("get_global_settings", "")["data"].(config.GlobalSettings)
-	if gs.MaxResearchAgents != 6 || gs.ResearchContextTokens != 16000 || gs.ResearchMinLength != 1800 {
+	if gs.MaxResearchAgents != 6 || gs.ResearchContextTokens != 16000 || gs.ResearchMinLength != 1800 || gs.ResearchReportAttempts != 12 {
 		t.Fatal("incorrect settings")
 	}
 	if err := b.engine.Agents.SaveAgent(config.DefaultAgentConfig("Rita")); err != nil {

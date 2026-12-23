@@ -2167,6 +2167,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                     <label for="cfg-research-length">${htmlText('mobile_research_length')}</label>
                     <input type="number" id="cfg-research-length" class="form-control" min="256" max="32000" step="1" required>
                 </div>
+                <div class="form-group">
+                    <label for="cfg-research-attempts">${htmlText('mobile_research_attempts')}</label>
+                    <input type="number" id="cfg-research-attempts" class="form-control" min="10" max="100" step="1" required>
+                </div>
                 <div class="form-row">
                     <div class="form-group">
                         <label>${htmlText("mobile_scraper_max_bytes")}</label>
@@ -5107,6 +5111,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             max_research_agents: 'cfg-research-workers',
             research_context_tokens: 'cfg-research-evidence',
             research_min_length: 'cfg-research-length',
+            research_report_attempts: 'cfg-research-attempts',
             scraper_max_bytes: 'cfg-scraper-max-bytes',
             scraper_timeout: 'cfg-scraper-timeout',
             scraper_max_tokens: 'cfg-scraper-max-tokens',

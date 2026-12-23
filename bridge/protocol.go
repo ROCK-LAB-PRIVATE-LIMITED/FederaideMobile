@@ -577,7 +577,8 @@ func (b *bridge) handle(req request) event {
 		}
 		if settings.MaxResearchAgents < 1 || settings.MaxResearchAgents > 10 ||
 			settings.ResearchContextTokens < 2048 || settings.ResearchContextTokens > 128000 ||
-			settings.ResearchMinLength < 256 || settings.ResearchMinLength > 32000 {
+			settings.ResearchMinLength < 256 || settings.ResearchMinLength > 32000 ||
+			settings.ResearchReportAttempts < 10 || settings.ResearchReportAttempts > 100 {
 			return failure("invalid_research_settings", nil)
 		}
 		settings.MeshRelayURL = relay
