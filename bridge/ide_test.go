@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,34 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 )
+
+func TestIDECopySelectionLargeText(t *testing.T) {
+	workspace := t.TempDir()
+	b := &bridge{ctx: t.Context()}
+	var paths []string
+	var want strings.Builder
+	for i := 0; i < 65; i++ {
+		name := fmt.Sprintf("%02d.txt", i)
+		text := strings.Repeat("x", 32768) + name
+		if err := os.WriteFile(filepath.Join(workspace, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, name)
+		if i > 0 {
+			want.WriteString("\n\n")
+		}
+		fmt.Fprintf(&want, "--- %s ---\n%s", name, text)
+	}
+	got := b.ideCopySelection(workspace, paths)
+	if got["ok"] != true || got["limited"] != false || got["text"] != want.String() {
+		t.Fatal("incomplete copy", got["error"])
+	}
+	for _, bad := range [][]string{nil, {"../outside.txt"}} {
+		if b.ideCopySelection(workspace, bad)["ok"] == true {
+			t.Fatal("accepted invalid selection", bad)
+		}
+	}
+}
 
 func TestIDEMixedSelectionShareCopyAndCut(t *testing.T) {
 	workspace := t.TempDir()

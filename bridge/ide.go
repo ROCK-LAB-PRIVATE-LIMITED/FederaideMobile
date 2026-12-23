@@ -353,7 +353,7 @@ func (b *bridge) ide(req request) event {
 }
 
 func (b *bridge) ideCopySelection(workspace string, args []string) event {
-	if len(args) == 0 || len(args) > 64 {
+	if len(args) == 0 {
 		return failure("ide_copy_failed", nil)
 	}
 	base, err := filepath.EvalSymlinks(workspace)
@@ -376,7 +376,7 @@ func (b *bridge) ideCopySelection(workspace string, args []string) event {
 		}
 		roots = append(roots, filepath.Join(base, path))
 	}
-	selection, err := tools.CollectTextSelection(b.ctx, base, roots, withinWorkspace, true, false)
+	selection, err := tools.CollectTextSelection(b.ctx, base, roots, withinWorkspace, false, false)
 	if err != nil {
 		return failure("ide_copy_failed", err)
 	}
