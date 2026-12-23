@@ -167,7 +167,7 @@ func (b *bridge) chatForAgent(agent config.AgentConfig) event {
 					safe := make(map[string]any)
 					args := calls[output.ToolCallID]
 					// Omit terminal replies and credentials from historical cards.
-					for _, key := range []string{"command", "session_id", "tasks", "task_description", "stop_criteria", "worker_id", "filepath", "path", "search", "replace", "content", "query", "url", "target_team", "skill_name", "section", "wait_only", "send_eof", "terminate", "ask_user"} {
+					for _, key := range []string{"command", "session_id", "tasks", "task_description", "stop_criteria", "worker_id", "filepath", "path", "search", "replace", "content", "query", "topic", "url", "target_team", "skill_name", "section", "wait_only", "send_eof", "terminate", "ask_user"} {
 						if value, ok := args[key]; ok {
 							safe[key] = value
 						}
@@ -240,7 +240,7 @@ func appendHumanReplay(messages []event, item event) []event {
 	}
 	if item["type"] == "tool_result" {
 		switch item["tool_name"] {
-		case "run_terminal_command", "resume_terminal_command", "resume_background_terminal", "background_terminal_job", "dispatch_subagent":
+		case "run_terminal_command", "resume_terminal_command", "resume_background_terminal", "background_terminal_job", "dispatch_subagent", "perform_research":
 		default:
 			return messages
 		}

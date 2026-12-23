@@ -390,7 +390,7 @@ func (b *bridge) handle(req request) event {
 		if !ok {
 			return failure("unknown_agent", nil)
 		}
-		names := []string{"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal"}
+		names := []string{"dispatch_subagent", "perform_research", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal"}
 		names = append(names, "propose_schedule", "propose_mcp")
 		for _, profile := range config.Contractors() {
 			names = append(names, profile.ToolName())
@@ -574,6 +574,11 @@ func (b *bridge) handle(req request) event {
 		relay := settings.MeshRelayURL
 		if err := json.Unmarshal(req.Settings, &settings); err != nil {
 			return failure("invalid_settings", err)
+		}
+		if settings.MaxResearchAgents < 1 || settings.MaxResearchAgents > 10 ||
+			settings.ResearchContextTokens < 2048 || settings.ResearchContextTokens > 128000 ||
+			settings.ResearchMinLength < 256 || settings.ResearchMinLength > 32000 {
+			return failure("invalid_research_settings", nil)
 		}
 		settings.MeshRelayURL = relay
 		settings.Contractors = previous.Contractors

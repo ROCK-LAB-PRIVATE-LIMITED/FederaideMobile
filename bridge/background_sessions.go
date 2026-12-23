@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -114,6 +115,41 @@ func (s *backgroundSession) appendItem(item event) {
 	}
 }
 
+// Coalesce live progress on its owning tool call. Snapshots share previous
+// events, so replace the call and its worker slice rather than mutating them.
+func (s *backgroundSession) researchProgress(item event) {
+	if item["evidence_target"] == nil && !(item["worker"] == "Report" && item["phase"] == "reporting") {
+		return
+	}
+	for i := len(s.items) - 1; i >= 0; i-- {
+		call := s.items[i]
+		if call["agent"] != item["agent"] || call["tool_name"] != "perform_research" {
+			continue
+		}
+		if call["type"] != "tool_call" {
+			return
+		}
+		rows, _ := call["research"].([]event)
+		next := append([]event(nil), rows...)
+		index := len(next)
+		for j, row := range next {
+			if row["worker_progress_id"] == item["worker_progress_id"] {
+				index = j
+				break
+			}
+		}
+		if index == len(next) {
+			next = append(next, item)
+		} else {
+			next[index] = item
+		}
+		updated := maps.Clone(call)
+		updated["research"] = next
+		s.items[i] = updated
+		return
+	}
+}
+
 func (s *backgroundSession) snapshot() event {
 	items := append([]event{}, s.items...)
 	pending := make([]event, 0, len(s.pending))
@@ -161,6 +197,8 @@ func (h *bridgeHooks) OpenBackgroundChat(sm *session.SessionManager, title, prom
 			} else {
 				s.appendItem(item)
 			}
+		case "subagent_progress":
+			s.researchProgress(item)
 		case "tool_preview":
 			if n := len(s.items); n > 0 && s.items[n-1]["type"] == "tool_preview" && s.items[n-1]["tool_name"] == item["tool_name"] && s.items[n-1]["agent"] == item["agent"] {
 				item["seq"] = s.items[n-1]["seq"]

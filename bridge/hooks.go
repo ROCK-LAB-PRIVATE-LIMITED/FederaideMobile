@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,10 +12,10 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/voxfederaide"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 type interactionReply struct {
@@ -122,13 +123,33 @@ func (h *bridgeHooks) OnSubagentProgress(progress react.SubagentProgress) {
 		phase = "tool"
 	case react.SubagentReporting:
 		phase = "reporting"
+	case react.SubagentScreening:
+		phase = "screening"
+	case react.SubagentComplete:
+		phase = "complete"
+	case react.SubagentFailed:
+		phase = "failed"
+	case react.SubagentRetrying:
+		phase = "retrying"
 	case react.SubagentDone:
 		phase = "done"
 	default:
 		return
 	}
-	h.emit(event{"type": "subagent_progress", "worker": progress.WorkerID, "worker_progress_id": strconv.FormatUint(progress.ID, 10),
-		"agent": progress.Agent, "phase": phase, "tool_name": progress.Tool, "remaining": progress.RemainingPct})
+	msg := event{"type": "subagent_progress", "worker": progress.WorkerID, "worker_progress_id": strconv.FormatUint(progress.ID, 10),
+		"agent": progress.Agent, "phase": phase, "tool_name": progress.Tool, "remaining": progress.RemainingPct}
+	if progress.EvidenceTarget > 0 {
+		msg["research_task"] = progress.ResearchTask
+		msg["evidence_tokens"] = progress.EvidenceTokens
+		msg["evidence_target"] = progress.EvidenceTarget
+		detail := progress.Detail
+		if u, err := url.Parse(detail); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			u.User, u.RawQuery, u.Fragment, u.ForceQuery = nil, "", "", false
+			detail = u.String()
+		}
+		msg["detail"] = detail
+	}
+	h.emit(msg)
 }
 
 func (h *bridgeHooks) OnTurnEnd(agent string) {

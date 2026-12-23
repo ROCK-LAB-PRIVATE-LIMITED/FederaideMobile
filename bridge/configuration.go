@@ -332,6 +332,13 @@ func (b *bridge) manageTeam(req request) event {
 		} else if index >= 0 {
 			return failure("team_folder_registered", nil)
 		}
+		source := ""
+		if index >= 0 {
+			source = config.ExpandPath(settings.RegisteredTeams[index].Path)
+		}
+		if config.TeamConflict(settings.RegisteredTeams, name, dir, source) {
+			return failure("team_name_conflict", nil)
+		}
 		entry := config.TeamEntry{Name: name, Path: dir}
 		if index >= 0 {
 			settings.RegisteredTeams[index] = entry

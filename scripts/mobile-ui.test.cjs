@@ -2331,3 +2331,49 @@ test('schedule review submits only after biometrics or an explicitly entered mas
     await authorization;
     evaluate(`assert.equal(requests.length, 2); assert.equal(scheduleReview.current, null);`);
 });
+
+test('research progress is localized, scoped to the active tool and measured in evidence tokens', () => {
+    for (const locale of ['en','bn','hi']) {
+        const evaluate = surface('chatActivity', 'chatMedia', 'liteBridge');
+        evaluate(`setUILanguage('${locale}')`);
+        const script = evaluate('chatActivity()');
+        evaluate(script.slice(script.indexOf('function beginToolRow'), script.indexOf('function showTerminalOutput')));
+        evaluate(evaluate('chatMediaView()'));
+        evaluate(`
+            const pendingToolRows = new Map(), isChatFollowing = () => false;
+            const isTerminalTool = () => false, markToolRunning = () => {}, renderEditPreview = () => {};
+            const makeToolRow = () => ({row:new Element(), output:new Element(), diff:{hasChildNodes:()=>false}});
+            const toolDisplayName = name => name;
+            const tool_name = 'perform_research', agent = 'Rita';
+            beginToolRow({agent,tool_name,arguments:{topic:'Test'}});
+            const key = JSON.stringify([agent,tool_name]);
+            const entry = pendingToolRows.get(key)[0];
+            const a = {agent,worker_progress_id:'91',worker:'A',phase:'queued',research_task:'A <script>',evidence_target:10000,evidence_tokens:0};
+            updateSubagentProgress(a);
+            updateSubagentProgress({...a,worker:'B',worker_progress_id:'92',phase:'complete',evidence_tokens:10000});
+            updateSubagentProgress({...a,agent:'Other',phase:'failed'});
+            updateSubagentProgress({...a,phase:'screening',evidence_tokens:6300,detail:'<img onerror=fail>'});
+            const panel = entry.research;
+            assert.equal(panel.workers.size,2);
+            assert.ok(panel.heading.textContent.includes('1/2'));
+            const worker = panel.workers.get('91');
+            assert.equal(worker.phase.textContent,uiText('mobile_research_screening'));
+            assert.equal(worker.bar.max,10000);
+            assert.equal(worker.bar.value,6300);
+            assert.ok(worker.budget.textContent.includes('63%'));
+            assert.equal(worker.detail.textContent,'<img onerror=fail>');
+            assert.equal(worker.detail.children.length,0);
+            updateSubagentProgress({...a,phase:'retrying'});
+            assert.equal(worker.phase.textContent,uiText('mobile_research_retry'));
+            updateSubagentProgress({agent,worker:'Report',phase:'reporting'});
+            assert.equal(panel.synthesis.textContent,uiText('mobile_research_synthesis'));
+            pendingToolRows.clear();
+            updateSubagentProgress({...a,phase:'complete'});
+            assert.equal(worker.phase.textContent,uiText('mobile_research_retry'));
+            const path = 'research/Study_20261223_102312.123456789/Study';
+            assert.equal(toolPDFPath(tool_name,path+'.md\\n'+path+'.pdf\\n\\n# Study'),path+'.pdf');
+            assert.equal(toolPDFPath(tool_name,path+'.md\\n../private.pdf'),'');
+            assert.equal(toolPDFPath(tool_name,'Error: no report\\n'+path+'.pdf'),'');
+        `);
+    }
+});

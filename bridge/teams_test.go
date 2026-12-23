@@ -130,6 +130,11 @@ func TestTeamFolderEditReplacesRegistrationAndLeavesFiles(t *testing.T) {
 	if result := b.manageTeam(req); result["code"] != "team_folder_registered" {
 		t.Fatalf("add overwrote a registered folder: %v", result)
 	}
+	duplicate := req
+	duplicate.Name, duplicate.Path = "EXAMPLE", filepath.Join(t.TempDir(), "other")
+	if result := b.manageTeam(duplicate); result["code"] != "team_name_conflict" {
+		t.Fatalf("duplicate display name accepted: %v", result)
+	}
 	req.SourcePath = original
 	req.Path = filepath.Join(t.TempDir(), "missing")
 	if result := b.manageTeam(req); result["code"] != "team_folder_unavailable" {
