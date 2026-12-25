@@ -8,6 +8,10 @@
 
 Chat with AI agents on Android, give them a workspace, and review their work from your phone. The app includes a file editor, Git, a Termux terminal, and voice input and playback. Agents use the model provider you choose, including compatible servers on your network.
 
+### Starting a chat
+
+Choose **Deep Research** or **Make a game** to put an editable prompt in the composer. Each card has a refresh button that cycles through ten ideas. Game prompts default to a touch-friendly HTML, CSS and JavaScript game in one offline file. You can change the engine before sending.
+
 ### Steering, Office files and image search
 
 In Settings, **Steer** waits for the current tool or reply. Tap **Send now** or press **Ctrl+S** in the chat input to interrupt and send queued messages. **Immediate** does this automatically. Both hard interrupts stop the active batch and background terminal jobs. Ctrl+S in the IDE still saves your file.

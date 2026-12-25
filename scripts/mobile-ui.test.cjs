@@ -2443,3 +2443,44 @@ test('steering follows foreground status, preserves scope, and clears after deli
         `);
     }
 });
+
+test('fresh chats rotate paired greetings and editable ideas in every language', () => {
+    for (const language of ['en', 'bn', 'hi']) {
+        const run = surface('freshChat');
+        run("setUILanguage('" + language + "')");
+        const markup = run('freshChatMarkup()');
+        assert.equal(markup.match(/class="starter-card"/g).length, 2);
+        assert.ok(markup.includes(catalog[language].mobile_starter_make_game));
+        run(`
+            Object.assign(chatInput, { value: '', focus() {}, dispatchEvent() {} });
+            class Event {}
+            function setPromptText(text) { chatInput.value = text; }
+            const starter = id => document.getElementById('starter-' + id);
+        `);
+        run(run('freshChatScript()'));
+        const titles = new Set();
+        for (let i = 0; i < 10; i++) {
+            const title = run("starter('title').textContent");
+            titles.add(title);
+            const key = Object.keys(catalog[language]).find(k => k.startsWith('mobile_starter_title_') && catalog[language][k] === title);
+            assert.equal(run("starter('subtitle').textContent"), catalog[language][key.replace('title_', 'subtitle_')]);
+            run('refreshFreshChat()');
+        }
+        assert.equal(titles.size, 10);
+        for (const kind of ['research', 'game']) {
+            const ideas = new Set();
+            for (let i = 0; i < 10; i++) {
+                const idea = run(`starter('${kind}-idea').textContent`);
+                ideas.add(idea);
+                run(`starter('${kind}').onclick()`);
+                assert.equal(run('chatInput.value'), catalog[language]['mobile_starter_' + kind + '_prompt'].replace('{idea}', idea));
+                run(`starter('${kind}-next').onclick()`);
+            }
+            assert.equal(ideas.size, 10);
+            assert.match(run('chatInput.value'), kind === 'game' ? /HTML.*JavaScript.*index\.html/ : /perform_research/);
+        }
+        run("chatInput.value = 'draft'; starter('game').onclick()");
+        assert.match(run('chatInput.value'), /^draft\n\n/);
+        assert.equal(run('requests.length'), 0);
+    }
+});

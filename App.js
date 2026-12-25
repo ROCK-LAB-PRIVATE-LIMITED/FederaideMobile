@@ -32,6 +32,7 @@ import { startupHTML } from './startupView';
 import { fetchGoogleFontFamilies } from './googleFonts';
 import { mobileSurfaces } from './mobileSurfaces';
 import { terminalView } from './terminalView';
+import { freshChatMarkup, freshChatScript } from './freshChat';
 import { chatActivity } from './chatActivity';
 import { chatMediaView } from './chatMedia';
 import { innerLifeView } from './innerLifeView';
@@ -706,40 +707,53 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
 
         a:any-link { color: var(--brand-primary); }
         .welcome-hero {
-            margin: 3.5rem auto 2rem auto;
-            text-align: center;
-            max-width: 500px;
+            flex: none;
+            margin: clamp(1rem, 6vh, 4rem) auto 2rem;
+            max-width: 540px;
             width: 100%;
+            color: var(--text-main);
+            --starter-gradient: linear-gradient(125deg, var(--bg-hover), var(--border-subtle));
+        }
+        .welcome-hero header {
+            background: var(--starter-gradient);
+            border-radius: calc(var(--ui-radius, 6px) + 10px);
+            padding: clamp(1.15rem, 5vw, 2rem);
+            margin-bottom: 1rem;
+            text-align: start;
         }
         .welcome-hero h1 {
-            font-family: var(--font-display);
-            font-size: 1.5rem;
-            font-weight: normal;
             background: linear-gradient(135deg, var(--text-main) 40%, var(--brand-primary) 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
-            margin-bottom: 0.5rem;
+            font: normal clamp(1.25rem, 4vw, 1.65rem)/1.3 var(--font-display);
+            text-wrap: balance;
+            overflow-wrap: anywhere;
         }
-        .welcome-hero p {
-            color: var(--text-muted);
-            font-size: 0.88rem;
-            margin-bottom: 1.5rem;
+        .welcome-hero p { font-size: .93rem; line-height: 1.5; margin: .6rem 0 0; }
+        .starter-card {
+            display: flex; align-items: center; margin-top: .7rem;
+            background: var(--bg-surface); border: 1px solid var(--border-subtle);
+            border-radius: calc(var(--ui-radius, 6px) + 8px);
         }
-        .hero-suggestions-grid {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 10px;
+        .starter-card button {
+            color: inherit; font: inherit; cursor: pointer; border: 0; background: transparent;
+            text-align: start; border-radius: inherit; touch-action: manipulation;
         }
-        .hero-suggestion-card {
-            background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
-            padding: 0.85rem;
-            border-radius: 12px;
-            cursor: pointer;
-            text-align: left;
+        .starter-card button:focus-visible { outline: 2px solid var(--border-focus); }
+        .starter-card button:is(:hover, :active) { background: var(--bg-hover); }
+        .starter-pick {
+            display: flex; align-items: center; gap: .8rem; min-width: 0; flex: 1;
+            padding: 1rem .4rem 1rem 1rem; overflow-wrap: anywhere;
         }
-        .hero-suggestion-card h4 { font-size: 0.85rem; color: var(--text-main); margin-bottom: 2px; }
-        .hero-suggestion-card p { font-size: 0.78rem; color: var(--text-dim); margin-bottom: 0; }
+        .starter-icon {
+            flex: none; display: grid; place-items: center; color: var(--brand-teal);
+            background: var(--bg-card); width: 2.45rem; height: 2.45rem; border-radius: 30%;
+        }
+        #starter-game .starter-icon { color: var(--theme-secondary); }
+        .starter-pick strong { display: block; font-size: .96rem; }
+        .starter-example { display: block; color: var(--text-muted); margin-top: .25rem; font-size: .88rem; line-height: 1.45; }
+        .starter-next { display: grid; place-items: center; min-width: 44px; min-height: 44px; margin-right: .3rem; }
+        .starter-next svg { color: var(--text-muted); width: 18px; }
 
         .message-block {
             display: flex;
@@ -1676,22 +1690,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         <!-- STREAMING CHAT AREA -->
         <div id="chat-notice" role="status" hidden></div>
         <div id="chat-container">
-            <div class="welcome-hero" id="welcome-hero">
-                <h1>${htmlText("mobile_what_will_your_agents_explore_today")}</h1>
-                <p>${htmlText("mobile_collaborative_multi_agent_intelligence_and_autonomous_task_execution")}</p>
-                <div class="hero-suggestions-grid">
-                    <button class="hero-suggestion-card" onclick="showTerminal(false)">
-                        <h4>${htmlText("mobile_lite_terminal")}</h4>
-                    </button>
-                    <button class="hero-suggestion-card" onclick="showCommandHelp()">
-                        <h4>${htmlText("mobile_lite_commands")}</h4>
-                    </button>
-                    <button class="hero-suggestion-card" id="suggest-code-review" type="button">
-                        <h4>${htmlText("mobile_code_review")}</h4>
-                        <p>${htmlText("mobile_inject_workspace_files_directly_into_the_prompt_bar")}</p>
-                    </button>
-                </div>
-            </div>
+            ${freshChatMarkup()}
         </div>
 
         ${automationPanels('background')}
@@ -3245,8 +3244,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             chatInput.focus();
         }
 
-        document.getElementById('suggest-code-review').onclick = () =>
-            setPromptText(${scriptText('mobile_lite_code_review_prompt')});
+        ${freshChatScript()}
 
         function updateViewportHeight() {
             if (window.visualViewport) {
@@ -4138,6 +4136,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         clearLiteActivity();
                         chatContainer.innerHTML = '';
                         if (welcomeHero) {
+                            refreshFreshChat();
                             welcomeHero.style.display = 'block';
                             chatContainer.appendChild(welcomeHero);
                         }
