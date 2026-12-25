@@ -740,7 +740,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         .starter-card button:is(:hover, :active) { background: var(--bg-hover); }
         .starter-pick {
             display: flex; align-items: center; gap: .8rem; min-width: 0; flex: 1;
-            padding: 1rem .4rem 1rem 1rem; overflow-wrap: anywhere;
+            padding: 1rem; overflow-wrap: anywhere;
         }
         .starter-icon {
             flex: none; display: grid; place-items: center; color: var(--brand-teal);
@@ -749,8 +749,6 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         #starter-game .starter-icon { color: var(--theme-secondary); }
         .starter-pick strong { display: block; font-size: .96rem; }
         .starter-example { display: block; color: var(--text-muted); margin-top: .25rem; font-size: .88rem; line-height: 1.45; }
-        .starter-next { display: grid; place-items: center; min-width: 44px; min-height: 44px; margin-right: .3rem; }
-        .starter-next svg { color: var(--text-muted); width: 18px; }
 
         .message-block {
             display: flex;
@@ -4131,12 +4129,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         window._isReplayingHistory = true;
                         setTimeout(() => { window._isReplayingHistory = false; }, 400);
                         clearLiteActivity();
-                        chatContainer.innerHTML = '';
-                        if (welcomeHero) {
-                            refreshFreshChat();
-                            welcomeHero.style.display = 'block';
-                            chatContainer.appendChild(welcomeHero);
-                        }
+                        // Restore the greeting before refreshing its document-bound fields.
+                        chatContainer.replaceChildren(welcomeHero);
+                        welcomeHero.style.display = 'block';
+                        refreshFreshChat();
                         activeAgentMessages.clear();
                         workingAgentsMap.clear();
                         workingIndicator.style.display = "none";

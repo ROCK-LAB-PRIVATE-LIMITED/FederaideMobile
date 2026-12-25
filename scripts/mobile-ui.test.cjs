@@ -2454,6 +2454,7 @@ test('fresh chats rotate paired greetings and editable ideas in every language',
         const markup = run('freshChatMarkup()');
         assert.equal(markup.match(/class="starter-card"/g).length, 2);
         assert.match(markup, /id="welcome-hero">\s*<h1 id="starter-title"><\/h1>\s*<p id="starter-subtitle"><\/p>/);
+        assert.equal(markup.match(/<button /g).length, 2);
         assert.ok(markup.includes(catalog[language].mobile_starter_make_game));
         run(`
             Object.assign(chatInput, { value: '', focus() {}, dispatchEvent() {} });
@@ -2478,7 +2479,8 @@ test('fresh chats rotate paired greetings and editable ideas in every language',
                 ideas.add(idea);
                 run(`starter('${kind}').onclick()`);
                 assert.equal(run('chatInput.value'), catalog[language]['mobile_starter_' + kind + '_prompt'].replace('{idea}', idea));
-                run(`starter('${kind}-next').onclick()`);
+                assert.equal(run(`starter('${kind}-idea').textContent`), idea);
+                run('refreshFreshChat()');
             }
             assert.equal(ideas.size, 10);
             assert.match(run('chatInput.value'), kind === 'game' ? /HTML.*JavaScript.*index\.html/ : /perform_research/);
@@ -2487,4 +2489,64 @@ test('fresh chats rotate paired greetings and editable ideas in every language',
         assert.match(run('chatInput.value'), /^draft\n\n/);
         assert.equal(run('requests.length'), 0);
     }
+});
+
+test('header, no-memory toggle and drawer restore the attached welcome screen', () => {
+    const run = surface('freshChat');
+    const app = read('App.js');
+    const section = (start, end) => {
+        const from = app.indexOf(start), to = app.indexOf(end, from);
+        assert.ok(from >= 0 && to > from);
+        return app.slice(from, to);
+    };
+    run(`
+        const welcomeHero = document.getElementById('welcome-hero');
+        chatContainer.appendChild(welcomeHero);
+        // Like a browser, stop resolving descendants when their parent leaves the document.
+        const lookup = document.getElementById;
+        document.getElementById = id => id.startsWith('starter-') && !chatContainer.children.includes(welcomeHero)
+            ? null : lookup(id);
+        Object.defineProperty(chatContainer, 'innerHTML', { set() { this.replaceChildren(); } });
+        let isChatEmpty = false, isNoMemorySession = false;
+        const activeAgentMessages = new Map(), workingAgentsMap = new Map(), workingIndicator = new Element();
+        function updateNewChatButtonState() {}
+        function clearLiteActivity() {}
+        function stopReactorAnimation() {}
+        function toggleDrawer() {}
+        ${section('const btnHeaderNewChat =', 'function openMcpModal()')}
+        ${section("document.getElementById('btn-tray-new-chat').onclick", "document.getElementById('btn-tray-inner-life').onclick")}
+        function receive(msg) {
+            switch (msg.type) {
+                ${section('case "clear_chat":', 'case "confirm_tool":')}
+            }
+        }
+    `);
+    run(run('freshChatScript()'));
+    run(`
+        for (const [button, noMemory, withMessages] of [
+            ['header', false, true], ['header', true, false], ['header', false, false], ['tray', false, true],
+        ]) {
+            if (withMessages) {
+                isChatEmpty = false;
+                welcomeHero.style.display = 'none';
+                chatContainer.appendChild(new Element());
+            }
+            const fields = ['starter-title', 'starter-research-idea', 'starter-game-idea'];
+            const before = fields.map(id => document.getElementById(id).textContent);
+            document.getElementById('btn-' + button + '-new-chat').onclick();
+            const request = requests.pop();
+            assert.equal(request.action, 'clear_all');
+            assert.equal(!!request.no_memory, noMemory);
+            receive({ type: 'clear_chat', is_nomem: noMemory });
+            assert.equal(chatContainer.children.length, 1);
+            assert.equal(chatContainer.children[0], welcomeHero);
+            assert.equal(welcomeHero.style.display, 'block');
+            assert.equal(isChatEmpty, true);
+            assert.equal(isNoMemorySession, noMemory);
+            fields.forEach((id, i) => {
+                const value = document.getElementById(id).textContent;
+                assert.ok(value && value !== before[i]);
+            });
+        }
+    `);
 });
