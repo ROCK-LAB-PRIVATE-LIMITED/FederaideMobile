@@ -1,6 +1,20 @@
 # FEDERaiDE Mobile
 
+[![CI and release](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/actions/workflows/buildapk.yml/badge.svg?branch=main&event=push)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/actions/workflows/buildapk.yml) [![Bridge coverage](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases/latest/download/ci-bridge-statements.png)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/actions/workflows/buildapk.yml)
+
+[![Latest release](https://img.shields.io/github/v/release/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile?color=0969da)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases/latest) [![Release downloads](https://img.shields.io/github/downloads/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/total?color=087c76)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases) [![Last commit](https://img.shields.io/github/last-commit/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/commits/main) [![Stars](https://img.shields.io/github/stars/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile?style=flat)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/stargazers) [![AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-6d48a8)](LICENSE)
+
+[![Android · ARM64](https://img.shields.io/badge/platforms-Android%20%7C%20ARM64-374151)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases)
+
 Chat with AI agents on Android, give them a workspace, and review their work from your phone. The app includes a file editor, Git, a Termux terminal, and voice input and playback. Agents use the model provider you choose, including compatible servers on your network.
+
+### Steering, Office files and image search
+
+In Settings, **Steer** waits for the current tool or reply. Tap **Send now** or press **Ctrl+S** in the chat input to interrupt and send queued messages. **Immediate** does this automatically. Both hard interrupts stop the active batch and background terminal jobs. Ctrl+S in the IDE still saves your file.
+
+Agents can inspect, create and edit Word, Excel and PowerPoint files in the workspace. For example, ask an agent to center pictures in a DOCX, add figure captions and verify the saved copy. Review each tool’s permissions in the agent editor.
+
+Image search defaults to Openverse. For Google Images, choose it in Settings and configure the SearXNG URL. Check the source licence before reusing images. Use `/limits image_results 3` to request up to three results per search.
 
 [Download the Android APK](https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases)
 
@@ -38,6 +52,10 @@ the composer. If an older install has embeddings turned off, run
   keeping the configured number of recent messages verbatim.
 
 ## Open files, run code, and use Git
+
+Use `/limits` in chat to view IDE limits and their defaults. Set `/limits file 16MiB` to raise the 1 MiB file limit, or `/limits file unlimited` to remove it. Bare sizes use KiB. `/limits file reset` restores one setting and `/limits reset` restores all IDE defaults. Settings persist on this installation. Very large files can exhaust available memory.
+
+Use `tabs` for open execution tabs and `runs` for simultaneous runs. Other keys include `lines`, `copy`, `selection_entries`, `csv_rows`, `csv_columns`, `csv_undo`, `csv_paste_chars`, `diff_chars` and `highlight_chars`.
 
 - Open **IDE** from the menu or type `/ide`. Use `/ide path` to open a file or folder directly. Tap a folder to expand it in place, or hold it to browse inside it.
 - Edit text in tabs, use **CSV grid** for CSV files, and preview images and PDFs. Select **Run** to save and execute a file in its own terminal tab. Use `/runsettings` to choose the command for a language.

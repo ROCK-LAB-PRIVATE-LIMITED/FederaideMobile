@@ -343,3 +343,72 @@ func TestIDESharesFolderAndCreatesWorkspaceZIP(t *testing.T) {
 		t.Fatalf("ZIP should preserve the existing file: %v", result)
 	}
 }
+
+func TestMobileIDELimits(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	text := strings.Repeat("a", 1<<20+1)
+	save := func() error { return saveIDEFile(root, "large", text, "") }
+	if !errors.Is(save(), errIDELimit) {
+		t.Fatal("default")
+	}
+	if ideLimitCommand("file 2 MiB")["ok"] != true {
+		t.Fatal("override")
+	}
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	if ideLimitCommand("file -1")["ok"] == true {
+		t.Fatal("negative")
+	}
+	if ideLimitCommand("file unlimited")["ok"] != true {
+		t.Fatal("unlimited")
+	}
+	if data, _, err := readIDEFile(root, "large"); err != nil || string(data) != text {
+		t.Fatal("read", err)
+	}
+	ideLimitCommand("reset")
+	if _, _, err := readIDEFile(root, "large"); !errors.Is(err, errIDELimit) {
+		t.Fatal("reset", err)
+	}
+}
+
+func TestIDELargeSaveParts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	workspace := t.TempDir()
+	b := bridge{ctx: t.Context(), engine: &orchestrator.Orchestrator{Paths: config.NewPaths(workspace)}}
+	b.engine.Paths.SetWorkspaceDir(workspace)
+	ideLimitCommand("file unlimited")
+	req := request{Action: "ide_save_part", SessionID: "a", Workspace: workspace, Path: "big.txt", Text: strings.Repeat("x", 2<<20), Operation: "more"}
+	path := filepath.Join(workspace, req.Path)
+	if result := b.ide(req); result["ok"] != true {
+		t.Fatal(result)
+	}
+	req.Operation = "finish"
+	req.Page = 2
+	if b.ide(req)["ok"] == true {
+		t.Fatal("accepted missing page")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("incomplete file written")
+	}
+	req.Page = 1
+	req.Text = "🦊"
+	if result := b.ide(req); result["ok"] != true {
+		t.Fatal(result)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != strings.Repeat("x", 2<<20)+"🦊" {
+		t.Fatal("incomplete save", err)
+	}
+	if b.ideUpload != nil {
+		t.Fatal("retained upload")
+	}
+}

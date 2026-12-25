@@ -74,6 +74,7 @@ export const liteCommands = () => `
             [['/arm'], ${scriptText('mobile_lite_set_mode')}, () => statusMode.click()],
             [['/theme'], ${scriptText('mobile_appearance_themes')}, setAppearanceTheme],
             [['/onboarding'], ${scriptText('mobile_lite_agent_setup')}, () => showOnboardingModal()],
+            [['/limits'], ${scriptText('mobile_ide_limits')}, arg => showIDELimits(arg || '')],
             [['/ide'], ${scriptText('mobile_ide_title')}, arg => openMobileIDE(arg)],
             [['/runsettings'], ${scriptText('mobile_ide_settings')}, arg => openIDERunSettings(arg)],
             [['/delete_agent'], ${scriptText('mobile_lite_delete_agent_command')}, arg => {

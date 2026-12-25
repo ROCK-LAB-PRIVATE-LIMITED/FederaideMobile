@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,19 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		if err := b.engine.Agents.SaveAgent(config.DefaultAgentConfig(name)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	tools := send(request{Action: "get_agent", Name: "Preferred"})["tools"].([]string)
+	for _, name := range []string{"docx", "xlsx", "pptx", "search_web_images", "perform_research"} {
+		if !slices.Contains(tools, name) {
+			t.Fatalf("missing permission control for %s", name)
+		}
+	}
+	if got := b.handle(request{Action: "send_steering_now", Password: "test-password", SessionID: "stale", Path: b.engine.Paths.TeamDir()}); got["code"] != "steering_context_changed" {
+		t.Fatal(got)
+	}
+	ack := send(request{Action: "send_steering_now", SessionID: b.engine.Sessions.CurrentSessionID(), Path: b.engine.Paths.TeamDir()})
+	if ack["sent"] != false || ack["status"].(event)["pending_steering"] != 0 {
+		t.Fatal(ack)
 	}
 	tests := []struct {
 		req      request

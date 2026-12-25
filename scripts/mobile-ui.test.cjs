@@ -2377,3 +2377,69 @@ test('research progress is localized, scoped to the active tool and measured in 
         `);
     }
 });
+
+test('/limits routes through the IDE bridge and restores unlimited values on open', () => {
+    const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView', 'liteCommands', 'liteBridge');
+    evaluate(evaluate('ideView()'));
+    evaluate('const setAppearanceTheme = () => {}; let result; function showCommandOutput(title, text) { result = text; }');
+    evaluate(evaluate('liteCommands()'));
+    evaluate(`
+        slashCommands.find(([names]) => names.includes('/limits'))[2]('file 8MiB');
+        const request = requestForWebView(requests.pop());
+        assert.equal(request.action, 'ide_limits');
+        assert.equal(request.text, 'file 8MiB');
+        const limits = {file: 8388608, csv_rows: 0};
+        receiveIDE(webEvents({type:'response', ...request, ok:true, limits, defaults:{file:1048576, csv_rows:10000}})[0]);
+        assert.match(result, /file = 8192 KiB/);
+        assert.match(result, /csv_rows = unlimited/);
+        ideLimits = {};
+        receiveIDE({action:'ide_open', ok:true, limits});
+        assert.equal(ideLimit('csv_rows', 10000), Infinity);
+    `);
+});
+
+test('large IDE saves wait for acknowledgements and preserve Unicode across parts', () => {
+    const evaluate = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView');
+    evaluate(evaluate('ideView()'));
+    evaluate(`
+        const original = 'x'.repeat(2 * 1024 * 1024 - 1) + '🦊more';
+        let finished = false;
+        sendIDEFile({ path: 'big.txt' }, original, msg => { finished = msg.ok; });
+        const first = requests.pop();
+        assert.equal(first.operation, 'more');
+        assert.ok(first.text.endsWith('x'));
+        assert.equal(finished, false);
+        receiveIDE({ok:true, value:first.value});
+        const last = requests.pop();
+        assert.equal(last.session_id, first.session_id);
+        assert.equal(last.page, 1);
+        assert.equal(last.operation, 'finish');
+        assert.equal(first.text + last.text, original);
+        receiveIDE({ok:true, value:last.value});
+        assert.ok(finished);
+    `);
+});
+
+test('steering follows foreground status, preserves scope, and clears after delivery', () => {
+    for (const language of ['en', 'bn', 'hi']) {
+        const evaluate = surface('chatActivity', 'liteBridge');
+        evaluate(`setUILanguage('${language}')`);
+        const script = evaluate('chatActivity()');
+        evaluate(script.slice(0, script.indexOf('function activityText')));
+        evaluate(`
+            const state = { team: '/A', session_id: 'chat', busy: true, pending_steering: 1 };
+            renderTurnQueue(state);
+            assert.equal(steeringNow.hidden, false);
+            assert.equal(turnQueueLabel.textContent, uiText('mobile_steering_agent'));
+            renderTurnQueue({ ...state, waiting_tool: true });
+            assert.equal(turnQueueLabel.textContent, uiText('mobile_steering_tool'));
+            steeringNow.onclick();
+            assert.deepEqual(requestForWebView(requests.pop()), { action:'send_steering_now', session_id:'chat', path:'/A' });
+            const [ack] = webEvents({ type:'response', action:'send_steering_now', ok:true,
+                status:{ ...state, pending_steering:0 } });
+            renderTurnQueue(ack);
+            assert.ok(steeringNow.hidden && turnQueue.hidden);
+            assert.equal(steeringNow.onclick, null);
+        `);
+    }
+});

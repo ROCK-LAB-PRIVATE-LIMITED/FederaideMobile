@@ -197,6 +197,7 @@ type bridge struct {
 	terminal                 *mobileTerminal
 	terminalSequence         uint64
 	ideRuns                  map[string]*mobileTerminal
+	ideUpload                *ideUpload
 	compressPending          atomic.Bool
 	compressCancel           context.CancelFunc
 	compressDone             chan struct{}
@@ -239,11 +240,13 @@ func (b *bridge) status() event {
 	}
 	running, queued, paused, busy := engine.AgentTurnStatus()
 	sort.Strings(running)
+	pending, waitingTool := engine.PendingSteering()
 	return event{
 		"active_agent": engine.ActiveAgent().Name, "default_agent": engine.Agents.GetDefaultAgentName(),
 		"agents": agents, "mode": engine.Mode(), "workspace": engine.Paths.WorkspaceDir(),
 		"team": engine.Paths.TeamDir(), "locked": engine.Keystore.NeedsUnlock(),
 		"needs_onboarding": len(agents) == 0, "is_nomem": engine.Sessions.IsNoMemory(),
+		"pending_steering": pending, "waiting_tool": waitingTool,
 		"running": running, "queued": queued, "paused": paused, "busy": busy,
 		"session_id": engine.Sessions.CurrentSessionID(),
 	}
@@ -326,10 +329,19 @@ func (b *bridge) handle(req request) event {
 		result := b.ideGit(req)
 		result["value"] = req.Value
 		return result
-	case "ide_open", "ide_save", "ide_mkdir", "ide_copy", "ide_share", "ide_zip", "ide_paste", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
+	case "ide_limits", "ide_save_part", "ide_open", "ide_save", "ide_mkdir", "ide_copy", "ide_share", "ide_zip", "ide_paste", "ide_delete", "ide_clear_exports", "ide_get_settings", "ide_save_settings", "ide_run", "ide_write", "ide_resize", "ide_stop":
 		result := b.ide(req)
+		if req.Action == "ide_open" && result["ok"] == true {
+			result["limits"] = mobileLimitValues(config.LoadGlobalSettings().IDELimits)
+		}
 		result["value"] = req.Value
 		return result
+	case "send_steering_now":
+		if req.SessionID != engine.Sessions.CurrentSessionID() || req.Path != engine.Paths.TeamDir() {
+			return failure("steering_context_changed", nil)
+		}
+		sent := engine.SendSteeringNow()
+		return event{"ok": true, "sent": sent, "status": b.status()}
 	case "abort":
 		if b.embeddingCancel != nil {
 			b.embeddingCancel()
@@ -390,7 +402,7 @@ func (b *bridge) handle(req request) event {
 		if !ok {
 			return failure("unknown_agent", nil)
 		}
-		names := []string{"dispatch_subagent", "perform_research", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal"}
+		names := []string{"dispatch_subagent", "perform_research", "read", "search_web", "search_web_images", "docx", "xlsx", "pptx", "fetch_url", "save_file", "edit_file", "renderpdf", "send_team_dispatch", "run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal"}
 		names = append(names, "propose_schedule", "propose_mcp")
 		for _, profile := range config.Contractors() {
 			names = append(names, profile.ToolName())
@@ -574,6 +586,10 @@ func (b *bridge) handle(req request) event {
 		relay := settings.MeshRelayURL
 		if err := json.Unmarshal(req.Settings, &settings); err != nil {
 			return failure("invalid_settings", err)
+		}
+		if (settings.InterruptMode != "steer" && settings.InterruptMode != "immediate") ||
+			(settings.ImageSearchProvider != "openverse" && settings.ImageSearchProvider != "google") {
+			return failure("invalid_settings", nil)
 		}
 		if settings.MaxResearchAgents < 1 || settings.MaxResearchAgents > 10 ||
 			settings.ResearchContextTokens < 2048 || settings.ResearchContextTokens > 128000 ||

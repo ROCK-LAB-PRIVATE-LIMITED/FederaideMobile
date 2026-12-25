@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,7 +20,74 @@ import (
 	"github.com/rock-lab/fedlite/internal/tools"
 )
 
-const ideFileLimit = 1 << 20
+var errIDELimit = errors.New("editor limit")
+
+// The shared renderer has different defaults and execution tabs.
+var mobileFile = config.IDELimit{Key: "file", Bytes: true, Default: 1 << 20}
+var mobileRuns = config.IDELimit{Key: "runs", Default: 8}
+var mobileLimits = []config.IDELimit{
+	mobileFile, config.ImageSearchCount, config.EditorLines, config.SelectionCopy, config.SelectionEntries,
+	{Key: "tabs", Default: 12}, mobileRuns,
+	{Key: "csv_rows", Default: 10000}, {Key: "csv_columns", Default: 500},
+	{Key: "csv_undo", Default: 25}, {Key: "csv_paste_chars", Default: 1048576},
+	{Key: "diff_chars", Default: 160000}, {Key: "highlight_chars", Default: 160000},
+}
+
+func mobileLimitValues(limits config.IDELimits) config.IDELimits {
+	result := config.IDELimits{}
+	for _, spec := range mobileLimits {
+		n := spec.Value(limits, false)
+		if n == math.MaxInt {
+			n = 0
+		}
+		result[spec.Key] = int64(n)
+	}
+	return result
+}
+
+func ideLimitCommand(text string) event {
+	values, spec, _, err := config.ApplyIDELimits(mobileLimits, strings.Fields(text))
+	if err == config.ErrInvalidIDELimit {
+		return failure("ide_limits_usage", nil)
+	}
+	if err != nil {
+		return failure("ide_save_failed", err)
+	}
+	return event{"ok": true, "limits": mobileLimitValues(values), "key": spec.Key, "defaults": mobileLimitValues(nil)}
+}
+
+// Keep at most one partial save. A new transfer supersedes an interrupted
+// one. Only a complete, ordered upload enters the normal revision-checked save.
+type ideUpload struct {
+	id, workspace, path, revision string
+	next                          int
+	text                          strings.Builder
+}
+
+func (b *bridge) appendIDEPart(req request, workspace, path string) (string, event) {
+	if req.SessionID == "" || req.Page < 0 || (req.Operation != "more" && req.Operation != "finish") {
+		return "", failure("ide_save_failed", nil)
+	}
+	if req.Page == 0 {
+		b.ideUpload = &ideUpload{id: req.SessionID, workspace: workspace, path: path, revision: req.Revision}
+	}
+	u := b.ideUpload
+	if u == nil || u.id != req.SessionID || u.workspace != workspace || u.path != path || u.revision != req.Revision || u.next != req.Page {
+		return "", failure("ide_save_failed", nil)
+	}
+	limit := mobileFile.Value(config.LoadGlobalSettings().IDELimits, false)
+	if len(req.Text) > limit-u.text.Len() {
+		b.ideUpload = nil
+		return "", failure("ide_limit_exceeded", nil)
+	}
+	u.text.WriteString(req.Text)
+	u.next++
+	if req.Operation == "more" {
+		return "", event{"ok": true}
+	}
+	b.ideUpload = nil
+	return u.text.String(), nil
+}
 
 type ideRunner struct {
 	Executable string `json:"executable"`
@@ -139,7 +208,12 @@ func readIDEFile(root *os.Root, path string) ([]byte, os.FileMode, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > ideFileLimit {
+	limits := config.LoadGlobalSettings().IDELimits
+	limit := mobileFile.Value(limits, false)
+	if info.Size() > int64(limit) {
+		return nil, 0, errIDELimit
+	}
+	if !info.Mode().IsRegular() {
 		return nil, 0, errIDEUnsupported
 	}
 	file, err := root.Open(path)
@@ -147,18 +221,25 @@ func readIDEFile(root *os.Root, path string) ([]byte, os.FileMode, error) {
 		return nil, 0, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, ideFileLimit+1))
+	data, err := io.ReadAll(io.LimitReader(file, min(int64(limit), math.MaxInt64-1)+1))
 	if err != nil {
 		return nil, 0, err
 	}
-	if len(data) > ideFileLimit || !utf8.Valid(data) || strings.IndexByte(string(data), 0) >= 0 {
+	if len(data) > limit || bytes.Count(data, []byte{'\n'}) >= config.EditorLines.Value(limits, false) {
+		return nil, 0, errIDELimit
+	}
+	if !utf8.Valid(data) || strings.IndexByte(string(data), 0) >= 0 {
 		return nil, 0, errIDEUnsupported
 	}
 	return data, info.Mode().Perm(), nil
 }
 
 func saveIDEFile(root *os.Root, path, text, revision string) error {
-	if len(text) > ideFileLimit || !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
+	limits := config.LoadGlobalSettings().IDELimits
+	if len(text) > mobileFile.Value(limits, false) || strings.Count(text, "\n") >= config.EditorLines.Value(limits, false) {
+		return errIDELimit
+	}
+	if !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
 		return errIDEUnsupported
 	}
 	if revision == "" {
@@ -221,6 +302,8 @@ func saveIDEFile(root *os.Root, path, text, revision string) error {
 
 func (b *bridge) ide(req request) event {
 	switch req.Action {
+	case "ide_limits":
+		return ideLimitCommand(req.Text)
 	case "ide_get_settings", "ide_save_settings":
 		return b.ideSettings(req)
 	case "ide_write", "ide_resize", "ide_stop":
@@ -306,6 +389,9 @@ func (b *bridge) ide(req request) event {
 			}
 		}
 		data, _, err := readIDEFile(root, path)
+		if errors.Is(err, errIDELimit) {
+			return failure("ide_limit_exceeded", nil)
+		}
 		if errors.Is(err, errIDEUnsupported) {
 			return failure("ide_file_unsupported", nil)
 		}
@@ -314,10 +400,20 @@ func (b *bridge) ide(req request) event {
 		}
 		return event{"ok": true, "workspace": workspace, "path": path, "text": string(data), "revision": ideRevision(data),
 			"language": ideExtensions[strings.ToLower(filepath.Ext(path))]}
-	case "ide_save":
+	case "ide_save", "ide_save_part":
+		if req.Action == "ide_save_part" {
+			text, reply := b.appendIDEPart(req, workspace, path)
+			if reply != nil {
+				return reply
+			}
+			req.Text = text
+		}
 		err := saveIDEFile(root, path, req.Text, req.Revision)
 		if errors.Is(err, errIDEConflict) {
 			return failure("ide_file_conflict", nil)
+		}
+		if errors.Is(err, errIDELimit) {
+			return failure("ide_limit_exceeded", nil)
 		}
 		if errors.Is(err, errIDEUnsupported) {
 			return failure("ide_file_unsupported", nil)
@@ -329,6 +425,9 @@ func (b *bridge) ide(req request) event {
 			"language": ideExtensions[strings.ToLower(filepath.Ext(path))]}
 	case "ide_run":
 		data, _, err := readIDEFile(root, path)
+		if errors.Is(err, errIDELimit) {
+			return failure("ide_limit_exceeded", nil)
+		}
 		if err != nil {
 			return failure("ide_open_failed", err)
 		}
@@ -409,7 +508,7 @@ func (b *bridge) startIDERun(req request, path string) event {
 		default:
 		}
 	}
-	if len(b.ideRuns) >= 8 || b.ideRuns[req.SessionID] != nil {
+	if len(b.ideRuns) >= mobileRuns.Value(config.LoadGlobalSettings().IDELimits, false) || b.ideRuns[req.SessionID] != nil {
 		return failure("ide_run_limit", nil)
 	}
 	language := ideExtensions[strings.ToLower(filepath.Ext(path))]

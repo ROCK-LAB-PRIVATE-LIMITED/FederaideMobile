@@ -55,6 +55,20 @@ func TestResearchSettings(t *testing.T) {
 	if r := send("save_global_settings", `{"max_research_agents":6,"research_context_tokens":16000,"research_min_length":1800,"research_report_attempts":12}`); r["ok"] != true {
 		t.Fatal(r)
 	}
+	if r := send("save_global_settings", `{"interrupt_mode":"immediate","image_search_provider":"google"}`); r["ok"] != true {
+		t.Fatal(r)
+	}
+	if gs := config.LoadGlobalSettings(); gs.InterruptMode != "immediate" || gs.ImageSearchProvider != "google" {
+		t.Fatal("settings did not persist")
+	}
+	for _, bad := range []string{`{"interrupt_mode":"later"}`, `{"image_search_provider":"unknown"}`} {
+		if r := send("save_global_settings", bad); r["code"] != "invalid_settings" {
+			t.Fatal(r)
+		}
+	}
+	if limit := ideLimitCommand("image_results 3"); limit["ok"] != true || config.ImageSearchCount.Value(config.LoadGlobalSettings().IDELimits, false) != 3 {
+		t.Fatal(limit)
+	}
 	for _, v := range []string{`{"max_research_agents":11}`, `{"research_context_tokens":1}`, `{"research_min_length":32001}`, `{"research_report_attempts":9}`, `{"research_report_attempts":101}`} {
 		if r := send("save_global_settings", v); r["code"] != "invalid_research_settings" {
 			t.Fatal(r)

@@ -1735,6 +1735,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             </div>
             <div id="compression-progress" class="memory-operation" role="status" hidden>${htmlText('mobile_compress_working')}<progress aria-label="${htmlText('mobile_compress_working')}"></progress></div>
             <div id="turn-queue" hidden>
+                <button id="steering-now" class="modal-btn btn-secondary" type="button" hidden>${htmlText('mobile_steering_now')}</button>
                 <span id="turn-queue-label" aria-live="polite"></span>
                 <button id="turn-queue-resume" class="modal-btn btn-secondary" type="button" hidden>${htmlText('mobile_lite_resume_queue')}</button>
             </div>
@@ -2131,7 +2132,23 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         <input type="number" id="cfg-chat-width" class="form-control" min="20" max="100">
                     </div>
                 </div>
+                <div class="form-group">
+                    <label for="cfg-interrupt-mode">${htmlText('mobile_interrupt_mode')}</label>
+                    <select id="cfg-interrupt-mode" class="form-control">
+                        <option value="steer">${htmlText('mobile_interrupt_steer')}</option>
+                        <option value="immediate">${htmlText('mobile_interrupt_immediate')}</option>
+                    </select>
+                    <small>${htmlText('mobile_interrupt_note')}</small>
+                </div>
                 <div class="section-header">${htmlText("mobile_search_scraping_parameters")}</div>
+                <div class="form-group">
+                    <label for="cfg-image-search-provider">${htmlText('mobile_image_provider')}</label>
+                    <select id="cfg-image-search-provider" class="form-control">
+                        <option value="openverse">${htmlText('mobile_image_openverse')}</option>
+                        <option value="google">${htmlText('mobile_image_google')}</option>
+                    </select>
+                    <small>${htmlText('mobile_google_images_warning')}</small>
+                </div>
                 <div class="form-row">
                     <div class="form-group">
                         <label for="cfg-search-provider">${htmlText('mobile_lite_search_provider')}</label>
@@ -4529,6 +4546,12 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
 
         chatInput.addEventListener('keydown', event => {
             if (event.isComposing) return;
+            if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+                event.key.toLowerCase() === 's' && !steeringNow.hidden && !document.getElementById('app-main').classList.contains('background-chat-open')) {
+                event.preventDefault();
+                if (!event.repeat) steeringNow.click();
+                return;
+            }
             if (event.key === 'Escape' && currentSuggestions.length) {
                 renderSuggestions({ matches: [] });
                 return;
@@ -5104,6 +5127,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             user_color: 'cfg-user-color',
             chat_alignment: 'cfg-chat-alignment',
             chat_width_percent: 'cfg-chat-width',
+            interrupt_mode: 'cfg-interrupt-mode',
+            image_search_provider: 'cfg-image-search-provider',
             search_provider: 'cfg-search-provider',
             searxng_url: 'cfg-searxng-url',
             search_pacing_delay: 'cfg-search-delay',
