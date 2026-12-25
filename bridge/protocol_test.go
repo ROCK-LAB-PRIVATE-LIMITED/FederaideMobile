@@ -84,10 +84,7 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		{request{Action: "clear_all"}, false},
 		{request{Action: "clear_all", NoMemory: true}, true},
 		{request{Action: "input", Text: "/new"}, false},
-		{request{Action: "input", Text: "/clear"}, false},
-		{request{Action: "input", Text: "/clear_all"}, false},
 		{request{Action: "input", Text: "/new_nomem"}, true},
-		{request{Action: "input", Text: "/clear_nomem"}, true},
 	}
 	send(request{Action: "select_agent", Name: "Other"})
 	status := send(request{Action: "set_default_agent", Name: "Preferred"})["status"].(event)
@@ -422,7 +419,7 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	send(encoder, decoder, request{Action: "set_mode", Password: "wrong", Mode: "EXECUTE"}, "authentication_failed")
 	status := send(encoder, decoder, request{Action: "get_status", Password: "test-password"}, "")["status"].(map[string]any)
 	bindings := status["function_keys"].(map[string]any)
-	if len(bindings) != 11 || bindings["F1"] != "/team" || bindings["F10"] != "ide_venv_manager" || bindings["F12"] != "hold_mic" {
+	if len(bindings) != 11 || bindings["F1"] != "/team" || bindings["F2"] != "/load" || bindings["F10"] != "ide_venv_manager" || bindings["F12"] != "hold_mic" {
 		t.Fatalf("unexpected function keys from Fedlite: %v", bindings)
 	}
 	send(encoder, decoder, request{Action: "set_ui_language", Password: "test-password", Value: "bn"}, "")

@@ -1751,8 +1751,8 @@ test('embedding and memory commands expose settings, report progress, and keep t
         const run = (name, arg = '') => slashCommands.find(([names]) => names.includes(name))[2](arg);
         assert.ok(slashSuggestions('/settings u').matches.some(item => item.match === 'ui '));
         run('/settings', 'ui');
-        run('/settings', 'fonts');
-        assert.deepEqual(openedTabs, ['ui', 'ui']);
+        assert.equal(run('/settings', 'fonts'), false);
+        assert.deepEqual(openedTabs, ['ui']);
         assert.ok(slashSuggestions('/settings embedding_model sentence').matches.some(
             item => item.match === 'sentence-transformers/all-MiniLM-L6-v2 '));
         assert.ok(slashSuggestions('/reindex_memory ').matches.some(item => item.match === 'fresh '));
@@ -1786,6 +1786,19 @@ test('embedding and memory commands expose settings, report progress, and keep t
     `);
 });
 
+test('slash menu only registers canonical commands for retired aliases', () => {
+    const evaluate = surface('liteCommands');
+    evaluate('const setAppearanceTheme = () => {};');
+    evaluate(evaluate('liteCommands()'));
+    evaluate(`
+        const names = slashCommands.flatMap(([aliases]) => aliases);
+        for (const old of ['/clear', '/clear_all', '/clear_nomem', '/edit_agent', '/edit_agents', '/select_agent', '/exit', '/reindex_memories', '/teams', '/sessions', '/inner_life', '/full']) {
+            assert.ok(!names.includes(old), old);
+        }
+        for (const name of ['/new', '/new_nomem', '/edit', '/select']) assert.ok(names.includes(name), name);
+    `);
+});
+
 test('agent slash commands offer localized yes and no and save booleans', () => {
     for (const language of ['en', 'bn', 'hi']) {
         const evaluate = surface('liteCommands');
@@ -1803,7 +1816,7 @@ test('agent slash commands offer localized yes and no and save booleans', () => 
                 ['use_backup', 'backup'], ['disable_all_tools', 'disable_tools'], ['is_capable_vision', 'vision'],
             ]) {
                 const command = 'Rita ' + key + ' ';
-                const matches = slashSuggestions('/edit_agent ' + command).matches;
+                const matches = slashSuggestions('/edit ' + command).matches;
                 const values = key === 'enable_streaming' ? ['default ', 'yes ', 'no '] : ['yes ', 'no '];
                 assert.deepEqual(matches.map(item => item.match), values);
                 for (const [token, value] of [['yes', true], ['no', false]]) {
@@ -2548,5 +2561,97 @@ test('header, no-memory toggle and drawer restore the attached welcome screen', 
                 assert.ok(value && value !== before[i]);
             });
         }
+    `);
+});
+
+test('Teams opens the selected peer safely and returns after authorization or cancellation', () => {
+    for (const lang of ['en', 'bn', 'hi']) {
+        const evaluate = surface('automationView', 'liteBridge');
+        evaluate(`
+            setUILanguage(${JSON.stringify(lang)});
+            document.addEventListener = () => {};
+            const activeInteraction = null;
+            const toolDisplayName = name => name;
+            const closeAppearance = () => closeAutomation();
+        `);
+        evaluate(evaluate('automationView()'));
+        evaluate(`
+            const team = document.getElementById('teams-modal');
+            const list = document.getElementById('team-peer-list');
+            const edit = { path:'/active', peers:['One','Two'] };
+            renderTeamPeers(edit, false);
+            assert.equal(list.children[1].children.length, 1);
+            renderTeamPeers(edit, true);
+            const button = list.children[1].children[1];
+            assert.equal(button.textContent, uiText('mobile_peer_permissions'));
+            button.onclick();
+            const old = requests.at(-1);
+            assert.equal(old.name, 'Two');
+            assert.equal(old.path, edit.path);
+            assert.equal(old.action, 'dispatch_policy_get');
+            automationBack.onclick();
+            assert.equal(team.style.display, 'flex');
+            button.onclick();
+            const reply = {type:'automation_reply',ok:true,action:old.action,peer:'Two',
+                team:edit.path,revision:'rev',tools:['read'],policy:{tools:['read'],state:{memory:true}}};
+            receiveAutomation({...reply,value:old.value});
+            assert.equal(automationPanel,'dispatch');
+            receiveAutomation({...reply,value:requests.at(-1).value});
+            assert.equal(automationPanel,'dispatch_edit');
+            automationBody.children[2].children[0].checked = true;
+            automationActions.children[0].onclick();
+            const review = notifications.at(-1);
+            assert.equal(review.type,'_schedule_authorize');
+            const write = scheduleAuthorization(review).request;
+            assert.equal(write.revision,'rev');
+            assert.equal(write.name,'Two');
+            assert.deepEqual(write.settings,{tools:['read'],state:{memory:true,affect:true}});
+            receiveAutomation({type:'automation_reply',ok:true,action:write.action,value:write.value});
+            assert.equal(team.style.display,'flex');
+            assert.equal(automationPanel,'');
+            confirmAgentDeletion('Rita');
+            automationBack.onclick();
+            assert.equal(requests.length,2);
+            confirmAgentDeletion('Rita');
+            automationActions.children[0].onclick();
+            assert.deepEqual(requests.at(-1),{action:'delete_agent',name:'Rita'});
+        `);
+    }
+});
+
+test('standalone commands replace duplicate team, settings, agent and mode spellings', () => {
+    const evaluate = surface('liteCommands');
+    evaluate(`
+        const cachedAgents = [{name:'Rita'}], activeAgentName = 'Rita', cachedTeams = [];
+        const setAppearanceTheme = () => {};
+        const globalSettingFields = {chat_alignment:'cfg-chat-alignment',chat_width_percent:'cfg-chat-width'};
+        const openAgentConfig = (...args) => notifications.push(args);
+        const confirmAgentDeletion = name => notifications.push(name);
+    `);
+    evaluate(evaluate('liteCommands()'));
+    evaluate(`
+        const run = (name, arg = '') => slashCommands.find(([names]) => names.includes(name))[2](arg);
+        for (const arg of ['list','workspace']) assert.equal(run('/team',arg),false);
+        for (const arg of ['chat_alignment both_left','chat_width_percent 70','languages en','fonts'])
+            assert.equal(run('/settings',arg),false);
+        for (const arg of ['safe','semi','full','plan','intermediate','execute','semi-auto','full-auto'])
+            assert.equal(run('/mode',arg),false);
+        assert.equal(run('/edit','subagent_context 2000'),false);
+        assert.equal(requests.length,0);
+        assert.equal(run('/yolo','extra'),false);
+        assert.equal(run('/semi','extra'),false);
+        run('/yolo');
+        assert.deepEqual(notifications.at(-1),{type:'_request_full_auto_auth'});
+        assert.equal(requests.length,0);
+        run('/semi');
+        assert.deepEqual(requests.at(-1),{action:'set_mode',mode:'INTERMEDIATE'});
+        run('/safe');
+        assert.deepEqual(requests.at(-1),{action:'set_mode',mode:'PLAN'});
+        run('/team','workspace whitelist .go Makefile');
+        assert.deepEqual(requests.at(-1),{action:'workspace_allowlist',text:'.go Makefile'});
+        run('/tools','rita');
+        assert.deepEqual(notifications.at(-1),['Rita','manage',true]);
+        run('/delete_agent','rita');
+        assert.equal(notifications.at(-1),'Rita');
     `);
 });

@@ -301,7 +301,10 @@ func (b *bridge) handle(req request) event {
 		return event{"ok": true, "status": b.status()}
 	case "get_status":
 		status := b.status()
-		status["function_keys"] = shortcuts.FunctionKeys()
+		bindings := shortcuts.FunctionKeys()
+		// The pinned core still points F2 to the retired session command.
+		bindings["F2"] = "/load"
+		status["function_keys"] = bindings
 		return event{"ok": true, "status": status}
 	case "get_turn_status", "ui_ready", "keyring_reset", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
@@ -374,9 +377,9 @@ func (b *bridge) handle(req request) event {
 		return b.videoSettings(req.Text)
 	case "input":
 		switch strings.TrimSpace(req.Text) {
-		case "/new", "/clear", "/clear_all":
+		case "/new":
 			return b.startFreshChat(false)
-		case "/new_nomem", "/clear_nomem":
+		case "/new_nomem":
 			return b.startFreshChat(true)
 		default:
 			user := replayUserMessage(engine.RedactChatText(req.Text), config.LoadGlobalSettings())

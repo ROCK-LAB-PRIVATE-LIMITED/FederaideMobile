@@ -421,7 +421,7 @@ export function scheduleAuthorization(message) {
       ...(settings.state?.memory ? [uiText('mobile_automation_memory')] : []),
       ...(settings.state?.affect ? [uiText('mobile_automation_affect')] : []),
     ].join('\n');
-    return { request: { action, path, name, revision, settings }, summary, dispatch: true };
+    return { request: { action, path, name, revision, settings, value: message.value }, summary, dispatch: true };
   }
   if (action === 'delete_schedule') {
     return typeof name === 'string' && name ? { request: { action, path, name }, summary: message.summary || name, deleting: true } : null;

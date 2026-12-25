@@ -33,6 +33,9 @@ Image search defaults to Openverse. For Google Images, choose it in Settings and
 
 - Use the agent picker beside Send to switch agents or add another. Open **Manage Active Agent** in the menu to edit the selected agent. Address an agent with `@Agent`. Use `@@Agent` to request work in parallel.
 - Use **Teams** to create or switch workspaces. The menu also lists recent conversations. In an empty chat, use the ghost button to turn on **nomem** before you send.
+- Open **Teams** and choose **Permissions** beside a peer of the active team to control which tools, memory and affect it may use for incoming requests. Confirm changes with your master password. You can also use `/dispatch_permissions`.
+- Use `/tools` to jump to the active agent’s tool settings. Use `/safe`, `/semi` or `/yolo` to select an operating mode.
+- Run `/team workspace whitelist` to view the active team’s Git checkpoint rules. Supply extensions or filenames to replace the list, for example `/team workspace whitelist .go .md Makefile`. Use `/team workspace whitelist reset` to restore defaults.
 - Use the mode pill beside Send to control what agents can do. Chats start in **Safe** mode. Raise permissions when you want an agent to make changes or run commands.
 - In **Inner Life**, inspect an agent’s mood, drives, and relationships when those features are enabled. Use **MCP Servers** to connect additional tools.
 - Hold a tool row to expand one level. Tap it to collapse one level. Consecutive finished calls to the same tool by the same agent show a count and any failures in compact view, including in saved chats.

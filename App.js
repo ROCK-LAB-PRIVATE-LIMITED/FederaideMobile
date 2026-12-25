@@ -2054,7 +2054,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 </div>
 
                 <!-- Tool Abilities Table -->
-                <div class="section-header">${htmlText("mobile_agent_tool_permissions")}</div>
+                <div id="agent-tools-heading" tabindex="-1" class="section-header">${htmlText("mobile_agent_tool_permissions")}</div>
                 <p class="modal-note">${htmlText('mobile_ide_agent_tool_help')}</p>
                 <table class="abilities-table">
                     <thead>
@@ -2417,8 +2417,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         <button type="button" class="modal-btn btn-secondary" id="btn-team-sync">${htmlText("mobile_sync_now")}</button>
                     </div>
                     <div class="section-header">${htmlText("mobile_team_peers")}</div>
-                    <p id="team-peer-list" style="white-space:pre-wrap">
-                    </p>
+                    <div id="team-peer-list" style="display:grid;gap:8px;overflow-wrap:anywhere"></div>
                     <div class="form-row">
                         <button type="button" class="modal-btn btn-secondary" id="btn-team-publish">${htmlText("mobile_team_publish")}</button>
                         <button type="button" class="modal-btn btn-secondary" id="btn-team-peers">${htmlText("sync_list_peer_teams_on")}</button>
@@ -3624,7 +3623,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             document.getElementById('workspace-git-actions').hidden = !edit.workspace_configured;
             document.getElementById('team-workspace-path').textContent = edit.workspace_path || '';
             document.getElementById('btn-team-restore').hidden = Boolean(edit.path);
-            document.getElementById('team-peer-list').textContent = (edit.peers || []).join('\\n') || ${scriptText("no_peer_teams_detected_on_this_channel")};
+            renderTeamPeers(edit, cachedTeams.some(team => team.is_active && team.path === edit.path));
             teamCredentialPresence = edit.configured || {};
             resetTeamSecrets(teamCredentialPresence);
 
@@ -4835,7 +4834,9 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         function agentSaveLabel() {
             return agentEditorMode === 'add' ? ${scriptText("mobile_save_as_new")} : ${scriptText("mobile_save_changes")};
         }
-        function openAgentConfig(targetName, mode = 'manage') {
+        let jumpToTools = false;
+        function openAgentConfig(targetName, mode = 'manage', tools = false) {
+            jumpToTools = tools;
             agentEditorMode = mode;
             document.getElementById('cfg-agent-status-msg').textContent = '';
             document.getElementById('agent-editor-title').textContent = mode === 'add' ? ${scriptText("mobile_add_agent")} : ${scriptText("mobile_agent_configuration")};
@@ -4866,6 +4867,12 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             populateAgentModal(agent, msg.all_tools, msg.tool_permissions, msg.mcp_tools, msg.active_skills);
             document.getElementById('btn-save-agent').disabled = false;
             document.getElementById('btn-delete-agent').disabled = false;
+            if (jumpToTools) {
+                jumpToTools = false;
+                const heading = document.getElementById('agent-tools-heading');
+                heading.focus();
+                heading.scrollIntoView({ block: 'start' });
+            }
         }
 
         function updateAuthButtonVisibility(presetValue) {
@@ -5055,9 +5062,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
 
         document.getElementById('btn-save-agent').onclick = () => saveAgent(agentEditorMode === 'add');
         document.getElementById('btn-delete-agent').onclick = () => {
-            const name = document.getElementById('cfg-agent-name').value;
-            sendToBridge({ action: "delete_agent", name });
-            closeModals();
+            if (requestedAgentName) confirmAgentDeletion(requestedAgentName);
         };
 
         function saveAgent(isNew) {

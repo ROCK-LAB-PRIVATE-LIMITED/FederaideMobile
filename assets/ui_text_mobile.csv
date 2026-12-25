@@ -25,11 +25,11 @@
 "mobile_secrets_edit","Edit secret %{name}%","গোপন তথ্য %{name}% সম্পাদনা করুন","सीक्रेट %{name}% संपादित करें"
 "usage_edit_agent","
 
-Usage: /edit_agent ","
+Usage: /edit ","
 
-ব্যবহার: /edit_agent ","
+ব্যবহার: /edit ","
 
-प्रयोग: /edit_agent "
+प्रयोग: /edit "
 "usage_settings","
 
 Usage: /settings ","
@@ -149,11 +149,10 @@ Usage: /settings ","
 "commands_theme_name_search_themes","Commands:
   /theme [name]          Search themes with live preview
   /agents                Interactive agent switcher & editor
-  /sessions              Browse & restore saved chat sessions
   /onboarding [name]     Add an agent with guided provider, sign-in, and profile setup
   /ide [path]            Open a file or browse a directory (Ctrl+B opens the workspace)
   /runsettings [lang]    Configure IDE executables and flags
-  /edit_agent [name]     Configure an existing agent (or /edit_agent [agent] <key> <val>)
+  /edit [name]     Configure an existing agent (or /edit [agent] <key> <val>)
   /delete_agent <name>   Delete an agent
   /select <name>         Switch active agent (or press Ctrl+G)
   /settings [list|k v]   Open global settings modal or inspect/set <key> <value> directly
@@ -163,9 +162,9 @@ Usage: /settings ","
   /mcp                  Edit MCP server JSON and refresh tools
   /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 Manage active agent tools (Ctrl+O)
-  /mode <safe|semi|full> Set permission mode (or press Ctrl+T)
+  /safe | /semi | /yolo Set permission mode (or press Ctrl+T)
   /memory | /skills      Inspect active agent's core memory & skills
-  /inner_life | /mood    Inspect & tune 4-timescale emotions, drives, desires & sentiments
+  /mood                  Inspect & tune 4-timescale emotions, drives, desires & sentiments
   /consolidate           Consolidate and prune core memorylets
   /reindex_memory        Re-index episodic memory DB (resumes automatically; pass fresh to reset)
   /compress              Compress active agent conversation history
@@ -188,11 +187,10 @@ Usage: /settings ","
 	  Esc                    Jump to the latest message in the chat viewport","কমান্ডসমূহ:
   /theme [name]          লাইভ পূর্বরূপসহ থিম খুঁজুন
   /agents                ইন্টারেক্টিভ এজেন্ট পরিবর্তক ও সম্পাদক
-  /sessions              সংরক্ষিত চ্যাট সেশন দেখুন ও পুনরুদ্ধার করুন
   /onboarding [name]     ধাপে ধাপে প্রদানকারী, সাইন-ইন ও প্রোফাইল সেটআপসহ এজেন্ট যোগ করুন
   /ide [path]            ফাইল খুলুন বা ডিরেক্টরি ব্রাউজ করুন (Ctrl+B কর্মক্ষেত্র খোলে)
   /runsettings [lang]    IDE এক্সিকিউটেবল ও ফ্ল্যাগ কনফিগার করুন
-  /edit_agent [name]     বিদ্যমান এজেন্ট কনফিগার করুন (অথবা /edit_agent [agent] <key> <val>)
+  /edit [name]     বিদ্যমান এজেন্ট কনফিগার করুন (অথবা /edit [agent] <key> <val>)
   /delete_agent <name>   একটি এজেন্ট মুছুন
   /select <name>         সক্রিয় এজেন্ট বদলান (অথবা Ctrl+G চাপুন)
   /settings [list|k v]   গ্লোবাল সেটিংস মডাল খুলুন বা সরাসরি <key> <value> দেখুন/সেট করুন
@@ -202,9 +200,9 @@ Usage: /settings ","
   /mcp                  MCP সার্ভার JSON সম্পাদনা করে টুল রিফ্রেশ করুন
   /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 সক্রিয় এজেন্টের টুল পরিচালনা করুন (Ctrl+O)
-  /mode <safe|semi|full> অনুমতির মোড সেট করুন (অথবা Ctrl+T চাপুন)
+  /safe | /semi | /yolo অনুমতির মোড সেট করুন (অথবা Ctrl+T চাপুন)
   /memory | /skills      সক্রিয় এজেন্টের মূল স্মৃতি ও দক্ষতা দেখুন
-  /inner_life | /mood    ৪-সময়সীমার আবেগ, তাড়না, আকাঙ্ক্ষা ও অনুভূতি দেখুন ও সমন্বয় করুন
+  /mood                  ৪-সময়সীমার আবেগ, তাড়না, আকাঙ্ক্ষা ও অনুভূতি দেখুন ও সমন্বয় করুন
   /consolidate           মূল স্মৃতিকণা সংহত ও ছাঁটাই করুন
   /reindex_memory        পর্বভিত্তিক স্মৃতি DB পুনরায় ইনডেক্স করুন (স্বয়ংক্রিয়ভাবে আবার শুরু হয়; রিসেটের জন্য fresh দিন)
   /compress              সক্রিয় এজেন্টের কথোপকথনের ইতিহাস সংকুচিত করুন
@@ -227,11 +225,10 @@ Usage: /settings ","
 	  Esc                    চ্যাট ভিউপোর্টের সর্বশেষ বার্তায় যান","कमांड:
   /theme [name]          लाइव पूर्वावलोकन के साथ थीम खोजें
   /agents                इंटरैक्टिव एजेंट स्विचर और संपादक
-  /sessions              सहेजे गए चैट सत्र ब्राउज़ करें और बहाल करें
   /onboarding [name]     प्रदाता, साइन-इन और प्रोफ़ाइल सेटअप के साथ एजेंट जोड़ें
   /ide [path]            फ़ाइल खोलें या निर्देशिका ब्राउज़ करें (Ctrl+B कार्यक्षेत्र खोलता है)
   /runsettings [lang]    IDE एक्ज़ीक्यूटेबल और फ़्लैग कॉन्फ़िगर करें
-  /edit_agent [name]     मौजूदा एजेंट कॉन्फ़िगर करें (या /edit_agent [agent] <key> <val>)
+  /edit [name]     मौजूदा एजेंट कॉन्फ़िगर करें (या /edit [agent] <key> <val>)
   /delete_agent <name>   एक एजेंट हटाएँ
   /select <name>         सक्रिय एजेंट बदलें (या Ctrl+G दबाएँ)
   /settings [list|k v]   वैश्विक सेटिंग्स मोडल खोलें या सीधे <key> <value> देखें/सेट करें
@@ -241,9 +238,9 @@ Usage: /settings ","
   /mcp                  MCP सर्वर JSON संपादित करें और टूल रीफ़्रेश करें
   /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 सक्रिय एजेंट के टूल प्रबंधित करें (Ctrl+O)
-  /mode <safe|semi|full> अनुमति मोड सेट करें (या Ctrl+T दबाएँ)
+  /safe | /semi | /yolo अनुमति मोड सेट करें (या Ctrl+T दबाएँ)
   /memory | /skills      सक्रिय एजेंट की मुख्य स्मृति और कौशल देखें
-  /inner_life | /mood    4-समयसीमा भावनाएँ, प्रेरणाएँ, इच्छाएँ और अनुभूतियाँ देखें और समायोजित करें
+  /mood                  4-समयसीमा भावनाएँ, प्रेरणाएँ, इच्छाएँ और अनुभूतियाँ देखें और समायोजित करें
   /consolidate           मुख्य स्मृति-अंश समेकित और छँटाई करें
   /reindex_memory        प्रासंगिक स्मृति DB पुनः इंडेक्स करें (स्वतः फिर से शुरू होता है; रीसेट के लिए fresh दें)
   /compress              सक्रिय एजेंट का वार्तालाप इतिहास संपीड़ित करें
@@ -621,7 +618,7 @@ Usage: /team git <remote_url> <username> <pat>","বর্তমান রিম
 "set_api_key_in_keystore","Set API key in keystore","কিস্টোরে API কী সেট করুন","कीस्टोर में API कुंजी सेट करें"
 "set_backup_api_key_in","Set backup API key in keystore","কিস্টোরে ব্যাকআপ API কী সেট করুন","कीस्टोर में बैकअप API कुंजी सेट करें"
 "set_chat_block_width_percentage","Set chat block width percentage (20-100)","চ্যাট ব্লকের প্রস্থের শতাংশ সেট করুন (20-100)","चैट ब्लॉक की चौड़ाई का प्रतिशत सेट करें (20-100)"
-"set_permission_mode","Set permission mode","অনুমতির মোড সেট করুন","अनुमति मोड सेट करें"
+"show_permission_mode","Show current permission mode","বর্তমান অনুমতির মোড দেখুন","वर्तमान अनुमति मोड देखें"
 "settings","Settings","সেটিংস","सेटिंग्स"
 "settings_saved","Settings saved (","সেটিংস সংরক্ষিত (","सेटिंग्स सहेजी गईं ("
 "setup","Setup","সেটআপ","सेटअप"
@@ -707,15 +704,15 @@ Usage: /team git <remote_url> <username> <pat>","বর্তমান রিম
 "updating_backstories","Updating backstories...","পটভূমি হালনাগাদ হচ্ছে...","पृष्ठभूमियाँ अपडेट हो रही हैं..."
 "usage","Usage ","ব্যবহার ","प्रयोग "
 "usage_delete_agent_name","Usage: /delete_agent <name>","ব্যবহার: /delete_agent <name>","प्रयोग: /delete_agent <name>"
-"usage_edit_agent_s_s_603","Usage: /edit_agent %s %s <list|add|remove|set|clear>","ব্যবহার: /edit_agent %s %s <list|add|remove|set|clear>","प्रयोग: /edit_agent %s %s <list|add|remove|set|clear>"
-"usage_edit_agent_s_s_604","Usage: /edit_agent %s %s <value>","ব্যবহার: /edit_agent %s %s <value>","प्रयोग: /edit_agent %s %s <value>"
-"usage_edit_agent_s_s_605","Usage: /edit_agent %s %s add <tool>","ব্যবহার: /edit_agent %s %s add <tool>","प्रयोग: /edit_agent %s %s add <tool>"
-"usage_edit_agent_s_s_606","Usage: /edit_agent %s %s remove <tool>","ব্যবহার: /edit_agent %s %s remove <tool>","प्रयोग: /edit_agent %s %s remove <tool>"
+"usage_edit_agent_s_s_603","Usage: /edit %s %s <list|add|remove|set|clear>","ব্যবহার: /edit %s %s <list|add|remove|set|clear>","प्रयोग: /edit %s %s <list|add|remove|set|clear>"
+"usage_edit_agent_s_s_604","Usage: /edit %s %s <value>","ব্যবহার: /edit %s %s <value>","प्रयोग: /edit %s %s <value>"
+"usage_edit_agent_s_s_605","Usage: /edit %s %s add <tool>","ব্যবহার: /edit %s %s add <tool>","प्रयोग: /edit %s %s add <tool>"
+"usage_edit_agent_s_s_606","Usage: /edit %s %s remove <tool>","ব্যবহার: /edit %s %s remove <tool>","प्रयोग: /edit %s %s remove <tool>"
 "usage_mcp","Usage: /mcp ","ব্যবহার: /mcp ","प्रयोग: /mcp "
 "usage_mcp_list_add_del","Usage: /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>","ব্যবহার: /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>","प्रयोग: /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>"
 "usage_mcp_add_server_name","Usage: /mcp add <server_name> <command_or_url> [args...]","ব্যবহার: /mcp add <server_name> <command_or_url> [args...]","प्रयोग: /mcp add <server_name> <command_or_url> [args...]"
 "usage_mcp_del_server_name","Usage: /mcp del <server_name>","ব্যবহার: /mcp del <server_name>","प्रयोग: /mcp del <server_name>"
-"usage_mode_safe_semi_full","Usage: /mode <safe|semi|full>","ব্যবহার: /mode <safe|semi|full>","प्रयोग: /mode <safe|semi|full>"
+"usage_mode_safe_semi_full","Usage: /safe | /semi | /yolo","ব্যবহার: /safe | /semi | /yolo","प्रयोग: /safe | /semi | /yolo"
 "usage_runsettings_language","Usage: /runsettings [language]","ব্যবহার: /runsettings [language]","प्रयोग: /runsettings [language]"
 "usage_select_agent_name","Usage: /select <agent_name>","ব্যবহার: /select <agent_name>","प्रयोग: /select <agent_name>"
 "usage_send_team_target_team","Usage: /send_team <target_team> <instruction> [&file...]","ব্যবহার: /send_team <target_team> <instruction> [&file...]","प्रयोग: /send_team <target_team> <instruction> [&file...]"
@@ -749,12 +746,12 @@ Usage: /team git <remote_url> <username> <pat>","বর্তমান রিম
 "waiting_for_authorization","Waiting for authorization…","অনুমোদনের অপেক্ষায়…","अनुमति की प्रतीक्षा है…"
 "web_search_backend_cur_s","Web search backend (cur: %s)","ওয়েব অনুসন্ধান ব্যাকএন্ড (বর্তমান: %s)","वेब खोज बैकएंड (वर्तमान: %s)"
 "welcome_to_fed_lite_active","Welcome to FED-LITE! Active agent '%s' needs an API key.
-  Configure agent: /edit_agent %s
-  Quick CLI: /edit_agent %s api_key <your-api-key>","FED-LITE-এ স্বাগতম! সক্রিয় এজেন্ট '%s'-এর জন্য একটি API কী প্রয়োজন।
-  এজেন্ট কনফিগার করুন: /edit_agent %s
-  দ্রুত CLI: /edit_agent %s api_key <your-api-key>","FED-LITE में स्वागत है! सक्रिय एजेंट '%s' को API कुंजी की आवश्यकता है।
-  एजेंट कॉन्फ़िगर करें: /edit_agent %s
-  त्वरित CLI: /edit_agent %s api_key <your-api-key>"
+  Configure agent: /edit %s
+  Quick CLI: /edit %s api_key <your-api-key>","FED-LITE-এ স্বাগতম! সক্রিয় এজেন্ট '%s'-এর জন্য একটি API কী প্রয়োজন।
+  এজেন্ট কনফিগার করুন: /edit %s
+  দ্রুত CLI: /edit %s api_key <your-api-key>","FED-LITE में स्वागत है! सक्रिय एजेंट '%s' को API कुंजी की आवश्यकता है।
+  एजेंट कॉन्फ़िगर करें: /edit %s
+  त्वरित CLI: /edit %s api_key <your-api-key>"
 "wipe_all_embeddings_and_rebuild","Wipe all embeddings and rebuild from scratch","সব এম্বেডিং মুছে নতুন করে তৈরি করুন","सभी एम्बेडिंग मिटाएँ और नए सिरे से बनाएँ"
 "write_failed","Write failed: ","লেখা ব্যর্থ: ","लिखना विफल: "
 "layer_3_homeostatic_drives_needs","[Layer 3] Homeostatic Drives & Needs","[স্তর ৩] হোমিওস্ট্যাটিক তাড়না ও প্রয়োজন","[परत 3] होमियोस्टैटिक प्रेरणाएँ और आवश्यकताएँ"
@@ -937,7 +934,7 @@ Ctrl+P पीछे  Enter सहेजें"
 "attachments_d_s","Attachments (%d): %s","সংযুক্তি (%d): %s","संलग्नक (%d): %s"
 "updated_s_backstory","Updated %s backstory","%s-এর পটভূমি হালনাগাদ হয়েছে","%s की पृष्ठभूमि अपडेट की गई"
 "s_name_unchanged_s","%s name unchanged (%s)","%s-এর নাম অপরিবর্তিত (%s)","%s का नाम अपरिवर्तित (%s)"
-"agent_settings_for_s_edit_agent_s","Agent Settings for %s (`/edit_agent [%s] <key> <value>` or `/edit_agent` for modal):","%s-এর এজেন্ট সেটিংস (`/edit_agent [%s] <key> <value>` বা মডালের জন্য `/edit_agent`):","%s की एजेंट सेटिंग्स (`/edit_agent [%s] <key> <value>` या मोडल के लिए `/edit_agent`):"
+"agent_settings_for_s_edit_agent_s","Agent Settings for %s (`/edit [%s] <key> <value>` or `/edit` for modal):","%s-এর এজেন্ট সেটিংস (`/edit [%s] <key> <value>` বা মডালের জন্য `/edit`):","%s की एजेंट सेटिंग्स (`/edit [%s] <key> <value>` या मोडल के लिए `/edit`):"
 "choose_off_rgb_or_a_hex_color","Choose off, rgb, or a hex color such as #224466","off, rgb, অথবা #224466-এর মতো hex রং বেছে নিন","off, rgb, या #224466 जैसा कोई hex रंग चुनें"
 "choose_off_theme_rgb_or_a_hex","Choose off, theme, rgb, or a hex color such as #224466","off, theme, rgb, অথবা #224466-এর মতো hex রং বেছে নিন","off, theme, rgb, या #224466 जैसा कोई hex रंग चुनें"
 "agent_response_highlight","Agent Response Highlight","এজেন্টের উত্তরের হাইলাইট","एजेंट उत्तर हाइलाइट"
@@ -1911,7 +1908,6 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_lite_terminal_input_label","Terminal input","টার্মিনালের ইনপুট","टर्मिनल इनपुट"
 "mobile_lite_terminal_accessible_output","Output is too long to announce. Navigate the terminal rows to read it.","ঘোষণার জন্য আউটপুটটি খুব দীর্ঘ। পড়তে টার্মিনালের সারিগুলো দেখুন।","आउटपुट सुनाने के लिए बहुत लंबा है। पढ़ने के लिए टर्मिनल की पंक्तियों में जाएँ।"
 "mobile_lite_invalid_affect_adjustment","This emotion adjustment is unavailable.","আবেগের এই সমন্বয়টি করা যাচ্ছে না।","यह भावना समायोजन उपलब्ध नहीं है।"
-"mobile_lite_delete_agent_command","Open agent controls to delete an agent","এজেন্ট মুছতে এজেন্টের নিয়ন্ত্রণ খুলুন","एजेंट हटाने के लिए उसके नियंत्रण खोलें"
 "mobile_lite_code_review_prompt","&src/ review this codebase and suggest optimizations","&src/ এই কোডবেস পর্যালোচনা করে উন্নতির পরামর্শ দিন","&src/ इस कोडबेस की समीक्षा करें और सुधार सुझाएँ"
 "mobile_lite_language","Language","ভাষা","भाषा"
 "mobile_lite_language_en","English","English","English"
@@ -2782,3 +2778,8 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_starter_game_idea_8","Match constellations from memory.","স্মৃতি থেকে তারার নকশা মেলান।","याद से तारों के पैटर्न मिलाएँ।"
 "mobile_starter_game_idea_9","Jump between spinning islands.","ঘূর্ণায়মান দ্বীপগুলির মাঝে লাফ দিন।","घूमते द्वीपों के बीच कूदें।"
 "mobile_starter_game_idea_10","Slide tiles to water a rooftop garden.","টালি সরিয়ে ছাদবাগানে জল দিন।","टाइलें खिसकाकर छत के बगीचे को सींचें।"
+"mobile_lite_delete_agent_command","Delete an agent after confirmation","নিশ্চিত করে এজেন্ট মুছুন","पुष्टि करके एजेंट हटाएँ"
+"mobile_agent_delete_confirm","Permanently delete this agent?","এই এজেন্টকে স্থায়ীভাবে মুছবেন?","इस एजेंट को स्थायी रूप से हटाएँ?"
+"mobile_peer_permissions","Permissions","অনুমতি","अनुमतियाँ"
+"mobile_peer_activate","Switch to this team to edit peer permissions.","অনুমতি বদলাতে এই দলে যান।","अनुमतियाँ बदलने के लिए इस टीम में जाएँ।"
+"mobile_workspace_rules","Show Git file rules, replace with extensions or filenames, or reset","Git ফাইলের নিয়ম দেখুন, এক্সটেনশন বা ফাইলের নাম দিয়ে বদলান বা রিসেট করুন","Git फ़ाइल नियम देखें, एक्सटेंशन या फ़ाइल नाम से बदलें या रीसेट करें"
