@@ -23,10 +23,8 @@ function card(kind, label, next) {
 
 export const freshChatMarkup = () => `
     <div class="welcome-hero" id="welcome-hero">
-        <header>
-            <h1 id="starter-title"></h1>
-            <p id="starter-subtitle"></p>
-        </header>
+        <h1 id="starter-title"></h1>
+        <p id="starter-subtitle"></p>
         ${card('research', 'mobile_deep_research', 'mobile_starter_next_research')}
         ${card('game', 'mobile_starter_make_game', 'mobile_starter_next_game')}
     </div>`;

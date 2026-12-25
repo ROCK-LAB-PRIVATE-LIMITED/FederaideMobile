@@ -185,6 +185,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             --user-bubble-bg: var(--bg-card);
             --code-block-bg: var(--bg-base);
             --brand-primary: #7aa2f7;
+            --theme-secondary: #bb9af7;
             --brand-teal: #7dcfff;
             --brand-green: #9ece6a;
             --brand-yellow: #e0af68;
@@ -707,29 +708,25 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
 
         a:any-link { color: var(--brand-primary); }
         .welcome-hero {
-            flex: none;
-            margin: clamp(1rem, 6vh, 4rem) auto 2rem;
-            max-width: 540px;
+            margin: 3.5rem auto 2rem auto;
+            text-align: center;
+            max-width: 500px;
             width: 100%;
-            color: var(--text-main);
-            --starter-gradient: linear-gradient(125deg, var(--bg-hover), var(--border-subtle));
-        }
-        .welcome-hero header {
-            background: var(--starter-gradient);
-            border-radius: calc(var(--ui-radius, 6px) + 10px);
-            padding: clamp(1.15rem, 5vw, 2rem);
-            margin-bottom: 1rem;
-            text-align: start;
         }
         .welcome-hero h1 {
-            background: linear-gradient(135deg, var(--text-main) 40%, var(--brand-primary) 100%);
+            font-family: var(--font-display);
+            font-size: 1.5rem;
+            font-weight: normal;
+            background: linear-gradient(135deg, var(--brand-primary) 40%, var(--theme-secondary) 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
-            font: normal clamp(1.25rem, 4vw, 1.65rem)/1.3 var(--font-display);
-            text-wrap: balance;
-            overflow-wrap: anywhere;
+            margin-bottom: 0.5rem;
         }
-        .welcome-hero p { font-size: .93rem; line-height: 1.5; margin: .6rem 0 0; }
+        .welcome-hero p {
+            color: var(--text-muted);
+            font-size: 0.88rem;
+            margin-bottom: 1.5rem;
+        }
         .starter-card {
             display: flex; align-items: center; margin-top: .7rem;
             background: var(--bg-surface); border: 1px solid var(--border-subtle);

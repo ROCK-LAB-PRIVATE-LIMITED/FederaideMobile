@@ -130,6 +130,9 @@ test('the header toggle switches saved light and dark palettes with a circular r
             const option = appearanceList.children.find(button => button.children[0]?.textContent === name);
             assert.ok(option);
             option.onclick();
+            const circles = option.children[1].children;
+            assert.equal(root.style['--brand-primary'], circles[3].style.backgroundColor);
+            assert.equal(root.style['--theme-secondary'], circles[4].style.backgroundColor);
             appearanceApplyButton.onclick();
             const request = requests.at(-1);
             assert.equal(request.action, 'appearance_set_theme');
@@ -2450,6 +2453,7 @@ test('fresh chats rotate paired greetings and editable ideas in every language',
         run("setUILanguage('" + language + "')");
         const markup = run('freshChatMarkup()');
         assert.equal(markup.match(/class="starter-card"/g).length, 2);
+        assert.match(markup, /id="welcome-hero">\s*<h1 id="starter-title"><\/h1>\s*<p id="starter-subtitle"><\/p>/);
         assert.ok(markup.includes(catalog[language].mobile_starter_make_game));
         run(`
             Object.assign(chatInput, { value: '', focus() {}, dispatchEvent() {} });
