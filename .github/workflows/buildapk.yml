@@ -1,13 +1,11 @@
 name: Build & Release Android APK
 
 on:
+  pull_request:
   push:
     branches:
       - main
       - master
-    paths-ignore:
-      - 'README.md'
-      - '.gitignore'
   workflow_dispatch:
     inputs:
       force_release:
@@ -24,7 +22,91 @@ permissions:
   contents: write
 
 jobs:
+  tests:
+    name: Tests and coverage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      metrics: ${{ steps.results.outputs.metrics }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test Mobile UI and protocol
+        shell: bash
+        run: node --test --test-reporter=tap scripts/mobile-ui.test.cjs | tee ui.tap
+      - id: pin
+        name: Read pinned dependency
+        run: |
+          tag=$(cat bridge/federaide-lite.version)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ROCK-LAB-PRIVATE-LIMITED/federaide
+          ref: refs/tags/${{ steps.pin.outputs.tag }}
+          path: .sources/upstream
+          persist-credentials: false
+          token: ${{ secrets.FEDERAIDE_SOURCE_TOKEN || github.token }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .sources/upstream/go.mod
+          cache-dependency-path: .sources/upstream/go.mod
+      - name: Test bridge against pinned engine with race detection
+        run: |
+          mkdir .sources/upstream/cmd/mobile
+          cp bridge/*.go bridge/theme-palettes.json .sources/upstream/cmd/mobile/
+          cd .sources/upstream
+          go test -count=1 -race -mod=mod -coverprofile="$GITHUB_WORKSPACE/coverage.out" ./cmd/mobile
+      - name: Summarize coverage
+        id: results
+        run: |
+          coverage() {
+            awk -v filter="$1" 'NR > 1 && $1 ~ filter { total += $2; if ($3 > 0) hit += $2 }
+              END { if (!total) exit 1; printf "%.1f%%", 100 * hit / total }' coverage.out
+          }
+          bridge=$(coverage .)
+          passed=$(awk '/^# pass / {print $3}' ui.tap)
+          [[ "$passed" =~ ^[1-9][0-9]*$ ]]
+          metrics="bridge-statements=$bridge ui-tests=$passed"
+          echo "metrics=$metrics" >> "$GITHUB_OUTPUT"
+          echo "### Test results" >> "$GITHUB_STEP_SUMMARY"
+          for metric in $metrics; do echo "- $metric" >> "$GITHUB_STEP_SUMMARY"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-coverage
+          path: coverage.out
+          retention-days: 14
+
+  badges:
+    name: Update README metrics
+    needs: [tests, build-and-release]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.tests.result == 'success' &&
+      needs.build-and-release.result == 'success'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: write
+    concurrency: coverage-badges
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Refresh coverage images on the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          METRICS: ${{ needs.tests.outputs.metrics }}
+        run: bash .github/publish-badges.sh
+
   build-and-release:
+    needs: tests
+    if: github.event_name != 'pull_request'
     name: Execute buildgradle.sh & Release
     runs-on: ubuntu-latest
 
