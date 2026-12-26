@@ -2655,3 +2655,33 @@ test('standalone commands replace duplicate team, settings, agent and mode spell
         assert.equal(notifications.at(-1),'Rita');
     `);
 });
+
+test('live queue separates the running branch, upcoming reviews and paused work', () => {
+    for (const lang of ['en', 'bn', 'hi']) {
+        const run = surface('chatActivity', 'liteBridge');
+        run("setUILanguage('" + lang + "')");
+        const script = run('chatActivity()');
+        run(script.slice(0, script.indexOf('function activityText')));
+        run(`
+            const stage = { active:true, parallel:true, path:['Ada'], names:['Cal','Dan'] };
+            const review = { review:true, path:['Ada'], names:['Ada'] };
+            const state = { session_id:'session', team:'team', busy:true, queue_steps:[stage,review,{names:['Rita']}] };
+            const [status] = webEvents({ type:'response', action:'get_turn_status', ok:true, status:state });
+            renderTurnQueue(status);
+            assert.equal(turnQueue.hidden,false);
+            assert.equal(turnQueueCurrent.textContent,formatMobileText(uiText('mobile_queue_now'),{agents:'Ada › [Cal ∥ Dan]'}));
+            assert.equal(turnQueueNext.textContent,formatMobileText(uiText('mobile_lite_queued_agents'),{agents:'↩ Ada → Rita'}));
+            turnQueueNext.scrollLeft=18;
+            renderTurnQueue(status);
+            assert.equal(turnQueueNext.scrollLeft,18);
+            renderTurnQueue({...state,queue_steps:[{...review,active:true}],pending_steering:1});
+            assert.ok(turnQueueCurrent.textContent.endsWith('↩ Ada') && turnQueueNext.hidden && !steeringNow.hidden);
+            renderTurnQueue({...state,busy:false,paused:true,queue_steps:[review]});
+            assert.ok(turnQueueCurrent.hidden && !turnQueueResume.hidden && !turnQueueNext.hidden);
+            turnQueueResume.onclick();
+            assert.equal(requests.at(-2).text,'@resume');
+            renderTurnQueue({session_id:'fresh'});
+            assert.ok(turnQueue.hidden && turnQueueResume.hidden);
+        `);
+    }
+});

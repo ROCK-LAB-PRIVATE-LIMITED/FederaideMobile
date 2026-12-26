@@ -467,7 +467,16 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	encoder, decoder, stop = start()
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "")
 	send(encoder, decoder, request{Action: "save_agent_data", Password: "test-password", IsNew: true, Agent: json.RawMessage(`{"name":"Busy","model":"test","base_url":"https://fixture.invalid","api_key":"fixture","enable_streaming":false}`)}, "")
-	send(encoder, decoder, request{Action: "input", Password: "test-password", Text: "hello"}, "")
+	send(encoder, decoder, request{Action: "input", Password: "test-password", Text: "@@Busy hello"}, "")
+	turn := send(encoder, decoder, request{Action: "get_turn_status", Password: "test-password"}, "")["status"].(map[string]any)
+	steps := turn["queue_steps"].([]any)
+	if len(steps) != 1 {
+		t.Fatal(turn)
+	}
+	active := steps[0].(map[string]any)
+	if active["active"] != true || active["parallel"] != true || active["names"].([]any)[0] != "Busy" {
+		t.Fatal(active)
+	}
 	send(encoder, decoder, request{Action: "save_agent_data", Password: "test-password", IsNew: true, Agent: json.RawMessage(`{"name":"Another","model":"test","base_url":"https://fixture.invalid","api_key":"local"}`)}, "")
 	send(encoder, decoder, request{Action: "appearance_set_theme", Password: "test-password", Name: "tokyo-night"}, "")
 	send(encoder, decoder, request{Action: "patch_agent_settings", Password: "test-password", Agent: json.RawMessage(`{"name":"Busy"}`)}, "agent_in_use")

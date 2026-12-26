@@ -1673,6 +1673,7 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_lite_command_search","Find a command","কমান্ড খুঁজুন","कमांड खोजें"
 "mobile_lite_command_no_match","No matching commands.","কোনো মিলযুক্ত কমান্ড নেই।","कोई मिलता-जुलता कमांड नहीं है।"
 "mobile_lite_running_agents","Running {agents}","চলছে {agents}","चल रहे हैं {agents}"
+"mobile_queue_now","Now · {agents}","এখন · {agents}","अभी · {agents}"
 "mobile_lite_queued_agents","Queued {agents}","সারিতে {agents}","कतार में {agents}"
 "mobile_lite_queue_paused","Queue paused","সারি বিরত আছে","कतार रुकी है"
 "mobile_lite_resume_queue","Resume queue","সারি চালু করুন","कतार फिर शुरू करें"

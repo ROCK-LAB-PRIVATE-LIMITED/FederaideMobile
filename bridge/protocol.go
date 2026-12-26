@@ -238,7 +238,15 @@ func (b *bridge) status() event {
 	for _, agent := range engine.Agents.AllAgents() {
 		agents = append(agents, agentSummary{Name: agent.Name, Color: agent.Color, Model: agent.Model})
 	}
-	running, queued, paused, busy := engine.AgentTurnStatus()
+	running, steps, paused, busy := engine.QueueDisplay()
+	queue := make([]event, 0, len(steps))
+	var queued []string
+	for _, step := range steps {
+		queue = append(queue, event{"path": step.Path, "names": step.Names, "parallel": step.Parallel, "review": step.Review, "active": step.Active})
+		if !step.Active {
+			queued = append(queued, step.Names...)
+		}
+	}
 	sort.Strings(running)
 	pending, waitingTool := engine.PendingSteering()
 	return event{
@@ -247,7 +255,7 @@ func (b *bridge) status() event {
 		"team": engine.Paths.TeamDir(), "locked": engine.Keystore.NeedsUnlock(),
 		"needs_onboarding": len(agents) == 0, "is_nomem": engine.Sessions.IsNoMemory(),
 		"pending_steering": pending, "waiting_tool": waitingTool,
-		"running": running, "queued": queued, "paused": paused, "busy": busy,
+		"running": running, "queue_steps": queue, "queued": queued, "paused": paused, "busy": busy,
 		"session_id": engine.Sessions.CurrentSessionID(),
 	}
 }
@@ -301,10 +309,7 @@ func (b *bridge) handle(req request) event {
 		return event{"ok": true, "status": b.status()}
 	case "get_status":
 		status := b.status()
-		bindings := shortcuts.FunctionKeys()
-		// The pinned core still points F2 to the retired session command.
-		bindings["F2"] = "/load"
-		status["function_keys"] = bindings
+		status["function_keys"] = shortcuts.FunctionKeys()
 		return event{"ok": true, "status": status}
 	case "get_turn_status", "ui_ready", "keyring_reset", "keyring_initialize":
 		return event{"ok": true, "status": b.status()}
