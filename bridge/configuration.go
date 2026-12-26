@@ -391,7 +391,11 @@ func (b *bridge) manageTeam(req request) event {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
-			if err := gitrepo.SaveWorkspaceRemote(ctx, paths, b.engine.Keystore, dir, url, f.WorkspaceUser, []byte(f.WorkspacePAT)); err != nil {
+			saveRemote := gitrepo.SaveWorkspaceRemote
+			if index < 0 && req.Action == "save_team" {
+				saveRemote = gitrepo.SetupWorkspaceRemote
+			}
+			if err := saveRemote(ctx, paths, b.engine.Keystore, dir, url, f.WorkspaceUser, []byte(f.WorkspacePAT)); err != nil {
 				return failure("workspace_git_failed", nil)
 			}
 		}

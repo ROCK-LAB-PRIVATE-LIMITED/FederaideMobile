@@ -2656,32 +2656,100 @@ test('standalone commands replace duplicate team, settings, agent and mode spell
     `);
 });
 
-test('live queue separates the running branch, upcoming reviews and paused work', () => {
+test('live queue highlights individual turns and preserves position across reviews', () => {
     for (const lang of ['en', 'bn', 'hi']) {
         const run = surface('chatActivity', 'liteBridge');
         run("setUILanguage('" + lang + "')");
         const script = run('chatActivity()');
         run(script.slice(0, script.indexOf('function activityText')));
         run(`
-            const stage = { active:true, parallel:true, path:['Ada'], names:['Cal','Dan'] };
-            const review = { review:true, path:['Ada'], names:['Ada'] };
-            const state = { session_id:'session', team:'team', busy:true, queue_steps:[stage,review,{names:['Rita']}] };
+            const stage = { executing:[true,false], parallel:true, path:['Ada'], names:['Cal','Dan'] };
+            const review = { review:true, names:['Ada'] };
+            const state = { session_id:'session', team:'team', busy:true, agents:[{name:'Cal',color:'#abcdef'},{name:'Ada',color:'#fedcba'}],
+                queue_timeline:[{names:['Ada']},stage,review,{names:['Cal']}] };
             const [status] = webEvents({ type:'response', action:'get_turn_status', ok:true, status:state });
-            renderTurnQueue(status);
+            renderTurnQueue({...state,queue_timeline:[{names:['Ada'],executing:[true]},{names:['Cal']}]});
+            const row = turnQueueNext;
+            const text = () => row.children.map(c=>c.textContent).join('');
+            const colors = () => row.children.filter(c=>c.style.color).map(c=>c.style.color);
             assert.equal(turnQueue.hidden,false);
-            assert.equal(turnQueueCurrent.textContent,formatMobileText(uiText('mobile_queue_now'),{agents:'Ada › [Cal ∥ Dan]'}));
-            assert.equal(turnQueueNext.textContent,formatMobileText(uiText('mobile_lite_queued_agents'),{agents:'↩ Ada → Rita'}));
-            turnQueueNext.scrollLeft=18;
+            assert.equal(text(),uiText('queued_agents')+' Ada → Cal');
+            row.scrollLeft=4;
             renderTurnQueue(status);
-            assert.equal(turnQueueNext.scrollLeft,18);
-            renderTurnQueue({...state,queue_steps:[{...review,active:true}],pending_steering:1});
-            assert.ok(turnQueueCurrent.textContent.endsWith('↩ Ada') && turnQueueNext.hidden && !steeringNow.hidden);
-            renderTurnQueue({...state,busy:false,paused:true,queue_steps:[review]});
-            assert.ok(turnQueueCurrent.hidden && !turnQueueResume.hidden && !turnQueueNext.hidden);
+            assert.equal(row.scrollLeft,4);
+            assert.equal(text(),uiText('queued_agents')+' Ada → Ada › [Cal ∥ Dan] → ↩ Ada → Cal');
+            assert.deepEqual(colors(),['#abcdef']);
+            row.scrollLeft=18;
+            renderTurnQueue(status);
+            assert.equal(row.scrollLeft,18);
+            renderTurnQueue({...state,queue_timeline:[{names:['Ada']},{...stage,executing:[false,false]},{...review,executing:[true]},{names:['Cal']}],pending_steering:1});
+            assert.deepEqual(colors(),['#fedcba']);
+            assert.equal(row.scrollLeft,18);
+            assert.ok(!steeringNow.hidden);
+            row.scrollWidth=125;
+            row.clientWidth=105;
+            window.matchMedia=()=>({matches:true});
+            rollQueue();
+            assert.equal(row.scrollLeft,18);
+            window.matchMedia=()=>({matches:false});
+            rollQueue();
+            assert.equal(row.scrollLeft,19);
+            rollQueue();
+            rollQueue();
+            assert.equal(row.scrollLeft,0);
+            renderTurnQueue({...state,busy:false,paused:true});
+            assert.deepEqual(colors(),[]);
+            assert.ok(!turnQueueResume.hidden && !row.hidden);
             turnQueueResume.onclick();
             assert.equal(requests.at(-2).text,'@resume');
             renderTurnQueue({session_id:'fresh'});
             assert.ok(turnQueue.hidden && turnQueueResume.hidden);
+        `);
+    }
+});
+
+test('registration receipts update only their own timestamp, including closed receipts', () => {
+    const run = surface('chatActivity', 'liteBridge');
+    const script = run('chatActivity()');
+    run(script.slice(0, script.indexOf('function activityText')));
+    run(`
+        const first = new Element(), second = new Element();
+        showDelivery(first, {delivery_id:'a'});
+        showDelivery(second, {delivery_id:'b'});
+        renderTurnQueue({team:'t',session_id:'s',pending_steering:2,waiting_agent:'Rita'});
+        assert.ok(turnQueueLabel.textContent.includes('Rita'));
+        finishDelivery({delivery_id:'b',registered_at:123456789});
+        assert.equal(second.textContent,new Date(123456789).toTimeString().slice(0,5));
+        assert.equal(first.className,'delivery pending');
+        finishDelivery({delivery_id:'a'});
+        assert.equal(first.textContent,uiText('mobile_steering_cancelled'));
+        assert.equal(deliverySlots.size,0);
+    `);
+});
+
+test('merge decisions require a choice and confirmation and cannot be sent twice', () => {
+    for (const side of ['local','remote']) {
+        const run = surface('liteBridge');
+        const app = read('App.js');
+        const start = app.indexOf('const mergeDialog =');
+        const code = app.slice(start,app.indexOf("        });",app.indexOf("mergeDialog.addEventListener('keydown'",start))+11);
+        run(run('`'+code+'`'));
+        run(`
+            mergeDialog.showModal = () => mergeDialog.open = true;
+            displayMerge({name:'Test',path:'/team',call_id:'one',local:'a',remote:'b',branch:'main'});
+            mergeButtons[3].onclick();
+            const choice = document.getElementById('merge-${side}');
+            choice.onclick();
+            mergeDialog.dispatch('cancel',{preventDefault() {}});
+            assert.ok(mergeDialog.open && !choice.hidden && !requests.length);
+            choice.onclick();
+            mergeButtons[3].onclick();
+            mergeButtons[3].onclick();
+            assert.equal(requests.length,1);
+            assert.deepEqual(requestForWebView(requests[0]),{action:'team_operation',operation:'keep_${side}',path:'/team',call_id:'one',approved:true});
+            const [reply,status] = webEvents({type:'response',action:'team_operation',decision_id:'one',ok:true,status:{team_git_conflict:null}});
+            assert.equal(reply.type,'team_git_result');
+            assert.equal(status.team_git_conflict,null);
         `);
     }
 });

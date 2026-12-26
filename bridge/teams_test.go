@@ -11,6 +11,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
+	"github.com/rock-lab/fedlite/internal/teamgit"
 )
 
 func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
@@ -193,5 +194,28 @@ exec "$TEST_GIT" -c "url.file://$TEST_REPO.insteadOf=$TEST_REMOTE" "$@"
 	}
 	if err := cloneTeam(dir, form, nil); err == nil {
 		t.Fatal("restored over an occupied directory")
+	}
+}
+
+func TestConflictRequiresCurrentDecisionAndTeam(t *testing.T) {
+	h := bridgeHooks{emit: func(event) {}}
+	c := teamgit.Conflict{Dir: "/test", Local: "old"}
+	h.OnTeamGitConflict(c)
+	old := h.merges[0].id
+	h.OnTeamGitConflict(c)
+	if len(h.merges) != 1 || h.merges[0].id != old {
+		t.Fatal("duplicate conflict")
+	}
+	c.Local = "new"
+	h.OnTeamGitConflict(c)
+	id := h.merges[0].id
+	for _, r := range []request{{Path: c.Dir, CallID: old, Approved: true}, {Path: "/other", CallID: id, Approved: true}, {Path: c.Dir, CallID: id}} {
+		if h.takeConflict(r) != nil {
+			t.Fatal("accepted invalid decision")
+		}
+	}
+	r := request{Path: c.Dir, CallID: id, Approved: true}
+	if got := h.takeConflict(r); got == nil || *got != c || h.takeConflict(r) != nil {
+		t.Fatal("expected one use of the newest snapshot")
 	}
 }

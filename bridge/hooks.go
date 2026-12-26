@@ -25,6 +25,7 @@ type interactionReply struct {
 }
 
 type bridgeHooks struct {
+	merges             []pendingMerge
 	scopeSession       func() string
 	interactionOwner   *bridgeHooks
 	proposals          map[string]scheduleProposal

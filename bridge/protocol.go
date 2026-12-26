@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"io"
@@ -238,7 +239,19 @@ func (b *bridge) status() event {
 	for _, agent := range engine.Agents.AllAgents() {
 		agents = append(agents, agentSummary{Name: agent.Name, Color: agent.Color, Model: agent.Model})
 	}
-	running, steps, paused, busy := engine.QueueDisplay()
+	_, steps, _, _ := engine.QueueDisplay()
+	// Keep the legacy pending queue for existing consumers. The renderer uses
+	// a single timeline snapshot for both activity and turn positions.
+	running, timeline, paused, busy := engine.QueueTimeline()
+	rows := make([]event, 0, len(timeline))
+	for _, step := range timeline {
+		names := make([]string, len(step.Members))
+		active := make([]bool, len(step.Members))
+		for i, member := range step.Members {
+			names[i], active[i] = member.Name, member.Active
+		}
+		rows = append(rows, event{"path": step.Path, "names": names, "parallel": step.Parallel, "review": step.Review, "executing": active})
+	}
 	queue := make([]event, 0, len(steps))
 	var queued []string
 	for _, step := range steps {
@@ -248,14 +261,14 @@ func (b *bridge) status() event {
 		}
 	}
 	sort.Strings(running)
-	pending, waitingTool := engine.PendingSteering()
+	pending, waitingTool, scheduled := engine.SteeringStatus()
 	return event{
 		"active_agent": engine.ActiveAgent().Name, "default_agent": engine.Agents.GetDefaultAgentName(),
 		"agents": agents, "mode": engine.Mode(), "workspace": engine.Paths.WorkspaceDir(),
 		"team": engine.Paths.TeamDir(), "locked": engine.Keystore.NeedsUnlock(),
 		"needs_onboarding": len(agents) == 0, "is_nomem": engine.Sessions.IsNoMemory(),
-		"pending_steering": pending, "waiting_tool": waitingTool,
-		"running": running, "queue_steps": queue, "queued": queued, "paused": paused, "busy": busy,
+		"team_git_conflict": b.pendingConflict(), "waiting_agent": scheduled, "pending_steering": pending, "waiting_tool": waitingTool,
+		"running": running, "queue_timeline": rows, "queue_steps": queue, "queued": queued, "paused": paused, "busy": busy,
 		"session_id": engine.Sessions.CurrentSessionID(),
 	}
 }
@@ -390,10 +403,16 @@ func (b *bridge) handle(req request) event {
 			user := replayUserMessage(engine.RedactChatText(req.Text), config.LoadGlobalSettings())
 			user["type"] = "message_block"
 			user["is_markdown"] = true
+			id := rand.Text()
+			delete(user, "registered_at")
+			user["delivery_id"] = id
 			b.hooks.emit(user)
-			if err := engine.SubmitPrompt(req.Text); err != nil {
+			receipt, err := engine.SubmitTrackedChatPrompt(req.Text, nil, nil)
+			if err != nil {
+				b.hooks.emit(event{"type": "prompt_delivery", "delivery_id": id})
 				return failure("prompt_failed", err)
 			}
+			b.hooks.trackDelivery(id, receipt)
 		}
 	case "clear_all":
 		return b.startFreshChat(req.NoMemory)
@@ -473,7 +492,12 @@ func (b *bridge) handle(req request) event {
 		}
 		return event{"ok": true, "teams": teams, "value": req.Value}
 	case "team_operation":
-		return b.teamOperation(req)
+		result := b.teamOperation(req)
+		if req.Operation == "keep_local" || req.Operation == "keep_remote" {
+			result["decision_id"] = req.CallID
+			result["status"] = b.status()
+		}
+		return result
 	case "workspace_allowlist":
 		if args := strings.Fields(req.Text); len(args) != 0 {
 			if len(args) == 1 && strings.EqualFold(args[0], "reset") {

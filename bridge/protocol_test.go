@@ -469,6 +469,10 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	send(encoder, decoder, request{Action: "save_agent_data", Password: "test-password", IsNew: true, Agent: json.RawMessage(`{"name":"Busy","model":"test","base_url":"https://fixture.invalid","api_key":"fixture","enable_streaming":false}`)}, "")
 	send(encoder, decoder, request{Action: "input", Password: "test-password", Text: "@@Busy hello"}, "")
 	turn := send(encoder, decoder, request{Action: "get_turn_status", Password: "test-password"}, "")["status"].(map[string]any)
+	timeline := turn["queue_timeline"].([]any)
+	if len(timeline) != 1 || timeline[0].(map[string]any)["executing"].([]any)[0] != true {
+		t.Fatal(turn)
+	}
 	steps := turn["queue_steps"].([]any)
 	if len(steps) != 1 {
 		t.Fatal(turn)
@@ -520,4 +524,27 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 		t.Fatal("reset touched workspace data")
 	}
 
+}
+
+func TestPromptRegistrationReceipts(t *testing.T) {
+	events := make(chan event, 2)
+	hooks := bridgeHooks{emit: func(e event) { events <- e }}
+	pending := make(chan time.Time, 1)
+	hooks.trackDelivery("later", pending)
+	cancelled := make(chan time.Time)
+	close(cancelled)
+	hooks.trackDelivery("cancelled", cancelled)
+	if msg := <-events; msg["delivery_id"] != "cancelled" || msg["registered_at"] != nil {
+		t.Fatal(msg)
+	}
+	pending <- time.UnixMilli(12345)
+	close(pending)
+	select {
+	case msg := <-events:
+		if msg["delivery_id"] != "later" || msg["registered_at"] != int64(12345) {
+			t.Fatal(msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing receipt")
+	}
 }

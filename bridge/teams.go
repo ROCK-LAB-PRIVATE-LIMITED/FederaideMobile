@@ -248,18 +248,44 @@ func (b *bridge) teamOperation(req request) event {
 				return failure("team_operation_failed", nil)
 			}
 			ok = mesh.PublishTeamManifest(e.Paths, e.Keystore, name, identity, req.Path, "", onAlert)
-		case "pull", "push", "sync":
+		case "pull", "push", "sync", "keep_local", "keep_remote":
+			action := req.Operation
+			var expected, conflict *teamgit.Conflict
+			if action == "keep_local" || action == "keep_remote" {
+				expected = b.hooks.takeConflict(req)
+				if expected == nil {
+					return failure("team_git_changed", nil)
+				}
+				if action == "keep_local" {
+					action = "force-push"
+				} else {
+					action = "hard-reset-remote"
+				}
+			}
 			if _, err := os.Stat(filepath.Join(req.Path, ".git")); err != nil {
 				return failure("team_repo_missing", nil)
 			}
 			var msg string
-			ok, msg = teamgit.SyncTeamRemote(e.Paths, e.Keystore, e.DB, req.Operation, req.Path, onAlert)
-			if !ok && msg == "CONFLICT" {
-				return failure("team_conflict", nil)
+			if req.Path == e.Paths.TeamDir() {
+				ok, msg, conflict = e.TeamGitAction(req.Path, action, expected)
+			} else {
+				ctx := b.ctx
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				ok, msg, conflict = teamgit.SyncWithConflict(ctx, e.Paths, e.Keystore, e.DB, action, req.Path, onAlert, expected)
 			}
-			if ok && req.Path == e.Paths.TeamDir() && req.Operation != "push" {
-				e.Agents.LoadAgents()
-				e.Sessions.SyncAllSessions()
+			if conflict != nil {
+				b.hooks.OnTeamGitConflict(*conflict)
+			}
+			if !ok && expected != nil {
+				return failure("team_git_changed", nil)
+			}
+			if !ok && msg == "CONFLICT" {
+				if conflict == nil {
+					return failure("team_git_unmerged", nil)
+				}
+				return failure("team_conflict", nil)
 			}
 		default:
 			return failure("invalid_team", nil)
