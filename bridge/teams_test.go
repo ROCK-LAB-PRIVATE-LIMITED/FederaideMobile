@@ -11,6 +11,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
+	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 )
@@ -125,9 +126,16 @@ func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
 		}
 	}
 	req.TeamForm = teamForm{Remote: "https://new.invalid/team.git", Relay: "https://new.invalid/relay.git"}
+	if result := b.manageTeam(req); result["code"] != "team_token_required" {
+		t.Fatal("changed team URL without a PAT")
+	}
+	if previous, _ := teamgit.TeamGitRemote(paths, keys, dir); previous != form.Remote {
+		t.Fatal("rejected edit changed the team URL")
+	}
+	req.TeamForm.GitPAT = "replacement-team-token"
 	result := b.manageTeam(req)
 	if result["ok"] != true {
-		t.Fatalf("URL-only edit failed: %v", result)
+		t.Fatal("replacement failed", result["code"])
 	}
 	configured := result["editing_team"].(event)["configured"].(map[string]bool)
 	if configured["git_user_"] || configured["mesh_relay_user_"] || !configured["mesh_seed_"] {
@@ -136,7 +144,11 @@ func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
 	for prefix, destination := range map[string]string{"git_pat_": req.TeamForm.Remote, "mesh_relay_pat_": req.TeamForm.Relay} {
 		token, err := gitauth.GetToken(keys, prefix+tag, destination)
 		defer clear(token)
-		if err != nil || len(token) != 0 || configured[prefix] {
+		want := ""
+		if prefix == "git_pat_" {
+			want = req.TeamForm.GitPAT
+		}
+		if err != nil || string(token) != want || configured[prefix] != (want != "") {
 			t.Fatalf("%s reused a token after the remote changed", prefix)
 		}
 	}
@@ -237,6 +249,65 @@ exec "$TEST_GIT" -c "url.file://$TEST_REPO.insteadOf=$TEST_REMOTE" "$@"
 	if err := cloneTeam(dir, form, nil); err == nil {
 		t.Fatal("restored over an occupied directory")
 	}
+	// Simulate a remote whose default HEAD still names an uncreated branch.
+	seed := t.TempDir()
+	gitRun := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command(git, append([]string{"-C", seed}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	gitRun("init", "-b", "live")
+	if err := os.Mkdir(filepath.Join(seed, "agents"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(seed, "agents", "Theo.json"), []byte(`{"name":"Theo"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("Remote charter"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun("add", "agents", "README.md")
+	gitRun("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "seed")
+	gitRun("push", repo, "live")
+	gitRun("--git-dir="+repo, "symbolic-ref", "HEAD", "refs/heads/missing")
+	t.Setenv("HOME", t.TempDir())
+	config.SetLightKDF(true)
+	t.Cleanup(func() { config.SetLightKDF(false) })
+	config.SetDisableOSKeychain(true)
+	config.SetDefaultEmbeddingProvider("disabled")
+	memory.SetLocalEmbeddingsDisabled(true)
+	t.Cleanup(func() {
+		config.SetDisableOSKeychain(false)
+		config.SetDefaultEmbeddingProvider("")
+		memory.SetLocalEmbeddingsDisabled(false)
+	})
+	b := bridge{ctx: t.Context(), hooks: &bridgeHooks{ctx: t.Context(), emit: func(event) {}}}
+	if result := b.handle(request{Action: "keyring_initialize", Password: "fixture"}); result["ok"] != true {
+		t.Fatal(result["code"])
+	}
+	defer b.lock.Close()
+	defer b.engine.Close()
+	created := b.handle(request{Action: "save_team", Name: "Fresh", Password: "fixture", TeamForm: form})
+	if created["ok"] != true || created["status"].(event)["needs_onboarding"] != true {
+		t.Fatal("Save Team imported agents", created["code"])
+	}
+	identity := "unrelated draft"
+	form.Identity = &identity
+	result := b.handle(request{Action: "restore_team", Name: "Imported", Password: "fixture", TeamForm: form})
+	if result["ok"] != true {
+		t.Fatal(result["code"])
+	}
+	restored := result["editing_team"].(event)["path"].(string)
+	status := result["status"].(event)
+	if status["team"] != restored || status["needs_onboarding"] != false || status["active_agent"] != "Theo" || result["cleared"] != true {
+		t.Fatal("restore did not activate Theo", status)
+	}
+	if result["editing_team"].(event)["identity"] != "Remote charter" {
+		t.Fatal("restore overwrote the charter")
+	}
+	gitRun("-C", restored, "merge-base", "--is-ancestor", "origin/live", "HEAD")
+
 }
 
 func TestConflictRequiresCurrentDecisionAndTeam(t *testing.T) {

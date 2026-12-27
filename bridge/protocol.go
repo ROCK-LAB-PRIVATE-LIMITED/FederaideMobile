@@ -104,8 +104,15 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 
 	hooks := &bridgeHooks{ctx: ctx, emit: emit, active: make(map[string]chan interactionReply)}
 	backend := bridge{ctx: ctx, hooks: hooks}
+	// A decision may need another fetch. Keep the handshake and read-only
+	// status available, but never switch teams or mutate state mid-resolution.
+	var decision chan event
+	var receipt event
 	defer func() {
 		cancel()
+		if decision != nil {
+			<-decision
+		}
 		if backend.mcpSetupDone != nil {
 			<-backend.mcpSetupDone
 		}
@@ -158,6 +165,11 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 			err := writeErr
 			writeMu.Unlock()
 			return err
+		case reply := <-decision:
+			decision = nil
+			receipt = event{"decision_id": reply["decision_id"], "ok": reply["ok"], "code": reply["code"]}
+			reply["status"] = backend.status()
+			emit(reply)
 		case line, ok := <-lines:
 			if !ok {
 				err := <-scanErr
@@ -174,7 +186,34 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 				emit(event{"type": "response", "ok": false, "code": "invalid_json"})
 				continue
 			}
-			result := backend.handle(req)
+			resolve := req.Action == "team_operation" && (req.Operation == "keep_local" || req.Operation == "keep_remote")
+			var result event
+			switch {
+			case decision != nil && req.Action != "startup_status" && req.Action != "get_turn_status":
+				result = failure("engine_busy", nil)
+			case resolve:
+				result = backend.authenticate(req)
+				if result == nil {
+					decision = make(chan event, 1)
+					clear(req.Secret)
+					safe := request{ID: req.ID, Action: req.Action, Operation: req.Operation, Path: req.Path, CallID: req.CallID, Approved: req.Approved}
+					go func(r request, out chan<- event) {
+						reply := backend.teamOperation(r)
+						reply["type"], reply["action"], reply["id"], reply["decision_id"] = "response", r.Action, r.ID, r.CallID
+						out <- reply
+					}(safe, decision)
+					continue
+				}
+			default:
+				result = backend.handle(req)
+				// Recover a dropped acknowledgement without repeating a destructive choice.
+				if req.Action == "get_turn_status" && req.CallID != "" && result["ok"] == true && receipt["decision_id"] == req.CallID {
+					result["decision_id"], result["ok"], result["code"] = req.CallID, receipt["ok"], receipt["code"]
+				}
+			}
+			if resolve {
+				result["decision_id"] = req.CallID
+			}
 			clear(req.Secret)
 			result["type"] = "response"
 			result["id"] = req.ID
@@ -517,23 +556,27 @@ func (b *bridge) handle(req request) event {
 		result["value"] = req.Value
 		return result
 	case "save_team", "restore_team", "delete_team":
-		return b.manageTeam(req)
+		result := b.manageTeam(req)
+		if result["ok"] != true || req.Action == "delete_team" || req.SourcePath != "" {
+			return result
+		}
+		edit, _ := result["editing_team"].(event)
+		dir, _ := edit["path"].(string)
+		if dir == "" {
+			return failure("switch_team_failed", nil)
+		}
+		switched := b.activateTeam(dir)
+		if switched["ok"] != true {
+			return switched
+		}
+		result["status"], result["cleared"] = switched["status"], true
+		result["teams"] = b.teams()
+		edit["is_active"] = true
+		return result
 	case "get_suggestions":
 		return b.suggestions(req.Value)
 	case "switch_team":
-		for _, team := range b.teams() {
-			if team["path"] == req.Path {
-				b.stopReindex()
-				if err := engine.SwitchTeam(req.Path, ""); err != nil {
-					return failure("switch_team_failed", err)
-				}
-				b.stopWorkspaceTerminals()
-				b.resetChatControls()
-				b.initializeMCP()
-				return event{"ok": true, "status": b.status(), "cleared": true}
-			}
-		}
-		return failure("switch_team_failed", nil)
+		return b.activateTeam(req.Path)
 	case "get_inner_life":
 		result := b.innerLife(req)
 		result["value"] = req.Value
@@ -727,4 +770,21 @@ func failure(code string, err error) event {
 		msg["detail"] = err.Error()
 	}
 	return msg
+}
+
+func (b *bridge) activateTeam(dir string) event {
+	for _, team := range b.teams() {
+		if team["path"] != dir {
+			continue
+		}
+		b.stopReindex()
+		if err := b.engine.SwitchTeam(dir, ""); err != nil {
+			return failure("switch_team_failed", err)
+		}
+		b.stopWorkspaceTerminals()
+		b.resetChatControls()
+		b.initializeMCP()
+		return event{"ok": true, "status": b.status(), "cleared": true}
+	}
+	return failure("switch_team_failed", nil)
 }

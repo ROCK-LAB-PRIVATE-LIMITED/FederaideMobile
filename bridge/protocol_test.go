@@ -313,8 +313,9 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 		t.Fatalf("missing default should leave the current selection intact: %v", status)
 	}
 	original := filepath.Join(t.TempDir(), "current-team")
-	send(request{Action: "save_team", Name: "Example", Path: original})
-	send(request{Action: "switch_team", Path: original})
+	if created := send(request{Action: "save_team", Name: "Example", Path: original}); created["status"].(event)["team"] != original {
+		t.Fatal("new team was not activated")
+	}
 	send(request{Action: "set_mode", Mode: react.ModeFullAuto})
 	next := filepath.Join(t.TempDir(), "replacement-team")
 	if err := os.Mkdir(next, 0700); err != nil {
@@ -413,6 +414,15 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	}
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "keyring_uninitialized")
 	send(encoder, decoder, request{Action: "keyring_initialize", Password: "test-password"}, "")
+	// A lost decision reply is recoverable without sending the action twice.
+	for _, req := range []request{
+		{Action: "team_operation", Operation: "keep_remote", Approved: true, CallID: "expired", Password: "test-password", Path: "/unregistered"},
+		{Action: "get_turn_status", CallID: "expired", Password: "test-password"},
+	} {
+		if reply := send(encoder, decoder, req, "invalid_team"); reply["decision_id"] != "expired" {
+			t.Fatal("decision acknowledgement missing")
+		}
+	}
 	// A new Activity can query the same process after the first ready announcement.
 	checkStartup(encoder, decoder, false, "")
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")

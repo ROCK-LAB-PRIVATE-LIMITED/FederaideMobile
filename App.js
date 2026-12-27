@@ -469,11 +469,19 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             inset: calc(-2 * var(--app-background-blur));
             z-index: -1;
             pointer-events: none;
-            background: var(--app-background-image) center / cover no-repeat;
+            background-image: var(--app-background-image);
+            background-size: var(--bg-fit,cover);
+            background-repeat: var(--bg-repeat,no-repeat);
+            background-position: var(--bg-x,50%) var(--bg-y,50%);
             filter: blur(var(--app-background-blur));
             opacity: var(--app-background-opacity);
         }
         #app-main[data-background-image] { isolation: isolate; }
+        #app-main[data-background-image]:not(.terminal-mode) > header::before {
+            clip-path:none; backdrop-filter:none; -webkit-backdrop-filter:none;
+            background:linear-gradient(to bottom, color-mix(in srgb,var(--chat-canvas) 65%,transparent),transparent);
+        }
+        input[id^="cfg-background-"][type="range"] { width:100%; }
         #cfg-background-file { max-width: 100%; }
         #cfg-background-status { overflow-wrap: anywhere; }
 
@@ -2085,23 +2093,6 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             <h2>${htmlText("global_harness_settings")}</h2>
             <div class="modal-body">
                 <button type="button" class="modal-btn btn-secondary" onclick="openAppearance()">${htmlText('mobile_appearance_title')}</button>
-                <div class="section-header">${htmlText('mobile_appearance_background')}</div>
-                <div class="form-group">
-                    <label for="cfg-background-file">${htmlText('mobile_appearance_background_png')}</label>
-                    <input id="cfg-background-file" type="file" accept="image/png,.png">
-                    <p id="cfg-background-status" class="appearance-hint" role="status" hidden></p>
-                    <div><button type="button" id="cfg-background-remove" class="modal-btn btn-secondary" disabled>${htmlText('mobile_appearance_background_remove')}</button></div>
-                </div>
-                <div class="form-row">
-                    <label class="form-group" for="cfg-background-blur">
-                        <span>${htmlText('mobile_appearance_background_blur')} · <output id="cfg-background-blur-value" for="cfg-background-blur"></output></span>
-                        <input id="cfg-background-blur" type="range" min="0" max="40" value="12">
-                    </label>
-                    <label class="form-group" for="cfg-background-transparency">
-                        <span>${htmlText('mobile_appearance_background_transparency')} · <output id="cfg-background-transparency-value" for="cfg-background-transparency"></output></span>
-                        <input id="cfg-background-transparency" type="range" min="0" max="100" value="65">
-                    </label>
-                </div>
                 <div class="section-header">${htmlText("mobile_user_identity")}</div>
                 <div class="form-row">
                     <div class="form-group">
@@ -2274,6 +2265,43 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         <input type="number" id="cfg-tool-output-lines" class="form-control" min="1">
                     </div>
                 </div>
+                <div class="section-header">${htmlText('mobile_appearance_background')}</div>
+                <div class="form-group">
+                    <label for="cfg-background-file">${htmlText('mobile_appearance_background_png')}</label>
+                    <input id="cfg-background-file" type="file" accept="image/png,.png">
+                    <p id="cfg-background-status" class="appearance-hint" role="status" hidden></p>
+                    <div><button type="button" id="cfg-background-remove" class="modal-btn btn-secondary" disabled>${htmlText('mobile_appearance_background_remove')}</button></div>
+                </div>
+                <div class="background-controls">
+                    <label class="form-group" for="cfg-background-blur">
+                        <span>${htmlText('mobile_appearance_background_blur')} · <output id="cfg-background-blur-value" for="cfg-background-blur"></output></span>
+                        <input id="cfg-background-blur" type="range" min="0" max="40" value="12">
+                    </label>
+                    <label class="form-group" for="cfg-background-transparency">
+                        <span>${htmlText('mobile_appearance_background_transparency')} · <output id="cfg-background-transparency-value" for="cfg-background-transparency"></output></span>
+                        <input id="cfg-background-transparency" type="range" min="0" max="100" value="65">
+                    </label>
+                </div>
+                <label class="form-group">${htmlText('mobile_bg_layout')}
+                    <select class="form-control" id="cfg-background-layout">
+                        <option value="cover">${htmlText("mobile_bg_cover")}</option>
+                        <option value="contain">${htmlText("mobile_bg_contain")}</option>
+                        <option value="scale">${htmlText("mobile_bg_scale")}</option>
+                        <option value="tile">${htmlText("mobile_bg_tile")}</option>
+                    </select>
+                </label>
+                <label class="form-group" for="cfg-background-scale">
+                    <span>${htmlText("mobile_bg_scale")} · <output id="cfg-background-scale-value"></output></span>
+                    <input id="cfg-background-scale" type="range" min="5" max="300" value="100">
+                </label>
+                <label class="form-group" for="cfg-background-x">
+                    <span>${htmlText("mobile_bg_x")} · <output id="cfg-background-x-value"></output></span>
+                    <input id="cfg-background-x" type="range" min="0" max="100" value="50">
+                </label>
+                <label class="form-group" for="cfg-background-y">
+                    <span>${htmlText("mobile_bg_y")} · <output id="cfg-background-y-value"></output></span>
+                    <input id="cfg-background-y" type="range" min="0" max="100" value="50">
+                </label>
             </div>
             <div class="modal-actions">
                 <button class="modal-btn btn-primary" id="btn-save-global">${htmlText("mobile_save_all")}</button>
@@ -2410,11 +2438,12 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                     <p id="team-access-text"></p>
                     <button type="button" id="team-relay-continue" class="modal-btn btn-secondary" hidden>${htmlText("mobile_relay_continue")}</button>
                 </div>
+                <p class="appearance-hint" id="team-create-hint">${htmlText("mobile_team_create_hint")}</p>
                 <div class="form-row">
                     <button class="modal-btn btn-primary" id="btn-save-team">
                         <span id="btn-save-team-label">${htmlText("mobile_save_team")}</span>
                     </button>
-                    <button type="button" class="modal-btn btn-secondary" id="btn-team-restore">${htmlText("mobile_restore_clone")}</button>
+                    <button type="button" class="modal-btn btn-secondary" id="btn-team-restore">${htmlText("mobile_restore")}</button>
                 </div>
                 <div id="team-existing-actions">
                     <div class="section-header">${htmlText("mobile_team_git")}</div>
@@ -3639,6 +3668,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             document.getElementById('team-existing-actions').hidden = !edit.path;
             document.getElementById('workspace-git-actions').hidden = !edit.workspace_configured;
             document.getElementById('team-workspace-path').textContent = edit.workspace_path || '';
+            document.getElementById('team-create-hint').hidden = Boolean(edit.path);
             document.getElementById('btn-team-restore').hidden = Boolean(edit.path);
             renderTeamPeers(edit, cachedTeams.some(team => team.is_active && team.path === edit.path));
             teamCredentialPresence = edit.configured || {};
@@ -3904,8 +3934,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         updateHeaderAgentPill(activeAgentName, currentAgent ? currentAgent.color : null);
                         renderHeaderAgentDropdown("");
 
-                        if (msg.needs_onboarding) {
+                        if (msg.needs_onboarding && !cachedAgents.length) {
                             showOnboardingModal();
+                        } else if (cachedAgents.length) {
+                            document.getElementById('onboarding-modal').style.display = 'none';
                         }
                         
                         refreshAgentBubbleColors();
@@ -4046,6 +4078,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         break;
                     case "team_git_result":
                         if (mergeTarget?.call_id === msg.decision_id) {
+                            clearInterval(mergeTimer);
+                            mergeDialog.removeAttribute('aria-busy');
                             mergeSending = false;
                             displayMerge(null);
                             const result = msg.error || ${scriptText('mobile_team_done')};
@@ -4192,6 +4226,12 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         chatWorkspace = msg.workspace || msg.cwd || chatWorkspace;
                         updateIDEWorkspace(msg.workspace || msg.cwd);
                         renderTurnQueue(msg);
+                        if (msg.agents?.length && document.getElementById('onboarding-modal').style.display === 'flex') {
+                            cachedAgents = msg.agents;
+                            activeAgentName = msg.active_agent;
+                            document.getElementById('onboarding-modal').style.display = 'none';
+                            renderHeaderAgentDropdown('');
+                        }
                         if (!msg.busy && 'team_git_conflict' in msg) displayMerge(msg.team_git_conflict);
                         if (msg.team !== lastMcpTeam) invalidateMcpOptions(msg.team);
                         updateAppearanceTeam(msg.team, msg.workspace || msg.cwd);
@@ -4327,6 +4367,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                             break;
                         }
                         cachedTeams = msg.teams || [];
+                        if (msg.activated) document.getElementById('teams-modal').style.display = 'none';
                         if (msg.action !== 'get_teams') {
                             renderTeamsUI(msg);
                             document.getElementById('team-feedback').textContent = msg.action === 'edit_team' ? '' : ${scriptText("mobile_team_done")};
@@ -5463,6 +5504,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
 
         const mergeDialog = document.getElementById('team-git-conflict');
         const mergeButtons = ['local', 'remote', 'back', 'confirm'].map(id => document.getElementById('merge-' + id));
+        let mergeTimer;
         let mergeTarget = null, mergeChoice = '', mergeSending = false;
 
         function chooseMerge(choice) {
@@ -5494,6 +5536,12 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         mergeButtons[3].onclick = () => {
             if (!mergeTarget || !mergeChoice || mergeSending) return;
             mergeSending = true;
+            mergeDialog.setAttribute?.('aria-busy','true');
+            mergeTimer = setInterval(() => {
+                if (!mergeSending) return;
+                document.getElementById('merge-message').textContent = ${scriptText('mobile_merge_slow')};
+                sendToBridge({ action:'get_turn_status', call_id:mergeTarget.call_id });
+            }, 12000);
             mergeButtons.forEach(button => button.disabled = true);
             document.getElementById('merge-message').textContent = ${scriptText('mobile_team_working')};
             sendToBridge({ action:'team_operation', operation:mergeChoice, path:mergeTarget.path, call_id:mergeTarget.call_id, approved:true });
@@ -6586,7 +6634,14 @@ export default function App() {
       }
 
       const request = requestForWebView(parsed);
-      if (request) await sendRequest(request);
+      if (request?.action === 'team_operation' && request.call_id) {
+        try {
+          if (!passwordRef.current) throw new Error();
+          await sendRequest(request);
+        } catch (_) {
+          relayToWeb({type:'team_git_result', decision_id:request.call_id, error:uiText('mobile_team_operation_failed')});
+        }
+      } else if (request) await sendRequest(request);
     } catch (_) {
       addTermuxLog(uiText('mobile_lite_action_failed'), 'error');
     }

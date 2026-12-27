@@ -212,11 +212,23 @@ test('the app background saves PNGs, restores their controls, and removes the im
 
         const blur = document.getElementById('cfg-background-blur');
         const transparency = document.getElementById('cfg-background-transparency');
+        const layout = document.getElementById('cfg-background-layout');
+        const scale = document.getElementById('cfg-background-scale');
+        layout.value = 'tile';
+        layout.onchange();
+        scale.value = '33';
+        scale.oninput();
+        const x = document.getElementById('cfg-background-x');
+        x.value = '25';
+        x.oninput();
         blur.value = '0';
         blur.oninput();
         transparency.value = '100';
         transparency.oninput();
         initializeAppBackground();
+        assert.equal(appSurface.style['--bg-repeat'], 'repeat');
+        assert.equal(appSurface.style['--bg-fit'], '33% auto');
+        assert.equal(appSurface.style['--bg-x'], '25%');
         assert.equal(blur.value, '0');
         assert.equal(transparency.value, '100');
         assert.equal(appSurface.style['--app-background-blur'], '0px');
@@ -1407,6 +1419,15 @@ test('Teams shows presence as a placeholder and only submits newly entered crede
         document.getElementById('btn-add-team').onclick();
         submitTeam('save_team');
         assert.equal(requests.at(-1).source_path, '');
+        remote.value = 'https://example.test/team.git';
+        submitTeam('save_team');
+        finishTeamAccess({value:requests.at(-1).value});
+        assert.equal(requests.at(-1).action,'save_team');
+        assert.equal(requests.at(-1).team_form.Remote,'https://example.test/team.git');
+        remote.value = 'https://example.test/team.git';
+        document.getElementById('btn-team-restore').onclick();
+        finishTeamAccess({value:requests.at(-1).value});
+        assert.equal(requests.at(-1).action,'restore_team');
         const reply = webEvents({type:'response', action:'team_operation',
             ok:false, code:'team_operation_failed', detail:'replacement-token'});
         assert.equal(reply[0].type, 'teams_data');
@@ -2775,6 +2796,9 @@ test('merge decisions require a choice and confirmation and cannot be sent twice
             assert.deepEqual(requestForWebView(requests[0]),{action:'team_operation',operation:'keep_${side}',path:'/team',call_id:'one',approved:true});
             const [reply,status] = webEvents({type:'response',action:'team_operation',decision_id:'one',ok:true,status:{team_git_conflict:null}});
             assert.equal(reply.type,'team_git_result');
+            const [receipt] = webEvents({type:'response',action:'get_turn_status',decision_id:'one',ok:true});
+            assert.equal(receipt.type,'team_git_result');
+            assert.equal(receipt.decision_id,'one');
             assert.equal(status.team_git_conflict,null);
         `);
     }

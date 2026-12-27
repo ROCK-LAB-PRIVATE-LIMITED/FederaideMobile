@@ -287,6 +287,16 @@ func (b *bridge) manageTeam(req request) event {
 	switchActive := false
 	if req.Action == "save_team" || req.Action == "restore_team" {
 		name := strings.TrimSpace(req.Name)
+		if req.Action == "restore_team" {
+			if req.TeamForm.Remote == "" {
+				return failure("team_restore_failed", nil)
+			}
+			if name == "" && dir != "" {
+				name = filepath.Base(dir)
+			}
+			// The restored repository owns its charter.
+			req.TeamForm.Identity = nil
+		}
 		if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
 			return failure("invalid_team", nil)
 		}
@@ -354,12 +364,19 @@ func (b *bridge) manageTeam(req request) event {
 		if denied != nil {
 			return denied
 		}
+		if req.Action == "save_team" && req.TeamForm.Remote != "" && strings.TrimSpace(req.TeamForm.GitPAT) == "" {
+			previous, _ := teamgit.TeamGitRemote(paths, nil, dir)
+			target, _ := gitauth.ValidateRemoteURL(req.TeamForm.Remote)
+			if previous != "" && previous != target {
+				return failure("team_token_required", nil)
+			}
+		}
 		if req.Action == "restore_team" {
 			if !termuxGitAvailable() {
 				return failure("team_git_missing", nil)
 			}
-			if req.Path == "" {
-				return failure("team_restore_failed", nil)
+			if index >= 0 {
+				return failure("team_folder_registered", nil)
 			}
 			if err := cloneTeam(dir, req.TeamForm, func() {
 				b.hooks.emit(event{"type": "error", "code": "ide_git_credential_alert"})
@@ -401,7 +418,7 @@ func (b *bridge) manageTeam(req request) event {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			saveRemote := gitrepo.SaveWorkspaceRemote
-			if index < 0 && req.Action == "save_team" {
+			if req.Action == "save_team" && teamSettings.WorkspaceRemote == "" {
 				saveRemote = gitrepo.SetupWorkspaceRemote
 			}
 			if err := saveRemote(ctx, paths, b.engine.Keystore, dir, url, f.WorkspaceUser, []byte(f.WorkspacePAT)); err != nil {

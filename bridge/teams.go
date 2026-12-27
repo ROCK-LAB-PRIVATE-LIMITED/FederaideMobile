@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -229,7 +230,26 @@ func cloneTeam(dir string, f teamForm, onCompromised func()) error {
 	if err != nil {
 		return err
 	}
-	return repo.Do(ctx, "remote", "set-url", "origin", f.Remote)
+	if err := repo.Do(ctx, "remote", "set-url", "origin", f.Remote); err != nil {
+		return err
+	}
+	// An empty remote can accept a new team. A dangling default branch
+	// with existing commits must never masquerade as an empty team.
+	if repo.Do(ctx, "rev-parse", "--verify", "HEAD") == nil {
+		return nil
+	}
+	refs, err := exec.CommandContext(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin/").Output()
+	if err != nil {
+		return err
+	}
+	branches := strings.Fields(string(refs))
+	if len(branches) == 0 {
+		return nil
+	}
+	if len(branches) != 1 || strings.HasPrefix(branches[0], "-") {
+		return errors.New("ambiguous remote default branch")
+	}
+	return repo.Do(ctx, "checkout", "-b", branches[0], "--track", "refs/remotes/origin/"+branches[0])
 }
 
 func (b *bridge) teamOperation(req request) event {

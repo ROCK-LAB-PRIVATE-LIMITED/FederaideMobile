@@ -50,6 +50,7 @@ export function bridgeError(code) {
     case 'relay_repo_public':
     case 'relay_repo_unverified':
       return uiText(code);
+    case 'team_token_required': return uiText('mobile_team_token_scope');
     case 'team_invalid_url': return uiText('mobile_team_invalid_url');
     case 'team_git_missing': return uiText('mobile_team_git_missing');
     case 'team_name_conflict': return uiText('team_name_conflict');
@@ -268,7 +269,7 @@ export function webEvents(message) {
     }
     if (['appearance_download_font', 'ide_git'].includes(action) && message.pending) return [];
     if (action?.startsWith('appearance_')) return [{ ...message, type: 'appearance_reply', error }];
-    if (action === 'team_operation' && message.decision_id) {
+    if (['team_operation','get_turn_status'].includes(action) && message.decision_id) {
       return [{ type: 'team_git_result', decision_id: message.decision_id, error }, ...statusEvents(message.status, false)];
     }
     if (action === 'ide_git') {
@@ -351,7 +352,7 @@ export function webEvents(message) {
           ...(ok && message.cleared ? [{ type: 'clear_chat', is_nomem: message.status.is_nomem },
             ...statusEvents(message.status, true)] : []),
           { type: 'teams_data', action, value: message.value, teams: message.teams,
-            editing_team: message.editing_team, access_error: ['team_repo_public','team_repo_unverified','relay_repo_public','relay_repo_unverified'].includes(message.code), git_missing: message.code === 'team_git_missing', error },
+            editing_team: message.editing_team, activated: ok && message.cleared, access_error: ['team_token_required','team_repo_public','team_repo_unverified','relay_repo_public','relay_repo_unverified'].includes(message.code), git_missing: message.code === 'team_git_missing', error },
         ];
       case 'get_suggestions':
         return [{ type: 'suggestions', matches: message.matches || [], prefix: message.prefix, value: message.value }];
