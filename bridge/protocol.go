@@ -509,6 +509,13 @@ func (b *bridge) handle(req request) event {
 		}
 		return event{"ok": true, "rules": strings.Join(gitrepo.WorkspaceAllowlist(engine.Paths.LoadTeamSettings()), " ")}
 
+	case "check_team_access":
+		_, result := checkTeamAccess(req.TeamForm)
+		if result == nil {
+			result = event{"ok": true}
+		}
+		result["value"] = req.Value
+		return result
 	case "save_team", "restore_team", "delete_team":
 		return b.manageTeam(req)
 	case "get_suggestions":

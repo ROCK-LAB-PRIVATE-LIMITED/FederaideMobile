@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mcp"
@@ -345,8 +346,13 @@ func (b *bridge) manageTeam(req request) event {
 		} else {
 			settings.RegisteredTeams = append(settings.RegisteredTeams, entry)
 		}
-		if !publicGitURL(req.TeamForm.Remote) || !publicGitURL(req.TeamForm.Relay) || !publicGitURL(req.TeamForm.WorkspaceRemote) {
-			return failure("team_invalid_url", nil)
+		submitted := req.TeamForm
+		if submitted.Remote == "" && (submitted.GitPAT != "" || submitted.GitUser != "") {
+			submitted.Remote, _ = teamgit.TeamGitRemote(paths, nil, dir)
+		}
+		checked, denied := checkTeamAccess(submitted)
+		if denied != nil {
+			return denied
 		}
 		if req.Action == "restore_team" {
 			if !termuxGitAvailable() {
@@ -358,6 +364,9 @@ func (b *bridge) manageTeam(req request) event {
 			if err := cloneTeam(dir, req.TeamForm, func() {
 				b.hooks.emit(event{"type": "error", "code": "ide_git_credential_alert"})
 			}); err != nil {
+				if _, blocked := err.(gitauth.AccessError); blocked {
+					return accessFailure(err)
+				}
 				return failure("team_restore_failed", nil)
 			}
 		}
@@ -372,7 +381,7 @@ func (b *bridge) manageTeam(req request) event {
 		// The credentials have already been scoped. A settings-only update
 		// through the upstream helpers leaves those keyring entries intact.
 		if req.TeamForm.Remote != "" {
-			if err := teamgit.SaveTeamGitRemote(paths, nil, req.TeamForm.Remote, "", nil, dir); err != nil {
+			if err := checked.Save(paths, nil, "", nil, dir); err != nil {
 				return failure("save_team_failed", nil)
 			}
 		}

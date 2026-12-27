@@ -18,25 +18,53 @@ import (
 
 // The WebView sends replacements only. A blank credential retains its keystore entry.
 type teamForm struct {
-	WorkspaceRemote string
-	WorkspaceUser   string
-	WorkspacePAT    string
-	Remote          string
-	Relay           string
-	GitUser         string
-	GitPAT          string
-	RelayUser       string
-	RelayPAT        string
-	Seed            string
-	Identity        *string
+	AllowPublicRelay bool
+	WorkspaceRemote  string
+	WorkspaceUser    string
+	WorkspacePAT     string
+	Remote           string
+	Relay            string
+	GitUser          string
+	GitPAT           string
+	RelayUser        string
+	RelayPAT         string
+	Seed             string
+	Identity         *string
 }
 
-func publicGitURL(value string) bool {
+func validGitURL(value string) bool {
 	if value == "" {
 		return true
 	}
 	_, err := gitauth.ValidateRemoteURL(value)
 	return err == nil
+}
+
+// Check both destinations before cloning, writing settings or changing the
+// keyring. Workspace remotes can be public.
+func checkTeamAccess(f teamForm) (teamgit.CheckedRemote, event) {
+	var empty teamgit.CheckedRemote
+	if !validGitURL(f.Remote) || !validGitURL(f.Relay) || !validGitURL(f.WorkspaceRemote) {
+		return empty, failure("team_invalid_url", nil)
+	}
+	ctx := context.Background()
+	checked, err := teamgit.CheckRemote(ctx, f.Remote)
+	if err != nil {
+		return empty, accessFailure(err)
+	}
+	if f.Relay != "" && !f.AllowPublicRelay {
+		if err := gitauth.CheckRepositoryAccess(ctx, f.Relay, true); err != nil {
+			return empty, accessFailure(err)
+		}
+	}
+	return checked, nil
+}
+
+func accessFailure(err error) event {
+	if access, ok := err.(gitauth.AccessError); ok {
+		return failure(string(access), nil)
+	}
+	return failure("team_invalid_url", nil)
 }
 
 func (f teamForm) secrets() map[string]string {
@@ -185,6 +213,9 @@ func cloneTeam(dir string, f teamForm, onCompromised func()) error {
 	if f.Remote == "" {
 		return errors.New("missing remote")
 	}
+	if _, err := teamgit.CheckRemote(context.Background(), f.Remote); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
 		return err
 	}
@@ -217,7 +248,10 @@ func (b *bridge) teamOperation(req request) event {
 			return failure("team_git_missing", nil)
 		}
 		e := b.engine
-		onAlert := func(string) {
+		onAlert := func(text string) {
+			if text == gitauth.PublicTeam.Error() || text == gitauth.UnknownTeam.Error() {
+				return
+			}
 			b.hooks.emit(event{"type": "error", "code": "ide_git_credential_alert"})
 		}
 		var ok bool
@@ -274,6 +308,11 @@ func (b *bridge) teamOperation(req request) event {
 					ctx = context.Background()
 				}
 				ok, msg, conflict = teamgit.SyncWithConflict(ctx, e.Paths, e.Keystore, e.DB, action, req.Path, onAlert, expected)
+			}
+			for _, code := range []gitauth.AccessError{gitauth.PublicTeam, gitauth.UnknownTeam} {
+				if !ok && msg == code.Error() {
+					return accessFailure(code)
+				}
 			}
 			if conflict != nil {
 				b.hooks.OnTeamGitConflict(*conflict)

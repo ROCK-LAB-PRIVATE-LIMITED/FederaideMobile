@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 )
 
@@ -195,6 +196,9 @@ func (b *bridge) ideGit(req request) event {
 			username = settings.Username
 		}
 		if err := repo.SaveRemote(ctx, keys, input.Remote, username, []byte(input.PAT), input.ClearPAT); err != nil {
+			if _, blocked := err.(gitauth.AccessError); blocked {
+				return accessFailure(err)
+			}
 			return failure("ide_git_remote_failed", nil)
 		}
 	}
@@ -211,6 +215,9 @@ func (b *bridge) ideGit(req request) event {
 			reply := event{"type": "response", "action": "ide_git", "value": req.Value, "ok": err == nil}
 			if err != nil {
 				reply["code"] = "ide_git_remote_failed"
+				if code, blocked := err.(gitauth.AccessError); blocked {
+					reply["code"] = string(code)
+				}
 			}
 			if compromised {
 				b.hooks.emit(event{"type": "error", "code": "ide_git_credential_alert"})

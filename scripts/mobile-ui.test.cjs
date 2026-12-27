@@ -1378,6 +1378,32 @@ test('Teams shows presence as a placeholder and only submits newly entered crede
         submitTeam('save_team');
         assert.equal(requests.at(-1).team_form.GitPAT, 'replacement-token');
         assert.equal(token.value, '');
+        const remote = document.getElementById('team-Remote');
+        remote.value = 'https://example.test/public.git';
+        token.value = 'private-value';
+        submitTeam('save_team');
+        const probe = requests.at(-1);
+        assert.equal(probe.action, 'check_team_access');
+        assert.ok(!JSON.stringify(probe).includes(token.value));
+        const answer = (request, code) => finishTeamAccess(webEvents({
+            type:'response', action:request.action, value:request.value, ok:false, code
+        })[0]);
+        answer(probe, 'team_repo_public');
+        const proceed = document.getElementById('team-relay-continue');
+        assert.equal(proceed.hidden, true);
+        proceed.onclick();
+        assert.equal(requests.at(-1), probe);
+        remote.value = 'https://example.test/private.git';
+        document.getElementById('team-Relay').value = 'https://example.test/relay.git';
+        submitTeam('save_team');
+        answer(probe, 'relay_repo_public');
+        assert.equal(proceed.hidden, true);
+        answer(requests.at(-1), 'relay_repo_public');
+        assert.equal(proceed.hidden, false);
+        proceed.onclick();
+        assert.equal(requests.at(-1).team_form.AllowPublicRelay, true);
+        assert.equal(requests.at(-1).team_form.GitPAT, 'private-value');
+        assert.equal(token.value, '');
         document.getElementById('btn-add-team').onclick();
         submitTeam('save_team');
         assert.equal(requests.at(-1).source_path, '');

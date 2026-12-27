@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +15,23 @@ import (
 	"github.com/rock-lab/fedlite/internal/teamgit"
 )
 
+func mockVisibility(t *testing.T) {
+	t.Helper()
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	http.DefaultTransport = testHTTPTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("Authorization") != "" || r.URL.User != nil {
+			t.Error("credential in visibility request")
+		}
+		if strings.Contains(r.URL.Path, "public") {
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/x-git-upload-pack-advertisement"}}, Body: http.NoBody}, nil
+		}
+		return &http.Response{StatusCode: 401, Header: http.Header{"Www-Authenticate": {"Basic"}}, Body: http.NoBody}, nil
+	})
+}
+
 func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
+	mockVisibility(t)
 	t.Setenv("HOME", t.TempDir())
 	config.SetLightKDF(true)
 	t.Cleanup(func() { config.SetLightKDF(false) })
@@ -30,6 +47,30 @@ func TestTeamsKeepCredentialsWriteOnlyAcrossEdits(t *testing.T) {
 		Remote: "https://example.invalid/team.git", Relay: "https://example.invalid/relay.git", GitUser: "private-team-username", GitPAT: "private-team-pat",
 		RelayUser: "private-relay-username", RelayPAT: "private-relay-pat", Seed: "private-channel-seed", Identity: &identity}}
 	form := req.TeamForm
+	for _, action := range []string{"save_team", "restore_team"} {
+		bad := req
+		bad.Action = action
+		bad.TeamForm.Remote = "https://example.invalid/public.git"
+		bad.TeamForm.AllowPublicRelay = true
+		if b.manageTeam(bad)["code"] != "team_repo_public" {
+			t.Fatal("public team accepted")
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatal("public team changed files")
+		}
+	}
+	warned := req
+	warned.TeamForm.Relay = "https://example.invalid/public.git"
+	if b.manageTeam(warned)["code"] != "relay_repo_public" {
+		t.Fatal("public relay warning missing")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("wrote team before relay confirmation")
+	}
+	warned.TeamForm.AllowPublicRelay = true
+	if _, denied := checkTeamAccess(warned.TeamForm); denied != nil {
+		t.Fatal(denied)
+	}
 	check := func(result event) {
 		t.Helper()
 		if result["ok"] != true {
@@ -161,6 +202,7 @@ func TestTeamFolderEditReplacesRegistrationAndLeavesFiles(t *testing.T) {
 }
 
 func TestTeamRestoreUsesCredentialFreeOriginAndPreservesExistingFiles(t *testing.T) {
+	mockVisibility(t)
 	repo := t.TempDir()
 	if out, err := exec.Command("git", "init", "--bare", repo).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s", out)

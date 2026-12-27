@@ -45,6 +45,11 @@ export function bridgeError(code) {
     case 'team_operation_failed': return uiText('mobile_team_operation_failed');
     case 'team_repo_missing': return uiText('mobile_team_repo_missing');
     case 'team_restore_failed': return uiText('mobile_team_restore_failed');
+    case 'team_repo_public':
+    case 'team_repo_unverified':
+    case 'relay_repo_public':
+    case 'relay_repo_unverified':
+      return uiText(code);
     case 'team_invalid_url': return uiText('mobile_team_invalid_url');
     case 'team_git_missing': return uiText('mobile_team_git_missing');
     case 'team_name_conflict': return uiText('team_name_conflict');
@@ -334,6 +339,8 @@ export function webEvents(message) {
         return ok ? [{ type: 'sessions_list_data', sessions: message.sessions }] : [{ type: 'log', content: error }];
       case 'workspace_allowlist':
         return [{ type: 'notice', content: ok ? message.rules : error }];
+      case 'check_team_access':
+        return [{type:'team_access', value:message.value, error, code:message.code}];
       case 'edit_team':
       case 'team_operation':
       case 'restore_team':
@@ -344,7 +351,7 @@ export function webEvents(message) {
           ...(ok && message.cleared ? [{ type: 'clear_chat', is_nomem: message.status.is_nomem },
             ...statusEvents(message.status, true)] : []),
           { type: 'teams_data', action, value: message.value, teams: message.teams,
-            editing_team: message.editing_team, git_missing: message.code === 'team_git_missing', error },
+            editing_team: message.editing_team, access_error: ['team_repo_public','team_repo_unverified','relay_repo_public','relay_repo_unverified'].includes(message.code), git_missing: message.code === 'team_git_missing', error },
         ];
       case 'get_suggestions':
         return [{ type: 'suggestions', matches: message.matches || [], prefix: message.prefix, value: message.value }];

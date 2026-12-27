@@ -2406,6 +2406,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 <small>${htmlText('mobile_team_token_scope')}</small>
                 <label class="form-group">${htmlText("mobile_team_psk")}<input class="form-control" type="password" id="team-Seed" autocomplete="off" autocapitalize="none" spellcheck="false">
                 </label>
+                <div id="team-access-warning" role="alert" hidden>
+                    <p id="team-access-text"></p>
+                    <button type="button" id="team-relay-continue" class="modal-btn btn-secondary" hidden>${htmlText("mobile_relay_continue")}</button>
+                </div>
                 <div class="form-row">
                     <button class="modal-btn btn-primary" id="btn-save-team">
                         <span id="btn-save-team-label">${htmlText("mobile_save_team")}</span>
@@ -3729,7 +3733,15 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         }
 
         const teamFields = {'Remote': 'Remote', 'WorkspaceRemote': 'WorkspaceRemote', 'WorkspaceUser': 'WorkspaceUser', 'WorkspacePAT': 'WorkspacePAT', 'GitUser': 'git_user_', 'GitPAT': 'git_pat_', 'Relay': 'Relay', 'RelayUser': 'mesh_relay_user_', 'RelayPAT': 'mesh_relay_pat_', 'Seed': 'mesh_seed_'};
+        let accessSequence = 0;
+        let pendingTeamAccess = null;
+        function cancelTeamAccess() {
+            pendingTeamAccess = null;
+            document.getElementById('team-access-warning').hidden = true;
+        }
+        document.getElementById('teams-modal').addEventListener?.('input', cancelTeamAccess);
         function resetTeamSecrets(configured = {}) {
+            cancelTeamAccess();
             for (const [field, marker] of Object.entries(teamFields)) {
                 const input = document.getElementById('team-' + field);
                 input.value = '';
@@ -3775,11 +3787,42 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             sendToBridge({type:'_team_install_git'});
         };
         function submitTeam(action) {
+            cancelTeamAccess();
+            const Remote = document.getElementById('team-Remote').value.trim();
+            const Relay = document.getElementById('team-Relay').value.trim();
+            if (!Remote && !Relay) return sendTeamForm(action, false);
+            const value = String(++accessSequence);
+            pendingTeamAccess = {action, value, edit:teamEditSequence};
+            document.getElementById('team-feedback').textContent = ${scriptText("repo_checking")};
+            sendToBridge({action:'check_team_access', value, team_form:{Remote, Relay}});
+        }
+        function showTeamAccessError(error, allowRelay) {
+            const warning = document.getElementById('team-access-warning');
+            document.getElementById('team-access-text').textContent = error;
+            document.getElementById('team-relay-continue').hidden = !allowRelay;
+            document.getElementById('team-feedback').textContent = '';
+            warning.hidden = false;
+            warning.scrollIntoView?.({block:'nearest'});
+        }
+        function finishTeamAccess(msg) {
+            const pending = pendingTeamAccess;
+            if (!pending || pending.value !== msg.value || pending.edit !== teamEditSequence) return;
+            if (!msg.error) return sendTeamForm(pending.action, false);
+            pending.canContinue = msg.code === 'relay_repo_public' || msg.code === 'relay_repo_unverified';
+            showTeamAccessError(msg.error, pending.canContinue);
+        }
+        document.getElementById('team-relay-continue').onclick = () => {
+            const pending = pendingTeamAccess;
+            if (pending?.canContinue && pending.edit === teamEditSequence) sendTeamForm(pending.action, true);
+        };
+        function sendTeamForm(action, allowRelay) {
+            cancelTeamAccess();
             const form = {};
             for (const field of Object.keys(teamFields)) {
                 const input = document.getElementById('team-' + field);
                 if (input.value) form[field] = input.value;
             }
+            if (allowRelay) form.AllowPublicRelay = true;
             const identity = document.getElementById('team-identity');
             if (identity.value !== identity.defaultValue) form.Identity = identity.value;
             document.getElementById('team-feedback').textContent = ${scriptText("mobile_team_working")};
@@ -4269,9 +4312,16 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         document.getElementById('team-install-git').hidden = msg.ok;
                         document.getElementById('team-feedback').textContent = msg.ok ? ${scriptText("mobile_team_done")} : ${scriptText("mobile_team_install_failed")};
                         break;
+                    case "team_access":
+                        finishTeamAccess(msg);
+                        break;
                     case "teams_data":
                         if (msg.action === 'edit_team' && msg.value !== String(teamEditSequence)) break;
                         if (msg.error) {
+                            if (msg.access_error) {
+                                showTeamAccessError(msg.error, false);
+                                break;
+                            }
                             if (msg.git_missing) document.getElementById('team-install-git').hidden = false;
                             document.getElementById('team-feedback').textContent = msg.error;
                             break;

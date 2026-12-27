@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/rock-lab/fedlite/internal/gitauth"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -161,6 +162,10 @@ func (h *bridgeHooks) OnTurnEnd(agent string) {
 }
 
 func (h *bridgeHooks) OnLog(agent, text string) {
+	if agent == "SECURITY" && (text == gitauth.PublicTeam.Error() || text == gitauth.UnknownTeam.Error()) {
+		h.emit(event{"type": "notice", "content": text, "error": true})
+		return
+	}
 	workerTool := i18n.Tf("log_subagent_tool", "Subagent tool: %s", "")
 	if tool, ok := strings.CutPrefix(text, workerTool); ok {
 		h.emit(event{"type": "worker_tool", "agent": agent, "tool_name": tool})
