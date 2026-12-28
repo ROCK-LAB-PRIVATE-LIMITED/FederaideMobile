@@ -1720,6 +1720,10 @@ test('agent editor clears save status on reply and reopen in add and manage mode
         script('case "agent_save_status":', 'case "appearance_google_fonts":') + '} }');
     evaluate(`
         const save = document.getElementById('btn-save-agent');
+        Object.assign(document.getElementById('cfg-agent-reasoning'), {value:'xhigh', reportValidity:() => true});
+        document.getElementById('cfg-agent-timeout').valueAsNumber = 900;
+        document.getElementById('cfg-agent-affect-history').value = 'persistent';
+        document.getElementById('cfg-agent-affect-position').value = 'suffix';
         const del = document.getElementById('btn-delete-agent');
         for (const adding of [true, false]) {
             status.innerHTML = 'old save status';
@@ -1745,6 +1749,10 @@ test('agent editor clears save status on reply and reopen in add and manage mode
             save.onclick();
             assert.equal(requests.at(-1).action, 'save_agent_data');
             assert.equal(requests.at(-1).is_new, adding);
+            assert.equal(requests.at(-1).fields.reasoning_effort,'xhigh');
+            assert.equal(requests.at(-1).fields.affect_history,'persistent');
+            assert.equal(requests.at(-1).fields.affect_position,'suffix');
+            assert.equal(requests.at(-1).fields.timeout_seconds,adding ? undefined : 900);
             assert.ok(status.innerHTML.includes(catalog.en.mobile_saving_agent_settings));
             saveReply({ type: 'agent_save_status', status: adding ? 'success' : 'failed', error: 'connection failed' });
             assert.equal(status.innerHTML, '');
@@ -2743,6 +2751,13 @@ test('live queue highlights individual turns and preserves position across revie
             const colors = () => row.children.filter(c=>c.style.color).map(c=>c.style.color);
             assert.equal(turnQueue.hidden,false);
             assert.equal(text(),uiText('queued_agents')+' Ada → Cal');
+            renderTurnQueue({...state,queue_timeline:[
+                {names:['Ada']},{path:['Ada'],names:['Ben']},{path:['Ada','Ben'],names:['Cal']},
+                {path:[],names:['Ada'],executing:[true]},{names:['Dan']}
+            ]});
+            assert.equal(text(),uiText('queued_agents')+' Ada → Ben → Cal → Ada → Dan');
+            assert.deepEqual(colors(),['#fedcba']);
+            assert.deepEqual(row.children.filter(c=>c.textContent==='Ada').map(c=>!!c.style.color),[false,true]);
             row.scrollLeft=4;
             renderTurnQueue(status);
             assert.equal(row.scrollLeft,4);
@@ -2859,7 +2874,7 @@ test('slash suggestions use acknowledged settings and the named agent in each la
             const cachedTeams = [{name:'Example',is_active:true}], currentAgentMode='EXECUTE', activeAgentName='Ada';
             const cachedAgents = [
                 {name:'Ada',model:'active',slash:{temperature:0,enable_streaming:null,use_backup:false}},
-                {name:'Ben',model:'other',slash:{temperature:1,enable_streaming:true,use_backup:true}}
+                {name:'Ben',model:'other',slash:{mood_duration:2.5,timeout:900,temperature:1,enable_streaming:true,use_backup:true}}
             ];
             Object.assign(document.getElementById('cfg-interrupt-mode'), {tagName:'SELECT',value:'steer',
                 options:[{value:'steer',text:'steer'},{value:'immediate',text:'immediate'}]});
@@ -2877,6 +2892,21 @@ test('slash suggestions use acknowledged settings and the named agent in each la
             assert.equal(lookup('/edit ', 'temperature').desc.includes('0'),true);
             assert.equal(lookup('/edit enable_streaming ', 'default').current,true);
             assert.equal(lookup('/edit Ben enable_streaming ', 'yes').current,true);
+            assert.ok(lookup('/edit Ben ', 'timeout').desc.includes('900'));
+            document.getElementById('cfg-agent-timeout').cloneNode = () => ({
+                type:'number', valueAsNumber:1200, checkValidity:()=>true
+            });
+            assert.ok(lookup('/edit Ben ', 'mood_duration').desc.includes('2.5×'));
+            assert.equal(lookup('/edit Ben mood_duration ', '2.5').current,true);
+            for (const key of ['acute_duration', 'mood_duration', 'relational_acute_duration', 'relational_mood_duration', 'drive_duration']) {
+                editAgentFromCommand('Ben '+key+' 0.01');
+                assert.deepEqual(requests.at(-1).fields,{name:'Ben',[key]:0.01});
+                editAgentFromCommand(key+' 100');
+                assert.deepEqual(requests.at(-1).fields,{name:'Ada',[key]:100});
+                for (const bad of ['NaN','0','100.01','-1']) assert.equal(editAgentFromCommand(key+' '+bad),false);
+            }
+            editAgentFromCommand('Ben timeout 1200');
+            assert.deepEqual(requests.at(-1).fields,{name:'Ben',timeout_seconds:1200});
             assert.equal(lookup('/edit use_backup ', 'no').current,true);
             assert.equal(lookup('/edit Ben use_backup ', 'yes').current,true);
             document.getElementById('cfg-agent-backstory').value='PRIVATE';
@@ -2944,4 +2974,36 @@ test('IDE title parks folders, dirty tabs, run and settings views until drawer r
         assert.equal(ideDirectory.get('/other').path,'.');
     `);
     assert.match(read('App.js'), /getElementById\('btn-tray-directory'\).onclick = resumeMobileIDE/);
+});
+
+test('live reasoning stays separate for concurrent agents, answers and tools', () => {
+    const run = surface('chatActivity', 'liteBridge');
+    const source = run('chatActivity()');
+    run(source.slice(source.indexOf('const activeThinking'), source.indexOf('const responseTurns')));
+    run(`
+        const isChatFollowing = () => false;
+        Element.prototype.append = function(text) {this.textContent += text};
+        const thought = (agent, content) => appendThinking(webEvents({type:'thought',agent,content})[0]);
+        thought('Ada','<img>');
+        thought('Ben','second');
+        thought('Ada',' first');
+        const [a,b] = chatContainer.children;
+        assert.ok(!a.open && !b.open);
+        assert.equal(a.children[1].textContent,'<img> first');
+        assert.equal(b.children[1].textContent,'second');
+        toggleThinking();
+        assert.ok(a.open && b.open);
+        setThinkingMode('hide');
+        toggleThinking();
+        thought('Cal','ignored');
+        assert.ok(a.hidden && b.hidden && !a.open);
+        assert.equal(chatContainer.children.length,2);
+        setThinkingMode('show');
+        assert.ok(a.open && !a.hidden);
+        activeThinking.delete('Ada');
+        thought('Ada','new step');
+        assert.ok(chatContainer.children[2].open);
+        setThinkingMode('compact');
+        assert.ok(!a.open && !a.hidden);
+    `);
 });

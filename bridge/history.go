@@ -251,8 +251,11 @@ func appendHumanReplay(messages []event, item event) []event {
 func replayUserMessage(content string, settings config.GlobalSettings) event {
 	body := session.StripUserPromptTime(content)
 	msg := event{"role": "user", "header": settings.UserName, "content": body, "color": settings.UserColor}
-	if at, err := time.ParseInLocation("[Time: 15:04 Date: 01/02/2006]\n", strings.TrimSuffix(content, body), time.Local); err == nil {
-		msg["registered_at"] = at.UnixMilli()
+	for _, layout := range []string{session.UserPromptTimeLayout, "[Time: 15:04 Date: 01/02/2006]\n"} {
+		if at, err := time.ParseInLocation(layout, strings.TrimSuffix(content, body), time.Local); err == nil {
+			msg["registered_at"] = at.UnixMilli()
+			break
+		}
 	}
 	return msg
 }

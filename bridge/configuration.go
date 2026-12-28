@@ -50,6 +50,23 @@ func (b *bridge) saveAgent(req request) event {
 		strings.TrimSpace(agent.Model) == "" || strings.TrimSpace(agent.BaseURL) == "" {
 		return failure("invalid_agent", nil)
 	}
+	if agent.AffectDurations != agent.AffectDurations.Effective() {
+		return failure("invalid_agent", nil)
+	}
+	if (agent.AffectHistory != "ephemeral" && agent.AffectHistory != "persistent") || (agent.AffectPosition != "prefix" && agent.AffectPosition != "suffix") {
+		return failure("invalid_agent", nil)
+	}
+	if agent.TimeoutSeconds != agent.RequestTimeoutSeconds() || len(strings.Fields(agent.ReasoningEffort)) > 1 {
+		return failure("invalid_agent", nil)
+	}
+	switch strings.ToLower(strings.TrimSpace(agent.ReasoningEffort)) {
+	case "":
+		agent.ReasoningEffort = "none"
+	case "none", "low", "medium", "high":
+		agent.ReasoningEffort = strings.ToLower(strings.TrimSpace(agent.ReasoningEffort))
+	default:
+		agent.ReasoningEffort = strings.TrimSpace(agent.ReasoningEffort)
+	}
 	if form.SubagentMaxTokens != nil && *form.SubagentMaxTokens < config.MinSubagentMaxTokens {
 		return failure("subagent_context_invalid", nil)
 	}

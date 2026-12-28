@@ -477,6 +477,14 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	encoder, decoder, stop = start()
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "")
 	send(encoder, decoder, request{Action: "save_agent_data", Password: "test-password", IsNew: true, Agent: json.RawMessage(`{"name":"Busy","model":"test","base_url":"https://fixture.invalid","api_key":"fixture","enable_streaming":false}`)}, "")
+	for _, invalid := range []string{`{"name":"Busy","acute_duration":0}`, `{"name":"Busy","drive_duration":101}`, `{"name":"Busy","affect_position":"middle"}`, `{"name":"Busy","affect_history":"all"}`, `{"name":"Busy","timeout_seconds":0}`, `{"name":"Busy","timeout_seconds":-1}`, `{"name":"Busy","reasoning_effort":"two words"}`} {
+		send(encoder, decoder, request{Action: "patch_agent_settings", Password: "test-password", Agent: json.RawMessage(invalid)}, "invalid_agent")
+	}
+	send(encoder, decoder, request{Action: "patch_agent_settings", Password: "test-password", Agent: json.RawMessage(`{"name":"Busy","mood_duration":2.5,"timeout_seconds":900,"reasoning_effort":"xhigh","affect_history":"persistent","affect_position":"suffix"}`)}, "")
+	saved := send(encoder, decoder, request{Action: "get_agent", Password: "test-password", Name: "Busy"}, "")["agent"].(map[string]any)
+	if saved["mood_duration"] != 2.5 || saved["drive_duration"] != float64(1) || saved["affect_history"] != "persistent" || saved["affect_position"] != "suffix" || saved["reasoning_effort"] != "xhigh" || saved["timeout_seconds"] != float64(900) {
+		t.Fatal("agent settings did not round trip")
+	}
 	send(encoder, decoder, request{Action: "input", Password: "test-password", Text: "@@Busy hello"}, "")
 	turn := send(encoder, decoder, request{Action: "get_turn_status", Password: "test-password"}, "")["status"].(map[string]any)
 	timeline := turn["queue_timeline"].([]any)
@@ -606,6 +614,7 @@ func TestStartupStatusPreservesFedLiteKeystore(t *testing.T) {
 
 func TestSlashSummary(t *testing.T) {
 	a := config.DefaultAgentConfig("Ada")
+	a.RelationalMoodDuration = 2.5
 	a.Backstory = "PRIVATE"
 	a.BaseURL = "https://user:PRIVATE@example.org/PRIVATE?token=PRIVATE"
 	a.Temperature = 0
@@ -615,7 +624,7 @@ func TestSlashSummary(t *testing.T) {
 	if err != nil || strings.Contains(string(raw), "PRIVATE") {
 		t.Fatal("unexpected private data or serialization failure")
 	}
-	for _, pair := range []string{`"temperature":0`, `"use_backup":true`, `"enable_streaming":null`, `"base_url":"https://example.org"`} {
+	for _, pair := range []string{`"relational_mood_duration":2.5`, `"drive_duration":1`, `"timeout":300`, `"temperature":0`, `"use_backup":true`, `"enable_streaming":null`, `"base_url":"https://example.org"`} {
 		if !strings.Contains(string(raw), pair) {
 			t.Error(pair)
 		}

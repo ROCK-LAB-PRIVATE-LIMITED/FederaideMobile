@@ -287,7 +287,9 @@ export const liteCommands = () => `
             return items.map(item => [item.name, description(item)]);
         }
 
+        const durationRange = '0.01–100×';
         function fieldLabel(id) {
+            if (id === 'duration') return durationRange;
             const input = document.getElementById(id);
             const label = input?.labels?.[0] || input?.closest('.form-group, .checkbox-group')?.querySelector('label');
             return label?.textContent.trim() || '';
@@ -318,9 +320,11 @@ export const liteCommands = () => `
         };
 
         function fieldChoices(id, current) {
+            if (id === 'duration') return current ? [[current, durationRange]] : [];
             const field = document.getElementById(id);
             if (!field) return [];
             if (Object.hasOwn(booleanSettingChoices, id)) return booleanSettingChoices[id];
+            if (field.list) return Array.from(field.list.options, option => [option.value, option.text]);
             if (field.tagName === 'SELECT') {
                 return Array.from(field.options).map(option => [option.value || 'default', option.text]);
             }
@@ -412,7 +416,10 @@ export const liteCommands = () => `
             return choices(prefix, text, [
                 ...extra,
                 ['list', ${scriptText('mobile_lite_list_settings')}],
-                ...Object.entries(fields).map(([key, id]) => [key, currentDescription(fieldLabel(id), current(key))]),
+                ...Object.entries(fields).map(([key, id]) => {
+                    const value = current(key);
+                    return [key, currentDescription(fieldLabel(id), id === 'duration' && value ? value + '×' : value)];
+                }),
             ]);
         }
 
@@ -526,9 +533,16 @@ export const liteCommands = () => `
 
         const agentSettingFields = {
             enable_emotions: 'cfg-agent-emotions',
+            affect_history: 'cfg-agent-affect-history',
+            affect_position: 'cfg-agent-affect-position',
             emotional_expressiveness: 'cfg-agent-expressiveness',
             emotional_sensitivity: 'cfg-agent-sensitivity',
             mood_resilience: 'cfg-agent-resilience',
+            acute_duration: 'duration',
+            mood_duration: 'duration',
+            relational_acute_duration: 'duration',
+            relational_mood_duration: 'duration',
+            drive_duration: 'duration',
             temperature: 'cfg-agent-temp',
             max_tokens: 'cfg-agent-context',
             subagent_max_tokens: 'cfg-agent-subagent-context',
@@ -536,6 +550,7 @@ export const liteCommands = () => `
             base_url: 'cfg-agent-base-url',
             enable_streaming: 'cfg-agent-streaming',
             backstory: 'cfg-agent-backstory',
+            timeout: 'cfg-agent-timeout',
             reasoning_effort: 'cfg-agent-reasoning',
             pronouns: 'cfg-agent-pronouns',
             use_backup: 'cfg-agent-use-backup',
@@ -562,10 +577,14 @@ export const liteCommands = () => `
                 null : parseSettingValue(agentSettingFields[key], raw);
             if (result === undefined) return false;
             sendToBridge({ action: 'patch_agent_settings', fields: { name: named?.name || activeAgentName,
-                [key]: result } });
+                [key === 'timeout' ? 'timeout_seconds' : key]: result } });
         }
 
         function parseSettingValue(id, raw) {
+            if (id === 'duration') {
+                const value = Number(raw);
+                return value >= 0.01 && value <= 100 ? value : undefined;
+            }
             if (Object.hasOwn(booleanSettingChoices, id)) {
                 switch (raw.trim().toLowerCase()) {
                     case 'yes':

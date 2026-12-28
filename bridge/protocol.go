@@ -280,6 +280,9 @@ func (b *bridge) initializeMCP() {
 // Only explicit, non-secret settings belong in slash suggestions. Never embed
 // AgentConfig here: status events also reach clients outside the edit dialog.
 type agentSlashValues struct {
+	config.AffectDurations
+	AffectHistory   string  `json:"affect_history"`
+	AffectPosition  string  `json:"affect_position"`
 	Emotions        bool    `json:"enable_emotions"`
 	Expressiveness  string  `json:"emotional_expressiveness"`
 	Sensitivity     float64 `json:"emotional_sensitivity"`
@@ -289,6 +292,7 @@ type agentSlashValues struct {
 	SubagentContext int     `json:"subagent_max_tokens"`
 	Origin          string  `json:"base_url,omitempty"`
 	Streaming       *bool   `json:"enable_streaming"`
+	Timeout         int     `json:"timeout"`
 	Reasoning       string  `json:"reasoning_effort"`
 	Pronouns        string  `json:"pronouns"`
 	Backup          bool    `json:"use_backup"`
@@ -298,9 +302,10 @@ type agentSlashValues struct {
 
 func slashValues(a config.AgentConfig) agentSlashValues {
 	values := agentSlashValues{
-		Emotions: a.EnableEmotions, Expressiveness: a.EmotionalExpressiveness, Sensitivity: a.EmotionalSensitivity,
+		AffectDurations: a.AffectDurations.Effective(),
+		AffectHistory:   a.AffectHistory, AffectPosition: a.AffectPosition, Emotions: a.EnableEmotions, Expressiveness: a.EmotionalExpressiveness, Sensitivity: a.EmotionalSensitivity,
 		Resilience: a.MoodResilience, Temperature: a.Temperature, Context: a.MaxTokens, SubagentContext: a.SubagentContextLimit(),
-		Streaming: a.EnableStreaming, Reasoning: a.ReasoningEffort, Pronouns: a.Pronouns,
+		Timeout: a.RequestTimeoutSeconds(), Streaming: a.EnableStreaming, Reasoning: a.ReasoningEffort, Pronouns: a.Pronouns,
 		Backup: a.UseBackup, DisableTools: a.DisableAllTools, Vision: a.IsCapableVision,
 	}
 	if u, err := url.Parse(a.BaseURL); err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
@@ -719,7 +724,8 @@ func (b *bridge) handle(req request) event {
 		if err := json.Unmarshal(req.Settings, &settings); err != nil {
 			return failure("invalid_settings", err)
 		}
-		if (settings.InterruptMode != "steer" && settings.InterruptMode != "immediate") ||
+		if (settings.ThinkingMode != "compact" && settings.ThinkingMode != "hide" && settings.ThinkingMode != "show") ||
+			(settings.InterruptMode != "steer" && settings.InterruptMode != "immediate") ||
 			(settings.ImageSearchProvider != "openverse" && settings.ImageSearchProvider != "google") {
 			return failure("invalid_settings", nil)
 		}

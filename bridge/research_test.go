@@ -55,13 +55,13 @@ func TestResearchSettings(t *testing.T) {
 	if r := send("save_global_settings", `{"max_research_agents":6,"research_context_tokens":16000,"research_min_length":1800,"research_report_attempts":12}`); r["ok"] != true {
 		t.Fatal(r)
 	}
-	if r := send("save_global_settings", `{"interrupt_mode":"immediate","image_search_provider":"google"}`); r["ok"] != true {
+	if r := send("save_global_settings", `{"thinking_mode":"hide","interrupt_mode":"immediate","image_search_provider":"google"}`); r["ok"] != true {
 		t.Fatal(r)
 	}
-	if gs := config.LoadGlobalSettings(); gs.InterruptMode != "immediate" || gs.ImageSearchProvider != "google" {
+	if gs := config.LoadGlobalSettings(); gs.ThinkingMode != "hide" || gs.InterruptMode != "immediate" || gs.ImageSearchProvider != "google" {
 		t.Fatal("settings did not persist")
 	}
-	for _, bad := range []string{`{"interrupt_mode":"later"}`, `{"image_search_provider":"unknown"}`} {
+	for _, bad := range []string{`{"thinking_mode":"later"}`, `{"interrupt_mode":"later"}`, `{"image_search_provider":"unknown"}`} {
 		if r := send("save_global_settings", bad); r["code"] != "invalid_settings" {
 			t.Fatal(r)
 		}
