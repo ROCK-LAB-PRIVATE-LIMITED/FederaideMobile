@@ -59,6 +59,8 @@ export function bridgeError(code) {
     case 'team_git_changed': return uiText('mobile_team_git_changed');
     case 'team_conflict': return uiText('mobile_team_conflict');
     case 'invalid_team': return uiText('mobile_invalid_team');
+    case 'team_folder_changed':
+    case 'team_move_failed': return uiText(code);
     case 'team_folder_unavailable': return uiText('mobile_team_folder_unavailable');
     case 'team_folder_registered': return uiText('mobile_team_folder_registered');
     case 'save_team_failed': return uiText('mobile_save_team_failed');
@@ -340,6 +342,8 @@ export function webEvents(message) {
         return ok ? [{ type: 'sessions_list_data', sessions: message.sessions }] : [{ type: 'log', content: error }];
       case 'workspace_allowlist':
         return [{ type: 'notice', content: ok ? message.rules : error }];
+      case 'check_team_folder':
+        return [{type:'team_folder_review', value:message.value, mode:message.folder_mode, from:message.source_path, to:message.path, error}];
       case 'check_team_access':
         return [{type:'team_access', value:message.value, error, code:message.code}];
       case 'edit_team':
@@ -350,7 +354,7 @@ export function webEvents(message) {
       case 'delete_team':
         return [
           ...(ok && message.cleared ? [{ type: 'clear_chat', is_nomem: message.status.is_nomem },
-            ...statusEvents(message.status, true)] : []),
+            ...statusEvents(message.status, true)] : ok ? statusEvents(message.status, false) : []),
           { type: 'teams_data', action, value: message.value, teams: message.teams,
             editing_team: message.editing_team, activated: ok && message.cleared, access_error: ['team_token_required','team_repo_public','team_repo_unverified','relay_repo_public','relay_repo_unverified'].includes(message.code), git_missing: message.code === 'team_git_missing', error },
         ];
@@ -420,6 +424,7 @@ function statusEvents(status, includeInit) {
   return [
     ...(includeInit ? [{ type: 'init', ...status }] : []),
     { type: 'status_bar', ...status, cwd: status.workspace, agent: status.active_agent },
+    ...(status.tool_policy_unavailable ? [{type:'notice', content:uiText('mobile_team_tools_unavailable', {agents:status.tool_policy_unavailable})}] : []),
   ];
 }
 

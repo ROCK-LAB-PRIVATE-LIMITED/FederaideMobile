@@ -459,7 +459,7 @@ func (b *bridge) voice(req request) event {
 	engine := b.engine
 	team := engine.Paths.TeamDir()
 	sessionID := engine.Sessions.CurrentSessionID()
-	key := fmt.Sprintf("mobile.voice.%x", sha256.Sum256([]byte(team)))
+	key := fmt.Sprintf("mobile.voice.%x", sha256.Sum256([]byte(config.TeamStorageDir(team))))
 	settings, err := readVoiceSettings(engine.Keystore, key)
 	if err != nil {
 		return failure("voice_failed", nil)
@@ -480,7 +480,7 @@ func (b *bridge) voice(req request) event {
 			speechRoutes[agent.Name] = settings.publicVoiceRoutes(agent.Name, false)
 			dictationRoutes[agent.Name] = settings.publicVoiceRoutes(agent.Name, true)
 		}
-		return event{"ok": true, "team": team, "operation": req.Operation, "agents": agents, "active_agent": engine.ActiveAgent().Name,
+		return event{"ok": true, "team": team, "voice_scope": config.TeamStorageDir(team), "operation": req.Operation, "agents": agents, "active_agent": engine.ActiveAgent().Name,
 			"speech": speech, "elevenlabs_shared_key": settings.ElevenLabsKey != "", "voxfederaide_default": voxfederaide.DefaultServer,
 			"voxfederaide_connection": publicVoiceProfile(settings.withTeamKey(settings.VoxFederaide)),
 			"dictation":               dictation, "speech_routes": speechRoutes, "dictation_routes": dictationRoutes}

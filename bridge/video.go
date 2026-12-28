@@ -37,7 +37,7 @@ func (b *bridge) videoTranscriber(keys *config.Keystore, team, agent, workspace 
 		return nil
 	}
 
-	key := fmt.Sprintf("mobile.voice.%x", sha256.Sum256([]byte(team)))
+	key := fmt.Sprintf("mobile.voice.%x", sha256.Sum256([]byte(config.TeamStorageDir(team))))
 	settings, err := readVoiceSettings(keys, key)
 	if err != nil {
 		return func(context.Context, []byte) (string, error) { return "", err }

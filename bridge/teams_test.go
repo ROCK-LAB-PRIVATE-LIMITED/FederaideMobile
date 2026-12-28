@@ -191,9 +191,10 @@ func TestTeamFolderEditReplacesRegistrationAndLeavesFiles(t *testing.T) {
 	}
 	req.SourcePath = original
 	req.Path = filepath.Join(t.TempDir(), "missing")
-	if result := b.manageTeam(req); result["code"] != "team_folder_unavailable" {
-		t.Fatalf("path edit accepted a missing folder: %v", result)
+	if result := b.manageTeam(req); result["code"] != "team_folder_changed" {
+		t.Fatalf("path edit accepted an unconfirmed move: %v", result)
 	}
+	req.Operation = "rebind"
 	req.Path = filepath.Join(t.TempDir(), "replacement")
 	if err := os.Mkdir(req.Path, 0700); err != nil {
 		t.Fatal(err)
@@ -330,5 +331,58 @@ func TestConflictRequiresCurrentDecisionAndTeam(t *testing.T) {
 	r := request{Path: c.Dir, CallID: id, Approved: true}
 	if got := h.takeConflict(r); got == nil || *got != c || h.takeConflict(r) != nil {
 		t.Fatal("expected one use of the newest snapshot")
+	}
+}
+
+func TestMobileMoveTeamKeepsChatAndKeys(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	config.SetDisableOSKeychain(true)
+	config.SetDefaultEmbeddingProvider("disabled")
+	memory.SetLocalEmbeddingsDisabled(true)
+	defer config.SetDisableOSKeychain(false)
+	defer config.SetDefaultEmbeddingProvider("")
+	defer memory.SetLocalEmbeddingsDisabled(false)
+	b := bridge{ctx: t.Context(), hooks: &bridgeHooks{ctx: t.Context(), emit: func(event) {}}}
+	if res := b.handle(request{Action: "keyring_initialize", Password: "test-password"}); res["ok"] != true {
+		t.Fatal(res)
+	}
+	defer b.lock.Close()
+	defer b.engine.Close()
+	o := b.engine
+	if err := o.Agents.SaveAgent(config.DefaultAgentConfig("Leila")); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Keystore.SetAgentAPIKey("Leila", false, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	o.SelectAgent("Leila")
+	before, ws := o.Sessions.CurrentSessionID(), o.Paths.WorkspaceDir()
+	from := o.Paths.TeamDir()
+	to := filepath.Join(filepath.Dir(from), "darkstar")
+	r := request{Action: "check_team_folder", SourcePath: from, Path: "darkstar", Name: "Darkstar", Value: "3", Password: "test-password"}
+	if res := b.handle(r); res["folder_mode"] != "move" || res["path"] != to || res["value"] != "3" {
+		t.Fatal(res)
+	}
+	if _, err := os.Stat(to); !os.IsNotExist(err) {
+		t.Fatal("preview moved team")
+	}
+	r.Action = "save_team"
+	r.Operation = "rebind"
+	if res := b.handle(r); res["code"] != "team_folder_changed" {
+		t.Fatal("accepted stale confirmation", res)
+	}
+	r.Operation = "move"
+	res := b.handle(r)
+	if res["ok"] != true || res["cleared"] == true || res["status"].(event)["team"] != to || res["editing_team"].(event)["name"] != "Darkstar" {
+		t.Fatal(res)
+	}
+	if o.Paths.WorkspaceDir() != ws || o.Sessions.CurrentSessionID() != before || o.Keystore.GetAgentAPIKey("Leila", false) != "fixture" {
+		t.Fatal("lost active context")
+	}
+	if _, err := os.Stat(filepath.Join(to, "agents", "Leila.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(from); !os.IsNotExist(err) {
+		t.Fatal("source left behind")
 	}
 }

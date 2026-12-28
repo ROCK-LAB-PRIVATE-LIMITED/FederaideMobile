@@ -321,7 +321,7 @@ func TestChatSwitchResetsDefaultAgentAndMode(t *testing.T) {
 	if err := os.Mkdir(next, 0700); err != nil {
 		t.Fatal(err)
 	}
-	result := send(request{Action: "save_team", Name: "Example", SourcePath: original, Path: next})
+	result := send(request{Action: "save_team", Name: "Example", SourcePath: original, Path: next, Operation: "rebind"})
 	status = result["status"].(event)
 	if result["cleared"] != true || status["team"] != next || status["mode"] != react.ModeSafe {
 		t.Fatalf("editing the active team path did not switch chats safely: %v", result)
@@ -465,8 +465,8 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "wrong"}, "authentication_failed")
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "")
 	stop()
-	if readKeys().GetAgentAPIKey("OAuthTest", false) != llm.ChatGPTOAuthMarkerKey {
-		t.Fatal("unlock did not repair existing OAuth agent")
+	if readKeys().GetAgentAPIKey("OAuthTest", false) != "" {
+		t.Fatal("unlock rewrote the agent key instead of using the shared OAuth session")
 	}
 
 	// Keep a real orchestrator turn waiting inside the provider while using settings.
@@ -519,6 +519,9 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	encoder, decoder, stop = start()
 	send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement"}, "authentication_required")
 	reset := send(encoder, decoder, request{Action: "keyring_reset", Password: "replacement", Approved: true}, "")
+	if names := send(encoder, decoder, request{Action: "get_status", Password: "replacement"}, "")["status"].(map[string]any)["tool_policy_unavailable"]; names == nil {
+		t.Fatal("missing policy warning after keyring reset")
+	}
 	if got := reset["status"].(map[string]any)["workspace"]; got != filepath.Join(home, "FedLiteDefaultWorkspace") {
 		t.Fatalf("fresh bridge opened workspace %v", got)
 	}

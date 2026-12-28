@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseCatalog } = require('./scripts/parseCatalog');
-const { version } = require('./package.json');
+const version = require('./scripts/release-version.cjs');
 
 module.exports = ({ config }) => {
   const catalog = parseCatalog(fs.readFileSync(path.join(__dirname, 'assets/ui_text_mobile.csv'), 'utf8'));

@@ -101,3 +101,7 @@ The app starts in `~/FedLiteWorkspace`. You can browse an existing `~/FederateWo
 Use **/skills** to list the selected agent’s executable skills and passive playbooks. The agent can stage, test, register, and maintain active skills through Fedlite in SEMI-AUTO or FULL-AUTO mode.
 
 Use **/secrets** to add or replace a value by mnemonic, delete one entry, or purge the current team’s entries. Use **%mnemonic%** in skill arguments. Fedlite stores the values in the keyring and redacts them from model requests.
+
+## Release version
+
+To bump the app, edit only the root `VERSION` file using `vMAJOR.MINOR.PATCH`. Expo and the release workflow read it directly. The core dependency stays pinned separately in `bridge/federaide-lite.version`.

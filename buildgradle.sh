@@ -78,7 +78,7 @@ native_key=$(
             lite_version=$(<bridge/federaide-lite.version)
             git -C "$FEDLITE_SOURCE_REPO" rev-parse --verify "refs/tags/$lite_version^{commit}"
         fi
-        git hash-object app.json app.config.js package.json package-lock.json plugins/*.js assets/*.png bridge/* \
+        git hash-object VERSION scripts/release-version.cjs app.json app.config.js package.json package-lock.json plugins/*.js assets/*.png bridge/* \
             scripts/parseCatalog.js assets/ui_text_mobile.csv \
             scripts/build-lite-bridge.sh scripts/bundle-chat-renderer.sh scripts/fetch-emulator-bootstrap.sh \
             scripts/termux-x86_64.sha256 assets/bootstrap-aarch64.zip \

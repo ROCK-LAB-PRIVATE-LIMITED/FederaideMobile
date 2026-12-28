@@ -1383,9 +1383,27 @@ test('Teams shows presence as a placeholder and only submits newly entered crede
         document.getElementById('team-folder-input').value = '/teams/new-location';
         document.getElementById('team-identity').defaultValue = '';
         submitTeam('save_team');
+        const review = requests.at(-1);
+        assert.equal(review.action, 'check_team_folder');
+        assert.equal(review.team_form, undefined);
+        const preview = (request, mode) => finishFolderReview(webEvents({
+            type:'response', action:request.action, value:request.value, ok:true,
+            folder_mode:mode, path:request.path, source_path:request.source_path
+        })[0]);
+        preview(review,'rebind');
+        assert.equal(document.getElementById('team-folder-confirm').textContent, catalog.en.mobile_team_rebind);
+        document.getElementById('team-folder-cancel').onclick();
+        document.getElementById('team-folder-confirm').onclick();
+        assert.equal(requests.at(-1),review);
+        submitTeam('save_team');
+        preview(requests.at(-1),'move');
+        assert.equal(document.getElementById('team-folder-confirm').textContent, catalog.en.mobile_team_move);
+        document.getElementById('team-folder-confirm').onclick();
+        assert.equal(requests.at(-1).operation, 'move');
         assert.equal(requests.at(-1).team_form.GitPAT, undefined);
         assert.equal(requests.at(-1).source_path, '/teams/example');
         assert.equal(requests.at(-1).path, '/teams/new-location');
+        document.getElementById('team-folder-input').value = editingTeamPath;
         token.value = 'replacement-token';
         submitTeam('save_team');
         assert.equal(requests.at(-1).team_form.GitPAT, 'replacement-token');
@@ -2724,7 +2742,7 @@ test('live queue highlights individual turns and preserves position across revie
             row.scrollLeft=4;
             renderTurnQueue(status);
             assert.equal(row.scrollLeft,4);
-            assert.equal(text(),uiText('queued_agents')+' Ada → Ada › [Cal ∥ Dan] → ↩ Ada → Cal');
+            assert.equal(text(),uiText('queued_agents')+' Ada → [Cal ∥ Dan] → Ada → Cal');
             assert.deepEqual(colors(),['#abcdef']);
             row.scrollLeft=18;
             renderTurnQueue(status);
@@ -2749,6 +2767,14 @@ test('live queue highlights individual turns and preserves position across revie
             assert.ok(!turnQueueResume.hidden && !row.hidden);
             turnQueueResume.onclick();
             assert.equal(requests.at(-2).text,'@resume');
+            renderTurnQueue({...state,queue_timeline:[{names:['Ada']},stage,{path:['Ada'],names:['Ada']}]});
+            assert.equal(text(),uiText('queued_agents')+' Ada → [Cal ∥ Dan] → Ada');
+            renderTurnQueue({...state,queue_timeline:[
+                {parallel:true,names:['Ada','Ben']},stage,review,
+                {path:['Ben'],names:['Eve']},{review:true,names:['Ben']},{names:['Cal']}
+            ]});
+            assert.equal(text(),uiText('queued_agents')+' [Ada → [Cal ∥ Dan] → Ada ∥ Ben → Eve → Ben] → Cal');
+            assert.deepEqual(colors(),['#abcdef']);
             renderTurnQueue({session_id:'fresh'});
             assert.ok(turnQueue.hidden && turnQueueResume.hidden);
         `);
@@ -2802,4 +2828,19 @@ test('merge decisions require a choice and confirmation and cannot be sent twice
             assert.equal(status.team_git_conflict,null);
         `);
     }
+});
+
+test('moving the active team updates its path without clearing chat or restoring permissions', () => {
+    const evaluate = surface('liteBridge');
+    evaluate(`
+        const status = {team:'/teams/darkstar', session_id:'same-chat', active_agent:'Leila'};
+        const events = webEvents({type:'response', action:'save_team', ok:true, cleared:false, status,
+            teams:[{name:'Darkstar',path:status.team,is_active:true}], editing_team:{name:'Darkstar',path:status.team}});
+        assert.deepEqual(events.map(e=>e.type), ['status_bar','teams_data']);
+        assert.equal(events[0].team,status.team);
+        assert.equal(events[1].editing_team.name,'Darkstar');
+        const notices = webEvents({type:'response',action:'get_status',ok:true,status:{...status,tool_policy_unavailable:'Leila, Rita'}});
+        assert.equal(notices.at(-1).type,'notice');
+        assert.match(notices.at(-1).content,/Leila, Rita/);
+    `);
 });

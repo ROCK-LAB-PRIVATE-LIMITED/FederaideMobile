@@ -218,6 +218,16 @@ func serve(ctx context.Context, input io.Reader, output io.Writer) error {
 			result["type"] = "response"
 			result["id"] = req.ID
 			result["action"] = req.Action
+			// The native unlock response precedes the renderer. Deliver the
+			// one-shot notice only on responses the chat UI actually receives.
+			switch req.Action {
+			case "get_status", "get_turn_status", "get_current_chat", "switch_team", "save_team", "restore_team", "team_operation":
+				if status, ok := result["status"].(event); ok && backend.engine != nil && result["ok"] == true {
+					if names := backend.engine.Agents.TakeToolPolicyNotice(); names != "" {
+						status["tool_policy_unavailable"] = names
+					}
+				}
+			}
 			emit(result)
 		}
 	}
@@ -548,6 +558,10 @@ func (b *bridge) handle(req request) event {
 		}
 		return event{"ok": true, "rules": strings.Join(gitrepo.WorkspaceAllowlist(engine.Paths.LoadTeamSettings()), " ")}
 
+	case "check_team_folder":
+		result := b.manageTeam(req)
+		result["value"] = req.Value
+		return result
 	case "check_team_access":
 		_, result := checkTeamAccess(req.TeamForm)
 		if result == nil {

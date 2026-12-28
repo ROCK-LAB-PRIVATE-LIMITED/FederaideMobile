@@ -285,7 +285,8 @@ func (b *bridge) manageTeam(req request) event {
 	paths := b.engine.Paths
 	dir := req.Path
 	switchActive := false
-	if req.Action == "save_team" || req.Action == "restore_team" {
+	var moveTo string
+	if req.Action == "save_team" || req.Action == "restore_team" || req.Action == "check_team_folder" {
 		name := strings.TrimSpace(req.Name)
 		if req.Action == "restore_team" {
 			if req.TeamForm.Remote == "" {
@@ -313,9 +314,6 @@ func (b *bridge) manageTeam(req request) event {
 			dir = filepath.Join(config.SysDir(), "teams", dir)
 		}
 		dir = config.ExpandPath(dir)
-		if !uniqueTeamTag(settings.RegisteredTeams, dir) {
-			return failure("team_tag_collision", nil)
-		}
 		if req.TeamForm.Identity != nil && len(*req.TeamForm.Identity) > 1<<20 {
 			return failure("save_team_failed", nil)
 		}
@@ -327,17 +325,21 @@ func (b *bridge) manageTeam(req request) event {
 			original := slices.IndexFunc(settings.RegisteredTeams, func(team config.TeamEntry) bool {
 				return config.ExpandPath(team.Path) == source
 			})
-			if original < 0 || req.Action != "save_team" {
+			if original < 0 || req.Action == "restore_team" {
 				return failure("invalid_team", nil)
 			}
 			if source != dir {
 				if index >= 0 {
 					return failure("team_folder_registered", nil)
 				}
-				if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+				info, err := os.Lstat(dir)
+				if os.IsNotExist(err) {
+					moveTo = dir
+				} else if err != nil || !info.IsDir() {
 					return failure("team_folder_unavailable", nil)
+				} else {
+					switchActive = source == paths.TeamDir()
 				}
-				switchActive = source == paths.TeamDir()
 			}
 			index = original
 		} else if index >= 0 {
@@ -347,10 +349,35 @@ func (b *bridge) manageTeam(req request) event {
 		if index >= 0 {
 			source = config.ExpandPath(settings.RegisteredTeams[index].Path)
 		}
+		movingFrom := ""
+		if moveTo != "" {
+			movingFrom = source
+		}
+		if !uniqueTeamTagExcept(settings.RegisteredTeams, dir, movingFrom) {
+			return failure("team_tag_collision", nil)
+		}
 		if config.TeamConflict(settings.RegisteredTeams, name, dir, source) {
 			return failure("team_name_conflict", nil)
 		}
+		mode := ""
+		if source != "" && source != dir {
+			mode = "rebind"
+			if moveTo != "" {
+				mode = "move"
+			}
+		}
+		if req.Action == "check_team_folder" {
+			return event{"ok": true, "folder_mode": mode, "path": dir, "source_path": source}
+		}
+		if req.Operation != mode {
+			return failure("team_folder_changed", nil)
+		}
 		entry := config.TeamEntry{Name: name, Path: dir}
+		// Apply edits to the source before moving it. The core owns the move,
+		// including local key bindings and the active database connections.
+		if moveTo != "" {
+			dir = source
+		}
 		if index >= 0 {
 			settings.RegisteredTeams[index] = entry
 		} else {
@@ -388,6 +415,7 @@ func (b *bridge) manageTeam(req request) event {
 			}
 		}
 		teamSettings := paths.LoadTeamSettingsAt(dir)
+		previousSettings := teamSettings
 		teamSettings.TeamName = name
 		if err := paths.SaveTeamSettingsAt(dir, teamSettings); err != nil {
 			return failure("save_team_failed", nil)
@@ -425,6 +453,18 @@ func (b *bridge) manageTeam(req request) event {
 				return failure("workspace_git_failed", nil)
 			}
 		}
+		if moveTo != "" {
+			if dir == paths.TeamDir() {
+				b.stopReindex()
+			}
+			if err := b.engine.MoveTeamFolder(dir, moveTo, settings); err != nil {
+				if _, statErr := os.Stat(dir); statErr == nil {
+					_ = paths.SaveTeamSettingsAt(dir, previousSettings)
+				}
+				return failure("team_move_failed", nil)
+			}
+			dir = moveTo
+		}
 	} else {
 		if dir == "" || req.Purge {
 			return failure("invalid_team", nil)
@@ -446,8 +486,10 @@ func (b *bridge) manageTeam(req request) event {
 		b.stopWorkspaceTerminals()
 		b.resetChatControls()
 	}
-	if err := config.SaveGlobalSettings(settings); err != nil {
-		return failure("save_team_failed", nil)
+	if moveTo == "" {
+		if err := config.SaveGlobalSettings(settings); err != nil {
+			return failure("save_team_failed", nil)
+		}
 	}
 	if switchActive {
 		b.initializeMCP()
@@ -457,8 +499,8 @@ func (b *bridge) manageTeam(req request) event {
 		for _, team := range teams {
 			if team["path"] == dir {
 				result := event{"ok": true, "teams": teams, "editing_team": b.teamDetails(team)}
-				if switchActive {
-					result["cleared"], result["status"] = true, b.status()
+				if switchActive || moveTo != "" && dir == paths.TeamDir() {
+					result["cleared"], result["status"] = switchActive, b.status()
 				}
 				return result
 			}

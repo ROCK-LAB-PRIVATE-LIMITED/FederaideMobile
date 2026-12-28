@@ -193,9 +193,13 @@ func readTeamIdentity(dir string) (string, error) {
 }
 
 func uniqueTeamTag(teams []config.TeamEntry, dir string) bool {
+	return uniqueTeamTagExcept(teams, dir, "")
+}
+
+func uniqueTeamTagExcept(teams []config.TeamEntry, dir, movingFrom string) bool {
 	for _, team := range teams {
 		other := config.ExpandPath(team.Path)
-		if other != dir && config.TeamTagForDir(other) == config.TeamTagForDir(dir) {
+		if other != movingFrom && other != dir && config.TeamTagForDir(other) == config.TeamTagForDir(dir) {
 			return false
 		}
 	}
