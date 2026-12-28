@@ -151,8 +151,7 @@ jobs:
           fi
           echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
 
-          # Extract package.json version
-          VERSION=$(node -p "require('./$APP_DIR/package.json').version")
+          VERSION=$(node "$APP_DIR/scripts/release-version.cjs")
           TAG_NAME="v$VERSION"
           echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
           echo "TAG_NAME=$TAG_NAME" >> $GITHUB_OUTPUT
