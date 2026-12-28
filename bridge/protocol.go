@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -276,19 +277,52 @@ func (b *bridge) initializeMCP() {
 	}
 }
 
+// Only explicit, non-secret settings belong in slash suggestions. Never embed
+// AgentConfig here: status events also reach clients outside the edit dialog.
+type agentSlashValues struct {
+	Emotions        bool    `json:"enable_emotions"`
+	Expressiveness  string  `json:"emotional_expressiveness"`
+	Sensitivity     float64 `json:"emotional_sensitivity"`
+	Resilience      float64 `json:"mood_resilience"`
+	Temperature     float64 `json:"temperature"`
+	Context         int     `json:"max_tokens"`
+	SubagentContext int     `json:"subagent_max_tokens"`
+	Origin          string  `json:"base_url,omitempty"`
+	Streaming       *bool   `json:"enable_streaming"`
+	Reasoning       string  `json:"reasoning_effort"`
+	Pronouns        string  `json:"pronouns"`
+	Backup          bool    `json:"use_backup"`
+	DisableTools    bool    `json:"disable_all_tools"`
+	Vision          bool    `json:"is_capable_vision"`
+}
+
+func slashValues(a config.AgentConfig) agentSlashValues {
+	values := agentSlashValues{
+		Emotions: a.EnableEmotions, Expressiveness: a.EmotionalExpressiveness, Sensitivity: a.EmotionalSensitivity,
+		Resilience: a.MoodResilience, Temperature: a.Temperature, Context: a.MaxTokens, SubagentContext: a.SubagentContextLimit(),
+		Streaming: a.EnableStreaming, Reasoning: a.ReasoningEffort, Pronouns: a.Pronouns,
+		Backup: a.UseBackup, DisableTools: a.DisableAllTools, Vision: a.IsCapableVision,
+	}
+	if u, err := url.Parse(a.BaseURL); err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
+		values.Origin = u.Scheme + "://" + u.Host
+	}
+	return values
+}
+
 type agentSummary struct {
-	Name        string `json:"name"`
-	Color       string `json:"color"`
-	Model       string `json:"model"`
-	ActiveModel string `json:"active_model"`
-	Persona     string `json:"onboarding_persona,omitempty"`
+	Slash       agentSlashValues `json:"slash"`
+	Name        string           `json:"name"`
+	Color       string           `json:"color"`
+	Model       string           `json:"model"`
+	ActiveModel string           `json:"active_model"`
+	Persona     string           `json:"onboarding_persona,omitempty"`
 }
 
 func (b *bridge) status() event {
 	engine := b.engine
 	agents := make([]agentSummary, 0)
 	for _, agent := range engine.Agents.AllAgents() {
-		agents = append(agents, agentSummary{Name: agent.Name, Color: agent.Color, Model: agent.Model, ActiveModel: agent.ActiveModel(), Persona: agent.OnboardingPersona})
+		agents = append(agents, agentSummary{Slash: slashValues(agent), Name: agent.Name, Color: agent.Color, Model: agent.Model, ActiveModel: agent.ActiveModel(), Persona: agent.OnboardingPersona})
 	}
 	_, steps, _, _ := engine.QueueDisplay()
 	// Keep the legacy pending queue for existing consumers. The renderer uses

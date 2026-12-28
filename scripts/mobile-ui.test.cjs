@@ -2848,3 +2848,100 @@ test('moving the active team updates its path without clearing chat or restoring
         assert.match(notices.at(-1).content,/Leila, Rita/);
     `);
 });
+
+test('slash suggestions use acknowledged settings and the named agent in each language', () => {
+    for (const lang of ['en', 'bn', 'hi']) {
+        const evaluate = surface('liteCommands');
+        evaluate(`
+            setUILanguage('${lang}');
+            const setAppearanceTheme = () => {}, savedAppearanceTheme = () => 'moon', appearanceTone = 'dark';
+            const globalSettingFields = {interrupt_mode:'cfg-interrupt-mode', chat_width_percent:'cfg-chat-width'};
+            const cachedTeams = [{name:'Example',is_active:true}], currentAgentMode='EXECUTE', activeAgentName='Ada';
+            const cachedAgents = [
+                {name:'Ada',model:'active',slash:{temperature:0,enable_streaming:null,use_backup:false}},
+                {name:'Ben',model:'other',slash:{temperature:1,enable_streaming:true,use_backup:true}}
+            ];
+            Object.assign(document.getElementById('cfg-interrupt-mode'), {tagName:'SELECT',value:'steer',
+                options:[{value:'steer',text:'steer'},{value:'immediate',text:'immediate'}]});
+        `);
+        evaluate(evaluate('liteCommands()'));
+        evaluate(`
+            const lookup = (text, name) => slashSuggestions(text).matches.find(item => item.match === name+' ');
+            rememberSlashSettings({interrupt_mode:'immediate',chat_width_percent:80,embedding_api_key:'PRIVATE'});
+            assert.ok(lookup('/settings ', 'interrupt_mode').desc.includes(catalog['${lang}'].current_s.replace('%s','immediate')));
+            assert.equal(lookup('/settings interrupt_mode ', 'immediate').current,true);
+            assert.equal(lookup('/settings interrupt_mode ', 'steer').current,false);
+            assert.equal(lookup('/width ', '80').current,true);
+            assert.equal(lookup('/', '/yolo').current,true);
+            assert.equal(lookup('/team switch ', 'Example').current,true);
+            assert.equal(lookup('/edit ', 'temperature').desc.includes('0'),true);
+            assert.equal(lookup('/edit enable_streaming ', 'default').current,true);
+            assert.equal(lookup('/edit Ben enable_streaming ', 'yes').current,true);
+            assert.equal(lookup('/edit use_backup ', 'no').current,true);
+            assert.equal(lookup('/edit Ben use_backup ', 'yes').current,true);
+            document.getElementById('cfg-agent-backstory').value='PRIVATE';
+            assert.equal(slashSuggestions('/edit Ben backstory ').matches.length,0);
+            assert.ok(!JSON.stringify(slashGlobals).includes('PRIVATE'));
+            rememberSlashSettings({interrupt_mode:'steer'});
+            assert.equal(lookup('/settings interrupt_mode ', 'steer').current,true);
+        `);
+    }
+});
+
+test('IDE title parks folders, dirty tabs, run and settings views until drawer resume', () => {
+    const run = surface('ideCsv', 'ideFileIcons', 'ideGitView', 'ideView');
+    run(run('ideView()'));
+    run(`
+        const closeAppearance = () => {}, toggleDrawer = () => {};
+        const title = document.getElementById('ide-title');
+        ideWorkspace = '/workspace';
+        ideRoot.hidden = true;
+        ideTabs.querySelector = () => null;
+        const state = {path:'nested', items:[], marked:new Set(['nested/file.txt']), expanded:new Set()};
+        ideDirectory.set(ideWorkspace, state);
+        document.getElementById('ide-filter').value = 'file';
+        document.getElementById('ide-file-list').scrollTop = 80;
+        showIDEPanel(ideBrowser);
+        title.onclick();
+        assert.equal(ideRoot.hidden, true);
+        assert.equal(notifications.at(-1).visible, false);
+        resumeMobileIDE();
+        assert.equal(ideBrowser.hidden, false);
+        assert.equal(notifications.at(-1).visible, true);
+        assert.equal(document.getElementById('ide-filter').value, 'file');
+        assert.equal(document.getElementById('ide-file-list').scrollTop, 80);
+        assert.equal(state.marked.size, 1);
+        const file = {workspace:ideWorkspace, kind:'file', path:'nested/file.txt', dirty:true,
+            node:new Element(), editor:{value:'pending',selectionStart:2}};
+        ideFiles.set('file',file);
+        const run = {workspace:ideWorkspace, kind:'run', path:'job', running:true, node:new Element()};
+        ideExecutions.set('run',run);
+        for (const tab of [file,run]) {
+            activateIDETab(tab);
+            title.onclick();
+            resumeMobileIDE();
+            assert.equal(ideActive,tab);
+            assert.equal((tab===file ? ideBuffers : ideRuns).hidden,false);
+        }
+        showIDEPanel(ideSettingsForm);
+        title.onclick();
+        resumeMobileIDE();
+        assert.equal(ideSettingsForm.hidden,false);
+        assert.equal(file.editor.value,'pending');
+        assert.equal(file.editor.selectionStart,2);
+        assert.equal(file.dirty,true);
+        assert.equal(run.running,true);
+        assert.equal(requests.length,0);
+        title.onclick();
+        updateIDEWorkspace('/other');
+        resumeMobileIDE();
+        assert.equal(ideActive,null);
+        assert.equal(requests.at(-1).workspace,'/other');
+        title.onclick();
+        receiveIDE({value:requests.at(-1).value,ok:true,workspace:'/other',directory:true,path:'.',items:[]});
+        assert.equal(ideRoot.hidden,true);
+        resumeMobileIDE();
+        assert.equal(ideDirectory.get('/other').path,'.');
+    `);
+    assert.match(read('App.js'), /getElementById\('btn-tray-directory'\).onclick = resumeMobileIDE/);
+});

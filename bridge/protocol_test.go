@@ -603,3 +603,21 @@ func TestStartupStatusPreservesFedLiteKeystore(t *testing.T) {
 		t.Fatal("locked probe created storage")
 	}
 }
+
+func TestSlashSummary(t *testing.T) {
+	a := config.DefaultAgentConfig("Ada")
+	a.Backstory = "PRIVATE"
+	a.BaseURL = "https://user:PRIVATE@example.org/PRIVATE?token=PRIVATE"
+	a.Temperature = 0
+	a.UseBackup = true
+	a.EnableStreaming = nil
+	raw, err := json.Marshal(slashValues(a))
+	if err != nil || strings.Contains(string(raw), "PRIVATE") {
+		t.Fatal("unexpected private data or serialization failure")
+	}
+	for _, pair := range []string{`"temperature":0`, `"use_backup":true`, `"enable_streaming":null`, `"base_url":"https://example.org"`} {
+		if !strings.Contains(string(raw), pair) {
+			t.Error(pair)
+		}
+	}
+}

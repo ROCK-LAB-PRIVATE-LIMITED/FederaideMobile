@@ -1296,6 +1296,8 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             cursor: pointer;
             border-bottom: 1px solid rgba(125, 125, 125, 0.08);
         }
+        .suggestion-item > span { overflow-wrap: anywhere; }
+        .suggestion-item > span + span { margin-inline-start: 10px; text-align: end; }
         .suggestion-item.selected, .suggestion-item:hover {
             background: var(--bg-card);
             color: var(--brand-primary);
@@ -3646,9 +3648,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 openMcpModal();
             };
         }
-        document.getElementById('btn-tray-directory').onclick = () => {
-            openMobileIDE('');
-        };
+        document.getElementById('btn-tray-directory').onclick = resumeMobileIDE;
 
         const btnTrayTeams = document.getElementById('btn-tray-teams');
         if (btnTrayTeams) {
@@ -4360,6 +4360,9 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         receiveAppearance(msg);
                         break;
 
+                    case "video_frame_count":
+                        slashGlobals.video_frames = msg.frames;
+                        break;
                     case "global_settings_saved":
                         globalSave.disabled = false;
                         if (!msg.ok) {
@@ -4695,7 +4698,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             currentSuggestions.forEach((item, idx) => {
                 const row = document.createElement('div');
                 row.className = 'suggestion-item' + (item.hint ? ' suggestion-hint' : '');
-                row.innerHTML = '<span>' + window.electronAPI.escapeHtml(item.match) + '</span><span style="color:var(--text-dim); font-size:0.75rem;">' + window.electronAPI.escapeHtml(item.desc) + '</span>';
+                row.innerHTML = '<span>' + (item.current ? '✓ ' : '') + window.electronAPI.escapeHtml(item.match) + '</span><span style="color:var(--text-dim); font-size:0.75rem;">' + window.electronAPI.escapeHtml(item.desc) + '</span>';
                 if (!item.hint) row.onclick = () => applySuggestion(item.match);
                 suggestionsPopup.appendChild(row);
             });
@@ -5333,6 +5336,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         let pendingDisplayPreferences = null;
 
         function populateGlobalSettingsModal(data) {
+            rememberSlashSettings(data);
             applyUserProfile(data);
             chatContainer.dataset.alignment = data.chat_alignment || 'user_right';
             const width = Number(data.chat_width_percent);
