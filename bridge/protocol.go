@@ -68,7 +68,7 @@ type request struct {
 }
 
 func startupStatus() event {
-	dataDir := filepath.Join(config.HomeDir(), ".fedlite")
+	dataDir := config.DataDir()
 	_, keyringErr := os.Lstat(filepath.Join(dataDir, "keystore.enc.json"))
 	var preferences struct {
 		UILanguage string `json:"ui_language"`
@@ -277,16 +277,18 @@ func (b *bridge) initializeMCP() {
 }
 
 type agentSummary struct {
-	Name  string `json:"name"`
-	Color string `json:"color"`
-	Model string `json:"model"`
+	Name        string `json:"name"`
+	Color       string `json:"color"`
+	Model       string `json:"model"`
+	ActiveModel string `json:"active_model"`
+	Persona     string `json:"onboarding_persona,omitempty"`
 }
 
 func (b *bridge) status() event {
 	engine := b.engine
 	agents := make([]agentSummary, 0)
 	for _, agent := range engine.Agents.AllAgents() {
-		agents = append(agents, agentSummary{Name: agent.Name, Color: agent.Color, Model: agent.Model})
+		agents = append(agents, agentSummary{Name: agent.Name, Color: agent.Color, Model: agent.Model, ActiveModel: agent.ActiveModel(), Persona: agent.OnboardingPersona})
 	}
 	_, steps, _, _ := engine.QueueDisplay()
 	// Keep the legacy pending queue for existing consumers. The renderer uses

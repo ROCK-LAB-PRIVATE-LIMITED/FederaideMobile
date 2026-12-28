@@ -51,7 +51,7 @@ func (b *bridge) authenticate(req request) event {
 		return failure("engine_in_use", nil)
 	}
 
-	_, statErr := os.Lstat(filepath.Join(config.HomeDir(), ".fedlite", "keystore.enc.json"))
+	_, statErr := os.Lstat(filepath.Join(config.DataDir(), "keystore.enc.json"))
 	fresh := errors.Is(statErr, os.ErrNotExist)
 	if fresh && req.Action != "keyring_initialize" {
 		return failure("keyring_uninitialized", nil)

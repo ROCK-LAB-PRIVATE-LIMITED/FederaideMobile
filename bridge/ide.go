@@ -268,7 +268,7 @@ func saveIDEFile(root *os.Root, path, text, revision string) error {
 	if _, err := rand.Read(salt[:]); err != nil {
 		return err
 	}
-	temp := filepath.Join(filepath.Dir(path), ".fedlite-edit-"+hex.EncodeToString(salt[:]))
+	temp := filepath.Join(filepath.Dir(path), ".federaide-edit-"+hex.EncodeToString(salt[:]))
 	file, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err

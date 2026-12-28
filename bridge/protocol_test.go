@@ -409,7 +409,7 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	send(encoder, decoder, request{Action: "get_status"}, "authentication_required")
 	send(encoder, decoder, request{Action: "terminal_open", Cols: 80, Rows: 24}, "authentication_required")
 	send(encoder, decoder, request{Action: "input", Password: "wrong", Text: "hello"}, "authentication_required")
-	if _, err := os.Stat(filepath.Join(home, ".fedlite")); !os.IsNotExist(err) {
+	if _, err := os.Stat(config.DataDir()); !os.IsNotExist(err) {
 		t.Fatalf("locked bridge created state: %v", err)
 	}
 	send(encoder, decoder, request{Action: "keyring_unlock", Password: "test-password"}, "keyring_uninitialized")
@@ -522,7 +522,7 @@ func TestBridgeStartupStatusAndKeystoreAuthentication(t *testing.T) {
 	if names := send(encoder, decoder, request{Action: "get_status", Password: "replacement"}, "")["status"].(map[string]any)["tool_policy_unavailable"]; names == nil {
 		t.Fatal("missing policy warning after keyring reset")
 	}
-	if got := reset["status"].(map[string]any)["workspace"]; got != filepath.Join(home, "FedLiteDefaultWorkspace") {
+	if got := reset["status"].(map[string]any)["workspace"]; got != filepath.Join(home, "FederaideDefaultWorkspace") {
 		t.Fatalf("fresh bridge opened workspace %v", got)
 	}
 	stop()
@@ -559,5 +559,47 @@ func TestPromptRegistrationReceipts(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("missing receipt")
+	}
+}
+
+func TestStatusTracksActiveModelAndPreset(t *testing.T) {
+	b, _ := automationTestBridge(t)
+	a := config.DefaultAgentConfig("Rita")
+	a.Model, a.BackupModel, a.OnboardingPersona = "primary", "secondary", "Maya"
+	if err := b.engine.Agents.SaveAgent(a); err != nil {
+		t.Fatal(err)
+	}
+	for _, backup := range []bool{true, false} {
+		if err := b.engine.Agents.SetBackupProvider(t.Context(), a.Name, backup); err != nil {
+			t.Fatal(err)
+		}
+		a.UseBackup = backup
+		agents := b.status()["agents"].([]agentSummary)
+		if len(agents) != 1 || agents[0].Model != "primary" || agents[0].ActiveModel != a.ActiveModel() || agents[0].Persona != "Maya" {
+			t.Fatal(agents)
+		}
+	}
+}
+
+func TestStartupStatusPreservesFedLiteKeystore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".fedlite")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "keystore.enc.json"), []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "global_settings.json"), []byte(`{"ui_language":"bn"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	status := startupStatus()
+	if status["needs_password_setup"] != false || status["ui_language"] != "bn" {
+		t.Fatal(status)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".federaide")); !os.IsNotExist(err) {
+		t.Fatal("locked probe created storage")
 	}
 }

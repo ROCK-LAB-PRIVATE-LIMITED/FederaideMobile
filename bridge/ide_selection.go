@@ -85,7 +85,7 @@ func compressIDESelection(workspace, path string, args []string) event {
 		return failure("ide_zip_failed", err)
 	}
 	// Stage above selected entries so the archive never includes itself.
-	temporary := ".fedlite-archive-" + rand.Text()
+	temporary := ".federaide-archive-" + rand.Text()
 	output, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return failure("ide_zip_failed", err)
@@ -195,7 +195,7 @@ func pasteIDESelection(ctx context.Context, workspace, directory string, args []
 
 // Prepare the copy out of view and publish it with an exclusive rename.
 func stageIDEPathCopy(ctx context.Context, root *os.Root, source string, target *os.File, directory, name string) error {
-	stagePath := filepath.Join(directory, ".fedlite-copy-"+rand.Text())
+	stagePath := filepath.Join(directory, ".federaide-copy-"+rand.Text())
 	if err := root.Mkdir(stagePath, 0o700); err != nil {
 		return err
 	}

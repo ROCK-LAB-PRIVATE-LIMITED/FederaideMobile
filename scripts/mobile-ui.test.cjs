@@ -1952,6 +1952,10 @@ test('starter identities use unique colors and skip existing agents case-insensi
             assert.equal(document.getElementById('onboard-color').value, '#BD93F9');
             assert.equal(document.getElementById('onboard-pronouns').value, 'she/her');
             assert.equal(document.getElementById('onboard-backstory').value, catalog['${language}'].mobile_onboard_persona_rita);
+            assert.equal(pickOnboardingPersona([{name:'Renamed', onboarding_persona:'Rita'}], () => 0).name,'Maya');
+            document.getElementById('onboard-next-preset').onclick();
+            assert.equal(document.getElementById('onboard-name').value, 'Maya');
+            assert.equal(document.getElementById('onboard-backstory').value, catalog['${language}'].mobile_onboard_persona_maya);
             document.getElementById('onboard-name').value = 'Edited name';
             showOnboardingModal();
             assert.equal(document.getElementById('onboard-name').value, 'Edited name');

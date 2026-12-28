@@ -339,14 +339,17 @@ class TermuxNativeModule : Module() {
             bridgeExecutor.execute {
                 try {
                     if (bridgeProcess?.isAlive == true) {
-                        Log.i("TermuxNative", "Reusing running Fedlite bridge")
+                        Log.i("TermuxNative", "Reusing running FEDERaiDE bridge")
                         promise.resolve(true)
                         return@execute
                     }
                     val usrDir = File(context.filesDir, "usr")
                     val homeDir = File(context.filesDir, "home")
-                    registerAndroidFonts(homeDir)
-                    val keystore = File(homeDir, ".fedlite/keystore.enc.json")
+                    // Match core's storage choice before the font cache creates any directories.
+                    val legacy = File(homeDir, ".fedlite")
+                    val dataDir = if (legacy.exists()) legacy else File(homeDir, ".federaide/core")
+                    registerAndroidFonts(dataDir)
+                    val keystore = File(dataDir, "keystore.enc.json")
                     if (keystore.isFile) android.system.Os.chmod(keystore.absolutePath, 384) // 0600
                     val nativeLibs = File(context.applicationInfo.nativeLibraryDir)
                     val binary = File(nativeLibs, "libfedlite_mobile.so")
@@ -380,7 +383,7 @@ class TermuxNativeModule : Module() {
                         .start()
                     bridgeProcess = process
                     bridgeInput = process.outputStream.bufferedWriter(StandardCharsets.UTF_8)
-                    Log.i("TermuxNative", "Started Fedlite bridge")
+                    Log.i("TermuxNative", "Started FEDERaiDE bridge")
 
                     Thread {
                         try {
@@ -437,9 +440,8 @@ class TermuxNativeModule : Module() {
         }
     }
 
-    private fun registerAndroidFonts(homeDir: File) {
-        // Fedlite already searches this font cache before requesting missing fonts.
-        val catalog = File(homeDir, ".fedlite/fonts/android-system")
+    private fun registerAndroidFonts(dataDir: File) {
+        val catalog = File(dataDir, "fonts/android-system")
         val extensions = setOf("ttf", "otf", "ttc", "otc")
         for (partition in listOf("system", "product", "system_ext")) {
             val source = File("/$partition/fonts")

@@ -39,7 +39,7 @@ Image search defaults to Openverse. For Google Images, choose it in Settings and
 - Use the mode pill beside Send to control what agents can do. Chats start in **Safe** mode. Raise permissions when you want an agent to make changes or run commands.
 - In **Inner Life**, inspect an agent’s mood, drives, and relationships when those features are enabled. Use **MCP Servers** to connect additional tools.
 - Hold a tool row to expand one level. Tap it to collapse one level. Consecutive finished calls to the same tool by the same agent show a count and any failures in compact view, including in saved chats.
-- With a hardware keyboard, Mobile uses the same function keys as Fedlite. Use **F6** to cycle views and hold **F12** to dictate. The colored indicators beside Send show background contractors and chats. A spinning ring shows running work, and a dashed ring marks queued work or a request waiting for you.
+- With a hardware keyboard, Mobile uses the same function keys as FEDERaiDE. Use **F6** to cycle views and hold **F12** to dictate. The colored indicators beside Send show background contractors and chats. A spinning ring shows running work, and a dashed ring marks queued work or a request waiting for you.
 
 ## Search past conversations
 
@@ -91,16 +91,16 @@ Tap the sun or moon to switch between light and dark. Hold it to open **Appearan
 
 ## Your workspace and credentials
 
-The app starts in `~/FedLiteWorkspace`. You can browse an existing `~/FederateWorkspace` in the IDE. The keyring stores credentials locally. When you use a remote chat or voice provider, that provider receives the content needed for the request.
+The app starts in `~/FederaideDefaultWorkspace` on new installs. Existing teams keep their workspace paths. Their keyring stays under `~/.fedlite`. New installs store settings under `~/.federaide/core`. You can browse an existing `~/FederateWorkspace` in the IDE. The keyring stores credentials locally. When you use a remote chat or voice provider, that provider receives the content needed for the request.
 
 [Build and maintenance guide](docs/DEVELOPMENT.md)
 
 
 ### Active skills and team secrets
 
-Use **/skills** to list the selected agent’s executable skills and passive playbooks. The agent can stage, test, register, and maintain active skills through Fedlite in SEMI-AUTO or FULL-AUTO mode.
+Use **/skills** to list the selected agent’s executable skills and passive playbooks. The agent can stage, test, register, and maintain active skills through FEDERaiDE in SEMI-AUTO or FULL-AUTO mode.
 
-Use **/secrets** to add or replace a value by mnemonic, delete one entry, or purge the current team’s entries. Use **%mnemonic%** in skill arguments. Fedlite stores the values in the keyring and redacts them from model requests.
+Use **/secrets** to add or replace a value by mnemonic, delete one entry, or purge the current team’s entries. Use **%mnemonic%** in skill arguments. FEDERaiDE stores the values in the keyring and redacts them from model requests.
 
 ## Release version
 
