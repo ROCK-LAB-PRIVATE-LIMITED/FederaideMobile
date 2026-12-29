@@ -62,8 +62,19 @@ func TestFedliteCountdownHooksEmitDeadlines(t *testing.T) {
 	hooks.OnLog("Rita", "Throttling search to prevent abuse (sleeping 7s)")
 	hooks.OnLog("Rita", "Searching for: test")
 	retry := &react.ProviderRetry{Agent: "Rita", Reason: "rate limit", Deadline: time.Now().Add(time.Minute), Attempt: 2, Total: 3}
-	hooks.OnProviderRetry(retry, true)
-	hooks.OnProviderRetry(retry, false)
+	b, _ := automationTestBridge(t)
+	hooks.scopeSession = b.engine.Sessions.CurrentSessionID
+	scoped := react.ScopeHooks(&hooks, b.engine.Sessions.Scope()).(interface {
+		OnProviderRetry(*react.ProviderRetry, bool)
+		OnAgentActivity(string, string)
+	})
+	scoped.OnProviderRetry(retry, true)
+	scoped.OnProviderRetry(retry, false)
+	scoped.OnAgentActivity("Rita", "compression")
+	scoped.OnAgentActivity("Rita", "")
+	if len(events) != 8 || events[6]["type"] != "agent_activity" || events[6]["phase"] != "compression" || events[7]["phase"] != "" {
+		t.Fatalf("activity: %v", events)
+	}
 	if events[0]["type"] != "tool_wait" || events[0]["kind"] != "terminal" || events[0]["deadline"].(int64) <= time.Now().UnixMilli() {
 		t.Fatalf("terminal wait: %v", events[0])
 	}

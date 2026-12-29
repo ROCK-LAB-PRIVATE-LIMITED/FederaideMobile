@@ -135,6 +135,9 @@ func TestIDEGitDelegatesRepositoryAndKeepsRemoteCredentialsPrivate(t *testing.T)
 	const pat = "private-git-token"
 	saved := run(request{Operation: "remote_save", Git: ideGitInput{Remote: origin, Username: username, PAT: pat}})
 	settings := run(request{Operation: "remote_settings"})
+	if settings["remote"].(event)["managed"] != false || saved["snapshot"].(gitrepo.Snapshot).ManagedRemote {
+		t.Fatal("ordinary repository should display its remote")
+	}
 	if settings["remote"].(event)["has_pat"] != true {
 		t.Fatal("PAT presence missing")
 	}

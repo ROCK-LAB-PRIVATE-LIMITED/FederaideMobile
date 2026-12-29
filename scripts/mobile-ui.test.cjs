@@ -1235,6 +1235,17 @@ test('IDE Git keeps its own panel and hands remote credentials to native UI', ()
         assert.deepEqual(rows(), ['edited.txt', 'new.txt']);
         assert.equal(gitTabs.children.length, 4);
         gitTabs.children[3].onclick();
+        assert.ok(gitBody.children.some(node => node.textContent === 'https://example.invalid/repo'));
+        gitBody.children.find(node => node.textContent === gitLabel('push')).onclick();
+        assert.match(document.getElementById('ide-confirm-text').textContent, /example.invalid/);
+        dismissIDEConfirm();
+        gitView.snapshot.ManagedRemote = true;
+        renderIDEGit();
+        assert.ok(!gitBody.children.some(node => node.textContent?.includes('example.invalid')));
+        gitBody.children.find(node => node.textContent === gitLabel('push')).onclick();
+        assert.match(document.getElementById('ide-confirm-text').textContent, /origin/);
+        assert.doesNotMatch(document.getElementById('ide-confirm-text').textContent, /example.invalid/);
+        dismissIDEConfirm();
         gitBody.children.find(node => node.textContent === 'Configure origin').onclick();
         receiveIDE({ ok: true, value: requests.at(-1).value,
             remote: { url: 'https://example.invalid/repo', has_pat: true } });
@@ -1318,6 +1329,12 @@ test('browser OAuth opens the loopback URL without asking for a device code', ()
 
         const [chat] = webEvents({ ...local, in_chat: true });
         assert.equal(chat.type, 'oauth_browser');
+        for (const ok of [true, false]) {
+            const result = { type: 'oauth_result', ok, in_chat: true };
+            assert.equal(webEvents(result)[0].type, 'oauth_chat_result');
+            assert.equal(webEvents(result)[0].ok, ok);
+            assert.equal(webEvents({ ...result, in_chat: false })[0].type, 'chatgpt_oauth_status');
+        }
         assert.equal(chat.url, local.url);
 
         const [device] = webEvents({ ...local, user_code: 'ABCD-1234', in_chat: true });
@@ -2598,7 +2615,7 @@ test('header, no-memory toggle and drawer restore the attached welcome screen', 
             ? null : lookup(id);
         Object.defineProperty(chatContainer, 'innerHTML', { set() { this.replaceChildren(); } });
         let isChatEmpty = false, isNoMemorySession = false;
-        const activeAgentMessages = new Map(), workingAgentsMap = new Map(), workingIndicator = new Element();
+        const activeAgentMessages = new Map(), workingAgentsMap = new Map(), agentActivities = new Map(), workingIndicator = new Element();
         function updateNewChatButtonState() {}
         function clearLiteActivity() {}
         function stopReactorAnimation() {}
@@ -3013,4 +3030,109 @@ test('live reasoning stays separate for concurrent agents, answers and tools', (
         setThinkingMode('compact');
         assert.ok(!a.open && !a.hidden);
     `);
+});
+
+test('OAuth completion closes only its own waiting dialog and leaves failures readable', () => {
+    const evaluate = surface('liteBridge');
+    const app = read('App.js');
+    const handler = app.slice(app.indexOf('case "oauth_chat_result":'), app.indexOf('case "oauth_browser":'));
+    evaluate(`function receive(msg) { switch (msg.type) { ${handler} } }
+        const modal = document.getElementById('command-output-modal');
+        modal.style.display = 'flex';
+        modal.dataset.owner = 'oauth';
+        const result = ok => webEvents({ type: 'oauth_result', in_chat: true, ok })[0];
+        receive(result(true));
+        assert.equal(modal.style.display, 'none');
+        assert.equal(notifications.pop(), result(true).content);
+        modal.style.display = 'flex';
+        receive(result(true));
+        assert.equal(modal.style.display, 'flex');
+        modal.dataset.owner = 'oauth';
+        receive(result(false));
+        assert.equal(modal.style.display, 'flex');
+        assert.equal(document.getElementById('command-output-content').textContent, result(false).content);
+    `);
+});
+
+test('preparation spinner survives parallel activity and clears without a synthetic turn', () => {
+    const evaluate = surface();
+    const app = read('App.js');
+    const handler = app.slice(app.indexOf('case "agent_activity":'), app.indexOf('case "spinner":'));
+    const render = app.slice(app.indexOf('function renderWorkingAgents()'), app.indexOf('function sendUIHaptic('));
+    evaluate(`const agentActivities = new Map(), workingAgentsMap = new Map(), agentPhaseLabels = {compression:'Compressing', oauth_refresh:'Refreshing'};
+        const workingIndicator = new Element(), workingText = new Element(), getAgentColor = () => '#fff';
+        function startReactorAnimation() {}
+        function stopReactorAnimation() {}
+        ${render.replace(/\$\{scriptText\([^)]+\)\}/g, '"working"')}
+        function receive(agent, phase) { const msg = {agent, phase}; switch ('agent_activity') { ${handler} } }
+        receive('Rita','compression');
+        receive('Leo','oauth_refresh');
+        assert.equal(workingIndicator.style.display,'flex');
+        assert.match(workingText.textContent,/Rita · Compressing.*Leo · Refreshing/);
+        receive('Rita','');
+        assert.equal(workingText.textContent,'Leo · Refreshing');
+        receive('Leo','');
+        assert.equal(workingIndicator.style.display,'none');
+        assert.equal(workingAgentsMap.size,0);
+    `);
+});
+
+test('shared composer masks only direct credential arguments', () => {
+    const evaluate = surface('liteCommands');
+    evaluate('const setAppearanceTheme = () => {};');
+    evaluate(evaluate('liteCommands()'));
+    evaluate(`
+        for (const prefix of ['/edit api_key ', '/EDIT Rita api_key ', '/edit backup_api_key ',
+                '/edit Rita backup_api_key ', '/settings embedding_api_key ', '/voice key ', '/team git ', '/team relay ', '/settings mesh_relay_url ']) {
+            assert.equal(maskedCredentialCommand(prefix), '');
+            assert.equal(maskedCredentialCommand(prefix + 'a'), prefix + '•');
+            assert.equal(maskedCredentialCommand(prefix + 'abc-def'), prefix + '•••••••');
+        }
+        for (const prefix of ['/mcp add server ', '/edit base_url ', '/oauth ', '/edit apikey ', 'example /edit api_key ']) {
+            assert.equal(maskedCredentialCommand(prefix + 'plain'), '');
+        }
+    `);
+});
+
+test('credential preview clears on deletion and rejected inline submission', () => {
+    const evaluate = surface('liteCommands');
+    evaluate(`const setAppearanceTheme = () => {}, cachedAgents = [], renderSuggestions = () => {};
+        chatInput.style = {};
+        chatInput.classList = new Element().classList;
+        chatInput.addEventListener = () => {};
+        chatInput.scrollHeight = 24;`);
+    evaluate(evaluate('liteCommands()'));
+    const app = read('App.js');
+    evaluate(app.slice(app.indexOf('const credentialPreview ='), app.indexOf('function setPromptText(')));
+    evaluate(`
+        const command = '/edit api_key abc-def';
+        chatInput.value = command;
+        adjustTextareaHeight();
+        assert.equal(chatInput.value, command);
+        assert.equal(credentialPreview.value, '/edit api_key •••••••');
+        assert.equal(chatInput.classList.contains('masked-command'), true);
+        chatInput.value = '/edit api_key ';
+        adjustTextareaHeight();
+        assert.equal(credentialPreview.hidden, true);
+        assert.equal(chatInput.classList.contains('masked-command'), false);
+        chatInput.value = command;
+        adjustTextareaHeight();
+        assert.equal(runSlashCommand(command), true);
+        assert.equal(chatInput.value, '');
+        assert.equal(credentialPreview.value, '');
+        assert.equal(credentialPreview.hidden, true);
+        assert.equal(requests.length, 0);
+    `);
+});
+
+test('team, workspace, relay and native IDE credential fields stay masked', () => {
+    const app = read('App.js');
+    for (const id of ['Remote', 'GitUser', 'GitPAT', 'WorkspaceRemote', 'WorkspaceUser', 'WorkspacePAT',
+        'Relay', 'RelayUser', 'RelayPAT', 'Seed']) {
+        assert.match(app, new RegExp('<input[^>]*type="password"[^>]*id="team-' + id + '"'));
+    }
+    for (const field of ['gitRemoteForm.url', 'gitRemoteForm.username', 'gitPAT']) {
+        const input = app.split('<TextInput').find(chunk => chunk.split('/>')[0].includes('value={' + field + '}'));
+        assert.ok(input?.split('/>')[0].includes(field === 'gitPAT' ? 'secureTextEntry ' : 'secureTextEntry={gitRemoteForm.managed}'), field);
+    }
 });

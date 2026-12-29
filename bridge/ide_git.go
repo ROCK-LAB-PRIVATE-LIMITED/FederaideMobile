@@ -185,7 +185,7 @@ func (b *bridge) ideGit(req request) event {
 			return failure("ide_git_remote_failed", nil)
 		}
 		if req.Operation == "remote_settings" {
-			result["remote"] = event{"url": settings.URL, "has_username": settings.Username != "", "has_pat": settings.HasPAT}
+			result["remote"] = event{"url": settings.URL, "managed": repo.ManagedRemote(), "has_username": settings.Username != "", "has_pat": settings.HasPAT}
 			return result
 		}
 		if input.BaseRemote != settings.URL {

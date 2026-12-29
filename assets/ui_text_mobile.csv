@@ -2835,3 +2835,6 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "attachment_max_lines","Lines per &file (0 for unlimited outside iSH)","প্রতি &file-এ লাইন (iSH ছাড়া ০ মানে সীমাহীন)","प्रति &file पंक्तियाँ (iSH के बाहर 0 असीमित)"
 "attachment_max_kb","Total text attachments per prompt (KiB)","প্রতি বার্তায় মোট পাঠ্য সংযুক্তি (KiB)","प्रति संदेश कुल पाठ संलग्नक (KiB)"
 "attachment_folder_max_kb","Text per &folder (KiB)","প্রতি &folder-এ পাঠ্য (KiB)","प्रति &folder पाठ (KiB)"
+"activity_compression","Compressing chat history","চ্যাটের ইতিহাস সংক্ষিপ্ত করা হচ্ছে","चैट का इतिहास संक्षिप्त किया जा रहा है"
+"activity_oauth_refresh","Refreshing OAuth token","OAuth টোকেন নবায়ন করা হচ্ছে","OAuth टोकन रीफ़्रेश हो रहा है"
+"activity_backstories","Preparing team backstories","দলের সদস্যদের পটভূমি প্রস্তুত করা হচ্ছে","टीम के सदस्यों की पृष्ठभूमि तैयार हो रही है"

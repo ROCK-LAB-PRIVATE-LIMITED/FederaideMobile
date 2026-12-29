@@ -64,7 +64,9 @@ type bridgeTurnHooks interface {
 	OnToolPreview(string, string, string)
 }
 
-type scopedBridgeHooks struct {
+type scopedBridgeHooks struct{ *sessionEvents }
+
+type sessionEvents struct {
 	bridgeTurnHooks
 	owner   *bridgeHooks
 	session *session.SessionManager
@@ -74,10 +76,27 @@ func (h *bridgeHooks) ForSession(sm *session.SessionManager) react.Hooks {
 	// Apply Fedlite's normal event guards, then expose the foreground
 	// scheduling hook, which is outside the core Hooks interface.
 	scoped := react.ScopeHooks(struct{ bridgeTurnHooks }{h}, sm)
+	events := &sessionEvents{bridgeTurnHooks: scoped.(bridgeTurnHooks), owner: h, session: sm}
 	if h.scopeSession == nil {
-		return scoped
+		return events
 	}
-	return &scopedBridgeHooks{bridgeTurnHooks: scoped.(bridgeTurnHooks), owner: h, session: sm}
+	return &scopedBridgeHooks{events}
+}
+
+func (h *sessionEvents) OnProviderRetry(retry *react.ProviderRetry, waiting bool) {
+	if h.session.IsCurrent() {
+		h.owner.OnProviderRetry(retry, waiting)
+	}
+}
+
+func (h *sessionEvents) OnAgentActivity(agent, phase string) {
+	if h.session.IsCurrent() {
+		h.owner.OnAgentActivity(agent, phase)
+	}
+}
+
+func (h *bridgeHooks) OnAgentActivity(agent, phase string) {
+	h.emit(event{"type": "agent_activity", "agent": agent, "phase": phase})
 }
 
 func (h *scopedBridgeHooks) ProposeSchedule(ctx context.Context, agent, prompt string, start time.Time, repeat string) bool {
