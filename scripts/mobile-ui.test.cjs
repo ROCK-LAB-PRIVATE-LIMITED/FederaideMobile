@@ -2882,7 +2882,14 @@ test('slash suggestions use acknowledged settings and the named agent in each la
         evaluate(evaluate('liteCommands()'));
         evaluate(`
             const lookup = (text, name) => slashSuggestions(text).matches.find(item => item.match === name+' ');
-            rememberSlashSettings({interrupt_mode:'immediate',chat_width_percent:80,embedding_api_key:'PRIVATE'});
+            rememberSlashSettings({interrupt_mode:'immediate',chat_width_percent:80,embedding_api_key:'PRIVATE',attachment_max_lines:0,attachment_max_kb:2048,attachment_folder_max_kb:300});
+            for (const [key,n] of Object.entries({attachment_max_lines:0,attachment_max_kb:2048,attachment_folder_max_kb:300})) {
+                assert.equal(lookup('/settings '+key+' ',String(n)).current,true);
+                applySlashSetting(key+' '+n);
+                assert.deepEqual(requests.at(-1).settings,{[key]:n});
+                assert.equal(applySlashSetting(key+' -1'),false);
+            }
+            assert.equal(applySlashSetting('attachment_max_kb 0'),false);
             assert.ok(lookup('/settings ', 'interrupt_mode').desc.includes(catalog['${lang}'].current_s.replace('%s','immediate')));
             assert.equal(lookup('/settings interrupt_mode ', 'immediate').current,true);
             assert.equal(lookup('/settings interrupt_mode ', 'steer').current,false);

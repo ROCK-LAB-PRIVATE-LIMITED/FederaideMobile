@@ -2832,3 +2832,6 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "mobile_affect_position","Emotional readout placement","আবেগের অবস্থান","भावनात्मक स्थिति का स्थान"
 "mobile_affect_prefix","Prefix · before input","শুরুতে · ইনপুটের আগে","शुरुआत · इनपुट से पहले"
 "mobile_affect_suffix","Suffix · after input","শেষে · ইনপুটের পরে","अंत · इनपुट के बाद"
+"attachment_max_lines","Lines per &file (0 for unlimited outside iSH)","প্রতি &file-এ লাইন (iSH ছাড়া ০ মানে সীমাহীন)","प्रति &file पंक्तियाँ (iSH के बाहर 0 असीमित)"
+"attachment_max_kb","Total text attachments per prompt (KiB)","প্রতি বার্তায় মোট পাঠ্য সংযুক্তি (KiB)","प्रति संदेश कुल पाठ संलग्नक (KiB)"
+"attachment_folder_max_kb","Text per &folder (KiB)","প্রতি &folder-এ পাঠ্য (KiB)","प्रति &folder पाठ (KiB)"
