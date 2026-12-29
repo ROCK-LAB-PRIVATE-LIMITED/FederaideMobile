@@ -44,7 +44,7 @@ if [[ -n "${FEDLITE_SOURCE_REPO:-}" ]]; then
     FEDLITE_SOURCE_REPO=$(cd "$FEDLITE_SOURCE_REPO" && pwd)
     export FEDLITE_SOURCE_REPO
 else
-    lite_version=$(<"$root/bridge/federaide-lite.version")
+    lite_version=$(node "$root/scripts/release-version.cjs" core)
     if [[ -d "$root/../federaide" ]] &&
         git -C "$root/../federaide" cat-file -e "refs/tags/$lite_version^{commit}" 2>/dev/null; then
         export FEDLITE_SOURCE_REPO="$root/../federaide"
@@ -75,7 +75,7 @@ native_key=$(
     {
         printf '%s\n' "$FEDERAIDE_ANDROID_ABI" "$ANDROID_HOME" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_CC:-}"
         if [[ -n "${FEDLITE_SOURCE_REPO:-}" ]]; then
-            lite_version=$(<bridge/federaide-lite.version)
+            lite_version=$(node scripts/release-version.cjs core)
             git -C "$FEDLITE_SOURCE_REPO" rev-parse --verify "refs/tags/$lite_version^{commit}"
         fi
         git hash-object VERSION scripts/release-version.cjs app.json app.config.js package.json package-lock.json plugins/*.js assets/*.png bridge/* \

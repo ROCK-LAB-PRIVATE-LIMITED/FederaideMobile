@@ -81,7 +81,7 @@ run the UI tests and check the affected surface in all three languages.
 
 ## Building and checking changes
 
-- `bridge/federaide-lite.version` is the release pin for CI and local builds.
+- The `core` field in `VERSION` is the release pin for CI and local builds.
   `scripts/build-lite-bridge.sh` archives that exact tag and stages the
   downstream bridge inside the upstream Go module. Use a local tagged clone
   via `FEDLITE_SOURCE_REPO` when available. Never build against a moving branch.

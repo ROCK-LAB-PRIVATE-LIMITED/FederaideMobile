@@ -104,4 +104,13 @@ Use **/secrets** to add or replace a value by mnemonic, delete one entry, or pur
 
 ## Release version
 
-To bump the app, edit only the root `VERSION` file using `vMAJOR.MINOR.PATCH`. Expo and the release workflow read it directly. The core dependency stays pinned separately in `bridge/federaide-lite.version`.
+Edit the root `VERSION` file to set the app release and its dependencies. Keep the leading `v` on every tag.
+
+```json
+{
+  "app": "v1.1.72",
+  "core": "v3.0.59"
+}
+```
+
+Expo and CI use `app` for the Android release. The bridge builds against the published `core` tag.

@@ -2,9 +2,9 @@
 set -euo pipefail
 
 app_root=$(cd "$(dirname "$0")/.." && pwd)
-version=$(<"$app_root/bridge/federaide-lite.version")
+version=$(node "$app_root/scripts/release-version.cjs" core)
 if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Expected an upstream release tag (vMAJOR.MINOR.PATCH) in bridge/federaide-lite.version." >&2
+    echo "Expected an upstream release tag (vMAJOR.MINOR.PATCH) in VERSION." >&2
     exit 1
 fi
 tag="refs/tags/$version"
