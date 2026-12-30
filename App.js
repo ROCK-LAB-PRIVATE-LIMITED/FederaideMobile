@@ -754,7 +754,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             flex: none; display: grid; place-items: center; color: var(--brand-teal);
             background: var(--bg-card); width: 2.45rem; height: 2.45rem; border-radius: 30%;
         }
-        #starter-game .starter-icon { color: var(--theme-secondary); }
+        #starter-game .starter-icon, #starter-guide .starter-icon { color: var(--theme-secondary); }
         .starter-pick strong { display: block; font-size: .96rem; }
         .starter-example { display: block; color: var(--text-muted); margin-top: .25rem; font-size: .88rem; line-height: 1.45; }
 

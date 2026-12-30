@@ -2559,9 +2559,9 @@ test('fresh chats rotate paired greetings and editable ideas in every language',
         const run = surface('freshChat');
         run("setUILanguage('" + language + "')");
         const markup = run('freshChatMarkup()');
-        assert.equal(markup.match(/class="starter-card"/g).length, 2);
+        assert.equal(markup.match(/class="starter-card"/g).length, 4);
         assert.match(markup, /id="welcome-hero">\s*<h1 id="starter-title"><\/h1>\s*<p id="starter-subtitle"><\/p>/);
-        assert.equal(markup.match(/<button /g).length, 2);
+        assert.equal(markup.match(/<button /g).length, 4);
         assert.ok(markup.includes(catalog[language].mobile_starter_make_game));
         run(`
             Object.assign(chatInput, { value: '', focus() {}, dispatchEvent() {} });
@@ -2579,10 +2579,14 @@ test('fresh chats rotate paired greetings and editable ideas in every language',
             run('refreshFreshChat()');
         }
         assert.equal(titles.size, 10);
-        for (const kind of ['research', 'game']) {
+        for (const kind of ['research', 'game', 'programming', 'guide']) {
             const ideas = new Set();
             for (let i = 0; i < 10; i++) {
                 const idea = run(`starter('${kind}-idea').textContent`);
+                if (kind === 'programming') {
+                    assert.match(idea, /Python|Go|Rust|C/);
+                    assert.doesNotMatch(idea, /java|html|typescript/i);
+                }
                 ideas.add(idea);
                 run(`starter('${kind}').onclick()`);
                 assert.equal(run('chatInput.value'), catalog[language]['mobile_starter_' + kind + '_prompt'].replace('{idea}', idea));
@@ -2590,7 +2594,8 @@ test('fresh chats rotate paired greetings and editable ideas in every language',
                 run('refreshFreshChat()');
             }
             assert.equal(ideas.size, 10);
-            assert.match(run('chatInput.value'), kind === 'game' ? /HTML.*JavaScript.*index\.html/ : /perform_research/);
+            if (kind === 'guide') assert.match(run('chatInput.value'), /federaide.rocklab.in\/manual.html/);
+            if (kind === 'research' || kind === 'game') assert.match(run('chatInput.value'), kind === 'game' ? /HTML.*JavaScript.*index\.html/ : /perform_research/);
         }
         run("chatInput.value = 'draft'; starter('game').onclick()");
         assert.match(run('chatInput.value'), /^draft\n\n/);
@@ -2638,7 +2643,7 @@ test('header, no-memory toggle and drawer restore the attached welcome screen', 
                 welcomeHero.style.display = 'none';
                 chatContainer.appendChild(new Element());
             }
-            const fields = ['starter-title', 'starter-research-idea', 'starter-game-idea'];
+            const fields = ['starter-title', 'starter-research-idea', 'starter-game-idea', 'starter-programming-idea', 'starter-guide-idea'];
             const before = fields.map(id => document.getElementById(id).textContent);
             document.getElementById('btn-' + button + '-new-chat').onclick();
             const request = requests.pop();
