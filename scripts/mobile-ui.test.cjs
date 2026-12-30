@@ -1468,6 +1468,15 @@ test('Teams shows presence as a placeholder and only submits newly entered crede
         assert.equal(reply[0].type, 'teams_data');
         assert.ok(reply[0].error);
         assert.ok(!JSON.stringify(reply).includes('replacement-token'));
+        const [roster] = webEvents({type:'response',action:'team_operation',operation:'peers',
+            ok:true,editing_team:{peers:['Terminal']}});
+        assert.equal(roster.operation,'peers');
+        assert.equal(roster.editing_team.peers[0],'Terminal');
+        for (const code of ['relay_refresh_failed','relay_publish_failed']) {
+            const [failed] = webEvents({type:'response',action:'team_operation',ok:false,code,detail:'replacement-token'});
+            assert.ok(failed.error);
+            assert.ok(!JSON.stringify(failed).includes('replacement-token'));
+        }
     `);
 });
 

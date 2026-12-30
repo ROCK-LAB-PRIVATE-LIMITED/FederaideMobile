@@ -294,18 +294,29 @@ func (b *bridge) teamOperation(req request) event {
 				return failure("workspace_git_failed", nil)
 			}
 			ok = true
-		case "peers":
-			ok = mesh.SyncRelayRepo(e.Paths, e.Keystore, req.Path, onAlert)
-		case "publish":
+		case "peers", "publish":
+			if url, _ := mesh.RelayRemote(e.Paths, nil, req.Path); url == "" {
+				return failure("relay_missing", nil)
+			}
+			if req.Operation == "peers" {
+				if !mesh.SyncRelayRepo(e.Paths, e.Keystore, req.Path, onAlert) {
+					return failure("relay_refresh_failed", nil)
+				}
+				ok = true
+				break
+			}
 			name := team["name"].(string)
 			if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
 				return failure("invalid_team", nil)
 			}
 			identity, err := readTeamIdentity(req.Path)
 			if err != nil {
-				return failure("team_operation_failed", nil)
+				return failure("relay_identity_failed", nil)
 			}
 			ok = mesh.PublishTeamManifest(e.Paths, e.Keystore, name, identity, req.Path, "", onAlert)
+			if !ok {
+				return failure("relay_publish_failed", nil)
+			}
 		case "pull", "push", "sync", "keep_local", "keep_remote":
 			action := req.Operation
 			var expected, conflict *teamgit.Conflict
@@ -356,7 +367,7 @@ func (b *bridge) teamOperation(req request) event {
 		if !ok {
 			return failure("team_operation_failed", nil)
 		}
-		return event{"ok": true, "teams": teams, "editing_team": b.teamDetails(team)}
+		return event{"ok": true, "operation": req.Operation, "teams": teams, "editing_team": b.teamDetails(team)}
 	}
 	return failure("invalid_team", nil)
 }

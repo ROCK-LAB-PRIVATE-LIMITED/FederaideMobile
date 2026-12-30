@@ -4545,7 +4545,15 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         if (msg.activated) document.getElementById('teams-modal').style.display = 'none';
                         if (msg.action !== 'get_teams') {
                             renderTeamsUI(msg);
-                            document.getElementById('team-feedback').textContent = msg.action === 'edit_team' ? '' : ${scriptText("mobile_team_done")};
+                            const feedback = document.getElementById('team-feedback');
+                            if (msg.operation === 'peers' || msg.operation === 'publish') {
+                                const count = msg.editing_team?.peers?.length || 0;
+                                feedback.textContent = formatMobileText(msg.operation === 'publish'
+                                    ? ${scriptText('mobile_relay_published')} : ${scriptText('mobile_relay_refreshed')}, {count});
+                                document.getElementById('team-peer-list').scrollIntoView({block:'nearest'});
+                            } else {
+                                feedback.textContent = msg.action === 'edit_team' ? '' : ${scriptText("mobile_team_done")};
+                            }
                         }
                         break;
 
