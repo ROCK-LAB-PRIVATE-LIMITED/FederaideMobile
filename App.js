@@ -1812,7 +1812,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                         <div class="composer-picker">
                             <div class="model-selector-pill" id="btn-header-agent-pill" title="${htmlText("mobile_select_agent")}">
                                 <span class="agent-dot" id="header-agent-dot"></span>
-                                <span id="header-agent-name">${htmlText("mobile_rita")}</span>
+                                <span id="header-agent-name">…</span>
                                 <span style="font-size: 0.65rem; color: var(--text-dim);">▾</span>
                             </div>
 
@@ -2436,7 +2436,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                 </div>
                 <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px;">
                     <span style="font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">${htmlText("mobile_active_team")}</span>
-                    <span id="active-team-header-pill" class="badge-pill" style="border: 1px solid var(--brand-teal); color: var(--brand-teal); font-size: 0.72rem; text-transform: uppercase;">${htmlText("mobile_default")}</span>
+                    <span id="active-team-header-pill" class="badge-pill" style="border: 1px solid var(--brand-teal); color: var(--brand-teal); font-size: 0.72rem; text-transform: uppercase;">…</span>
                 </div>
             </div>
 
@@ -3036,7 +3036,7 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         let cachedUserName = localStorage.getItem("federaide-username") || '';
         let cachedUserColor = localStorage.getItem("federaide-usercolor") || "#dda0dd";
         let cachedAgents = [];
-        let activeAgentName = "Rita";
+        let activeAgentName = "";
         let defaultAgentName = null;
         let cachedSessions = [];
         let showAllSessions = false;
@@ -3192,7 +3192,19 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         document.addEventListener('pointerdown', pressFeedback, true);
         document.addEventListener('click', event => { if (!event.detail) pressFeedback(event); }, true);
 
+        let teamSwitchTimer;
         function sendToBridge(payload) {
+            if (payload.action === 'switch_team') {
+                if (teamSwitchTimer) return;
+                teamSwitchTimer = setTimeout(() => {
+                    showNotice(${scriptText('mobile_team_waiting')});
+                    teamSwitchTimer = setTimeout(() => {
+                        teamSwitchTimer = null;
+                        showNotice(${scriptText('mobile_team_no_reply')});
+                        sendToBridge({ action: 'get_teams' });
+                    }, 18000);
+                }, 2000);
+            }
             window.electronAPI.sendToBridge(payload);
         }
 
@@ -3421,26 +3433,28 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             }
         }, { passive: false });
 
-        function renderTeamDropdown(filter) {
+        // A refresh can arrive between pointerdown and click. Keep live rows
+        // attached unless the actual roster or active team changed.
+        function updateTeamRoster(teams) {
+            if (!Array.isArray(teams)) return;
+            const unchanged = teams.length === cachedTeams.length && teams.every((team, i) =>
+                team.path === cachedTeams[i].path && team.name === cachedTeams[i].name &&
+                team.is_active === cachedTeams[i].is_active);
+            const list = document.getElementById('dropdown-teams-list');
+            if (unchanged && list.childElementCount) return;
+            cachedTeams = teams;
+            renderTeamDropdown();
+            renderRegisteredTeams();
+        }
+
+        function renderTeamDropdown() {
             const listEl = document.getElementById('dropdown-teams-list');
-            if (!listEl) return;
-            listEl.innerHTML = '';
-            const q = (filter || '').toLowerCase().trim();
-            const teamsList = (cachedTeams && cachedTeams.length > 0)
-                ? cachedTeams
-                : [{ name: ${scriptText("mobile_lite_default_team")}, path: chatWorkspace, is_active: true }];
-
-            const filtered = teamsList.filter(function(t) {
-                return (t.name || '').toLowerCase().includes(q) || (t.path || '').toLowerCase().includes(q);
-            });
-
-            if (filtered.length === 0) {
-                listEl.innerHTML = '<div style="color:var(--text-dim); font-size:0.8rem; padding:8px; text-align:center;"></div>';
-                listEl.firstElementChild.textContent = formatMobileText(${scriptText('mobile_lite_no_matching_teams')}, { filter: filter || '' });
+            listEl.replaceChildren();
+            if (!cachedTeams.length) {
+                listEl.textContent = ${scriptText('mobile_no_teams_registered')};
                 return;
             }
-
-            filtered.forEach(function(t) {
+            cachedTeams.forEach(function(t) {
                 const isActive = !!t.is_active;
                 const item = document.createElement('div');
                 item.className = 'dropdown-agent-item ' + (isActive ? 'active' : '');
@@ -3489,7 +3503,6 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                     teamDd.classList.toggle('open');
                     if (teamDd.classList.contains('open')) {
                         sendToBridge({ action: "get_teams" });
-                        renderTeamDropdown("");
                     }
                 }
             };
@@ -3739,18 +3752,12 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
 
         function openTeamsModal(targetPath = null) {
             resetTeamSecrets();
+            if (!cachedTeams.length) sendToBridge({ action: "get_teams" });
             sendToBridge({ action: "edit_team", path: targetPath || "", value: String(++teamEditSequence) });
             document.getElementById('teams-modal').style.display = 'flex';
         }
 
         function renderTeamsUI(data) {
-            cachedTeams = data.teams || [];
-            renderTeamDropdown("");
-
-            const listEl = document.getElementById('teams-list-container');
-            if (!listEl) return;
-            listEl.innerHTML = '';
-
             const edit = data.editing_team || {};
             editingTeamPath = edit.path || null;
             document.getElementById('team-path-hint').hidden = !editingTeamPath;
@@ -3768,10 +3775,6 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             teamCredentialPresence = edit.configured || {};
             resetTeamSecrets(teamCredentialPresence);
 
-            const activeTeam = cachedTeams.find(t => t.is_active) || cachedTeams[0] || { name: ${scriptText('mobile_lite_default_team')} };
-            const activeTeamLabel = document.getElementById('active-team-header-pill');
-            if (activeTeamLabel) activeTeamLabel.innerText = activeTeam.name;
-
             const titleEl = document.getElementById('team-form-title');
             if (titleEl) titleEl.innerText = edit.path ? (formatMobileText(${scriptText("mobile_editing_team_workspace_team")}, { team: edit.name })) : ${scriptText('mobile_create_new_team_workspace')};
 
@@ -3779,8 +3782,16 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
             document.getElementById('team-folder-input').value = edit.path || '';
             const saveLabel = document.getElementById('btn-save-team-label');
             if (saveLabel) saveLabel.innerText = edit.path ? ${scriptText("mobile_update_team")} : ${scriptText("mobile_save_team")};
+        }
 
-            const teams = data.teams || [];
+        function renderRegisteredTeams() {
+            const listEl = document.getElementById('teams-list-container');
+            listEl.replaceChildren();
+            const activeTeam = cachedTeams.find(t => t.is_active) || cachedTeams[0] || { name: ${scriptText('mobile_lite_default_team')} };
+            const activeTeamLabel = document.getElementById('active-team-header-pill');
+            if (activeTeamLabel) activeTeamLabel.innerText = activeTeam.name;
+
+            const teams = cachedTeams;
             if (teams.length === 0) {
                 listEl.innerHTML = '<div style="color:var(--text-dim); font-size:0.82rem; padding:12px; text-align:center; background:var(--bg-card); border-radius:8px;">${htmlText("mobile_no_teams_registered")}</div>';
                 return;
@@ -3807,8 +3818,6 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                     btnSw.style.cssText = 'padding: 4px 10px; font-size: 0.75rem; border-radius: 6px; border-color: var(--brand-teal); color: var(--brand-teal); font-weight: 600;';
                     btnSw.innerText = ${scriptText("mobile_switch")};
                     btnSw.onclick = () => {
-                        btnSw.classList.add('btn-action-busy');
-                        btnSw.innerText = '...';
                         sendToBridge({ action: "switch_team", path: t.path, name: t.name });
                         closeModals();
                     };
@@ -4049,6 +4058,10 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
         // --- IPC INCOMING DISPATCHER ---
         window.electronAPI.onBridgeMessage((msg) => {
             try {
+                if (msg.team_switch_complete) {
+                    clearTimeout(teamSwitchTimer);
+                    teamSwitchTimer = null;
+                }
                 switch (msg.type) {
                     case "init":
                         if (msg.session_token) sessionToken = msg.session_token;
@@ -4523,17 +4536,17 @@ const createClientHTML = (webViewToken = '', enableYouTube = Boolean(webViewToke
                                 showTeamAccessError(msg.error, false);
                                 break;
                             }
+                            if (msg.action === 'get_teams') showNotice(msg.error);
                             if (msg.git_missing) document.getElementById('team-install-git').hidden = false;
                             document.getElementById('team-feedback').textContent = msg.error;
                             break;
                         }
-                        cachedTeams = msg.teams || [];
+                        updateTeamRoster(msg.teams);
                         if (msg.activated) document.getElementById('teams-modal').style.display = 'none';
                         if (msg.action !== 'get_teams') {
                             renderTeamsUI(msg);
                             document.getElementById('team-feedback').textContent = msg.action === 'edit_team' ? '' : ${scriptText("mobile_team_done")};
                         }
-                        renderTeamDropdown("");
                         break;
 
                 }
@@ -5835,6 +5848,7 @@ export default function App() {
 
   const [isInitializing, setIsInitializing] = useState(true);
   const [initError, setInitError] = useState('');
+  const retryStartup = useRef(null);
   const [gitRemoteForm, setGitRemoteForm] = useState(null);
   const [scheduleAuth, setScheduleAuth] = useState(null);
   const [schedulePassword, setSchedulePassword] = useState('');
@@ -6166,10 +6180,12 @@ export default function App() {
     });
     showSessionBanner();
     let draftTimer;
-    let startupTimer;
+    let startupTimer, retryTimer;
     let startupRequestId;
     const clearStartupProbe = () => {
       clearTimeout(startupTimer);
+      clearTimeout(retryTimer);
+      retryStartup.current = null;
       startupRequestId = undefined;
     };
     const flushDrafts = () => {
@@ -6491,24 +6507,38 @@ export default function App() {
       setGitPAT('');
     });
 
-    async function start() {
+    async function start(restart = false) {
+      clearStartupProbe();
+      const id = String(++requestSequence.current);
+      startupRequestId = id;
+      const current = () => mounted && startupRequestId === id;
+      const probe = () => TermuxNative.sendToLite(JSON.stringify({ action: 'startup_status', id }));
+      setInitError('');
       try {
+        if (restart) {
+          await TermuxNative.stopUnresponsiveBridge();
+          if (!current()) return;
+        }
         const crash = await TermuxNative.getLastCrashLog();
         if (crash) addTermuxLog(crash, 'error');
         await TermuxNative.setupEnvironment();
-        if (!mounted) return;
+        if (!current()) return;
         startupTimer = setTimeout(() => {
-          console.warn('FEDERaiDE startup handshake timed out');
+          if (!current()) return;
+          retryStartup.current = () => { if (current()) void start(true); };
           setInitError(uiText('mobile_lite_startup_timeout'));
         }, 20000);
         await TermuxNative.startLiteBridge();
-        if (!mounted) return;
-        startupRequestId = String(++requestSequence.current);
-        await TermuxNative.sendToLite(JSON.stringify({ action: 'startup_status', id: startupRequestId }));
+        if (!current()) return;
+        // Only repeat the read-only handshake, never a team switch or unlock.
+        retryTimer = setTimeout(() => { if (current()) probe().catch(() => {}); }, 5000);
+        await probe();
       } catch (err) {
+        if (!current()) return;
         clearStartupProbe();
-        if (mounted) stopSessionBanner();
-        if (mounted) setInitError(uiText('mobile_initialization_failed_error', { error: err.message }));
+        stopSessionBanner();
+        retryStartup.current = () => { if (mounted && !startupRequestId) void start(true); };
+        setInitError(uiText('mobile_initialization_failed_error', { error: err.message }));
       }
     }
     start();
@@ -6872,9 +6902,20 @@ export default function App() {
             allowFileAccess={false}
           />
           {!!initError && (
-            <TouchableOpacity onPressIn={tapHaptic} style={styles.startupError} onPress={() => Alert.alert(initError, termuxLogs.slice(-8).map(log => log.message).join('\n'))}>
-              <Text style={styles.loadingText}>{initError}</Text>
-            </TouchableOpacity>
+            <View style={styles.startupError}>
+              {retryStartup.current && <TouchableOpacity onPressIn={tapHaptic} onPress={() => {
+                const retry = retryStartup.current;
+                Alert.alert(uiText('mobile_restart_engine'), uiText('mobile_restart_engine_confirm'), [
+                  { text: uiText('mobile_cancel'), style: 'cancel' },
+                  { text: uiText('mobile_restart_engine'), onPress: () => retry?.() },
+                ]);
+              }}>
+                <Text style={[styles.loadingText, {fontWeight: 'bold'}]}>{uiText('mobile_restart_engine')}</Text>
+              </TouchableOpacity>}
+              <TouchableOpacity onPressIn={tapHaptic} onPress={() => Alert.alert(initError, termuxLogs.slice(-8).map(log => log.message).join('\n'))}>
+                <Text style={styles.loadingText}>{initError}</Text>
+              </TouchableOpacity>
+            </View>
           )}
       </NativeModalMotion>
 

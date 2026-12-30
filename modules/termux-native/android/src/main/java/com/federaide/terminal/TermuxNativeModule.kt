@@ -53,8 +53,8 @@ import kotlin.concurrent.thread
 class TermuxNativeModule : Module() {
     private val bridgeExecutor = Executors.newSingleThreadExecutor()
     private val pdfExecutor = Executors.newSingleThreadExecutor()
-    private var bridgeProcess: Process? = null
-    private var bridgeInput: BufferedWriter? = null
+    @Volatile private var bridgeProcess: Process? = null
+    @Volatile private var bridgeInput: BufferedWriter? = null
     private val voiceAudio = VoiceAudio()
     private val deviceKeyring = DeviceKeyring()
     private val deviceAuthentication = DeviceAuthentication()
@@ -335,6 +335,30 @@ class TermuxNativeModule : Module() {
             }.start()
         }
 
+        // A wedged bridge may also have a blocked stdin writer. Recovery must
+        // run outside bridgeExecutor and only after explicit user confirmation.
+        AsyncFunction("stopUnresponsiveBridge") { promise: Promise ->
+            val old = bridgeProcess
+            thread {
+                try {
+                    if (old != null && old === bridgeProcess) {
+                        bridgeProcess = null
+                        bridgeInput = null
+                        old.destroy()
+                        if (!old.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                            old.destroyForcibly()
+                            if (!old.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
+                                throw IOException("Bridge did not stop")
+                            }
+                        }
+                    }
+                    promise.resolve(true)
+                } catch (e: Exception) {
+                    promise.reject("BRIDGE_STOP_ERROR", e.message, e)
+                }
+            }
+        }
+
         AsyncFunction("startLiteBridge") { promise: Promise ->
             bridgeExecutor.execute {
                 try {
@@ -396,12 +420,14 @@ class TermuxNativeModule : Module() {
                     Thread {
                         try {
                             process.inputStream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
-                                lines.forEach { sendEvent("onLiteMessage", mapOf("raw" to it)) }
+                                lines.forEach {
+                                    if (bridgeProcess === process) sendEvent("onLiteMessage", mapOf("raw" to it))
+                                }
                             }
                         } catch (_: IOException) {
                         } finally {
                             val code = process.waitFor()
-                            sendEvent("onLiteExit", mapOf("code" to code))
+                            if (bridgeProcess === process) sendEvent("onLiteExit", mapOf("code" to code))
                         }
                     }.start()
                     promise.resolve(true)

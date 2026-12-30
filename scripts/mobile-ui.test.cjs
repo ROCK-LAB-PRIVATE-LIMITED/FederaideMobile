@@ -75,7 +75,7 @@ function surface(...modules) {
         const requestAnimationFrame = () => {}, cancelAnimationFrame = () => {};
         const timers = new Map();
         let timerSequence = 0;
-        const setTimeout = fn => { timers.set(++timerSequence, fn); return timerSequence; };
+        const setTimeout = (fn, ms) => { timers.set(++timerSequence, Object.assign(fn, { ms })); return timerSequence; };
         const clearTimeout = id => { timers.delete(id); };
         const setInterval = setTimeout;
         const sendUIHaptic = hold => notifications.push({ hold });
@@ -3140,4 +3140,128 @@ test('team, workspace, relay and native IDE credential fields stay masked', () =
         const input = app.split('<TextInput').find(chunk => chunk.split('/>')[0].includes('value={' + field + '}'));
         assert.ok(input?.split('/>')[0].includes(field === 'gitPAT' ? 'secureTextEntry ' : 'secureTextEntry={gitRemoteForm.managed}'), field);
     }
+});
+
+test('team picker and registered teams keep tap targets through delayed refresh in every locale', () => {
+    const app = read('App.js');
+    const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+    const source = section('function updateTeamRoster(', 'const btnTeamPill =') +
+        section('function renderRegisteredTeams(', 'const teamFields =');
+    for (const lang of ['en', 'bn', 'hi']) {
+        const evaluate = surface('liteBridge');
+        evaluate(`setUILanguage('${lang}');
+            window.electronAPI = {escapeHtml: text => text};
+            let cachedTeams = [];
+            const closeAppearance = () => {};
+        `);
+        evaluate(evaluate('`' + source + '`'));
+        evaluate(`
+            const teams = [{ name: 'Default', path: '/a', is_active: true },
+                { name: 'বাংলা', path: '/b', is_active: false }];
+            const refresh = () => updateTeamRoster(webEvents({type:'response', action:'get_teams',
+                ok:true, teams: teams.map(t => ({...t}))})[0].teams);
+            refresh();
+            const picker = document.getElementById('dropdown-teams-list');
+            const cards = document.getElementById('teams-list-container');
+            assert.equal(picker.children.length, 2);
+            assert.equal(cards.children.length, 2);
+            const row = picker.children[1], card = cards.children[1];
+            refresh();
+            assert.equal(picker.children[1], row);
+            assert.equal(cards.children[1], card);
+            row.onclick({ stopPropagation() {} });
+            card.children[0].children[1].children[0].onclick();
+            assert.equal(requests.length, 2);
+            for (const request of requests) assert.deepEqual(requestForWebView(request),
+                {action:'switch_team', path:'/b', name:'বাংলা'});
+            teams[0].is_active = false;
+            teams[1].is_active = true;
+            refresh();
+            assert.equal(document.getElementById('active-team-header-pill').innerText, 'বাংলা');
+            assert.equal(cards.children[1].children[0].children[1].children[0].disabled, true);
+        `);
+    }
+});
+
+test('startup retries only the handshake, ignores superseded replies and requires consent to stop', async () => {
+    const app = read('App.js');
+    const block = (from, to) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)));
+    const evaluate = surface();
+    evaluate(`
+        let mounted = true, stops = 0, messageError = '', unlocked = false;
+        const requestSequence = {current:0}, retryStartup = {current:null};
+        const setInitError = value => { messageError = value; };
+        const TermuxNative = {
+            getLastCrashLog() {}, setupEnvironment() {}, startLiteBridge() {},
+            stopUnresponsiveBridge() { stops++; },
+            async sendToLite(line) { requests.push(JSON.parse(line)); }
+        };
+        ${block('let startupTimer, retryTimer;', 'const flushDrafts')}
+        ${block('async function start(restart = false)', '\n    start();')}
+        function reply(message) {
+            ${block("if (message.type === 'response' && message.action === 'startup_status')", 'if (!message.ok || message.protocol')}
+            unlocked = true;
+            setInitError('');
+            }
+        }
+        const fire = ms => { for (const [id,timer] of timers) if (timer.ms === ms) { timers.delete(id); timer(); } };
+        setUILanguage('bn');
+    `);
+    await evaluate('start()');
+    evaluate(`
+        fire(5000);
+        assert.deepEqual(requests, [{action:'startup_status',id:'1'},{action:'startup_status',id:'1'}]);
+        fire(20000);
+        assert.equal(messageError, catalog.bn.mobile_lite_startup_timeout);
+        assert.equal(stops,0);
+        const late = retryStartup.current;
+        reply({type:'response',action:'startup_status',id:'1'});
+        late();
+        assert.equal(stops,0);
+        assert.equal(messageError,'');
+        unlocked = false;
+    `);
+    await evaluate('start()');
+    evaluate('fire(20000); retryStartup.current()');
+    await tick();
+    evaluate(`
+        assert.equal(stops,1);
+        reply({type:'response',action:'startup_status',id:'2'});
+        assert.equal(unlocked,false);
+        reply({type:'response',action:'startup_status',id:'3'});
+        assert.equal(unlocked,true);
+        assert.equal(timers.size,0);
+    `);
+});
+
+test('delayed team switches show progress and never replay the switch', () => {
+    const app = read('App.js');
+    const evaluate = surface('liteBridge');
+    const send = app.slice(app.indexOf('let teamSwitchTimer;'), app.indexOf('function stripRichTags'));
+    const receive = app.slice(app.indexOf('if (msg.team_switch_complete)'), app.indexOf('switch (msg.type)', app.indexOf('if (msg.team_switch_complete)')));
+    evaluate(`
+        window.electronAPI = {sendToBridge: request => requests.push(request)};
+        const receive = msg => { ${receive} };
+        setUILanguage('bn');
+    `);
+    evaluate(evaluate('`' + send.replaceAll('sendToBridge(', 'sendTeamRequest(').replace('electronAPI.sendTeamRequest', 'electronAPI.sendToBridge') + '`'));
+    evaluate(`
+        const change = {action:'switch_team',path:'/b'};
+        sendTeamRequest(change);
+        sendTeamRequest(change);
+        assert.equal(requests.length,1);
+        timers.get(teamSwitchTimer)();
+        assert.equal(notifications.at(-1),catalog.bn.mobile_team_waiting);
+        receive(webEvents({type:'response',action:'switch_team',ok:true,cleared:true,status:{}})[0]);
+        assert.equal(teamSwitchTimer,null);
+        sendTeamRequest(change);
+        receive(webEvents({type:'response',action:'switch_team',ok:false,code:'engine_busy'})[0]);
+        assert.equal(teamSwitchTimer,null);
+        sendTeamRequest(change);
+        timers.get(teamSwitchTimer)();
+        timers.get(teamSwitchTimer)();
+        assert.equal(notifications.at(-1),catalog.bn.mobile_team_no_reply);
+        assert.equal(requests.at(-1).action,'get_teams');
+        assert.equal(requests.length,4);
+    `);
 });

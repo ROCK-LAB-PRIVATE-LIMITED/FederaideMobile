@@ -25,6 +25,7 @@ Gradle packages the compiled bridge and Git launcher as native libraries. Androi
 | Task | Command |
 | --- | --- |
 | Run WebView and protocol regressions | `node --test scripts/mobile-ui.test.cjs` |
+| Test Bengali team switching, restart and NoMem with a host build of the Go bridge | `npm ci --prefix scripts/team-switch && TEST_BRIDGE=/absolute/path/to/mobile-bridge node --test scripts/team-switch/locale.test.cjs` |
 | Run the bridge race suite from the staged Go module | `go test -race -mod=mod ./cmd/mobile` |
 | Run bridge tests as part of the release build | `FEDERAIDE_VERIFY_BRIDGE=1 ./buildgradle.sh --build-only` |
 | Build, install, and launch on an emulator | `./teststudio.sh --emulator` |
